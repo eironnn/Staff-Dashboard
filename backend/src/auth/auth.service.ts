@@ -1,0 +1,175 @@
+import {
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
+import type { User } from '@prisma/client';
+import * as bcrypt from 'bcryptjs';
+import { createHash, randomBytes, randomUUID } from 'crypto';
+import { AuditService } from '../audit/audit.service';
+import { PrismaService } from '../prisma/prisma.service';
+import type { AuthenticatedUser } from './authenticated-user';
+
+export interface PublicUser {
+  id: string;
+  email: string;
+  name: string;
+  role: User['role'];
+  clinicalRole: User['clinicalRole'];
+  status: User['status'];
+  initials: string | null;
+  photoUrl: string | null;
+}
+
+export interface AuthSession {
+  user: PublicUser;
+  accessToken: string;
+  refreshToken: string;
+}
+
+const LOGIN_ERROR = 'Email or password is incorrect.';
+
+export function toPublicUser(user: User): PublicUser {
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    clinicalRole: user.clinicalRole,
+    status: user.status,
+    initials: user.initials,
+    photoUrl: user.photoUrl,
+  };
+}
+
+function hashToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+@Injectable()
+export class AuthService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly jwt: JwtService,
+    private readonly config: ConfigService,
+    private readonly audit: AuditService,
+  ) {}
+
+  async login(email: string, password: string): Promise<AuthSession> {
+    const user = await this.prisma.user.findUnique({
+      where: { email: email.toLowerCase() },
+    });
+    // Same generic error for unknown email and wrong password (no enumeration).
+    if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+      throw new UnauthorizedException(LOGIN_ERROR);
+    }
+    if (user.status !== 'ACTIVE') {
+      throw new ForbiddenException('Account is deactivated.');
+    }
+    const session = await this.issueTokens(user, randomUUID());
+    await this.audit.record({
+      actorId: user.id,
+      actorName: user.name,
+      action: 'Signed in',
+      target: 'Auth',
+      detail: `${user.name} signed in as ${user.role}.`,
+    });
+    return session;
+  }
+
+  /**
+   * Rotate a refresh token. Presenting an already-revoked token is treated as
+   * theft: the entire token family is revoked.
+   */
+  async refresh(refreshToken: string): Promise<AuthSession> {
+    const stored = await this.prisma.refreshToken.findUnique({
+      where: { tokenHash: hashToken(refreshToken) },
+      include: { user: true },
+    });
+    if (!stored) throw new UnauthorizedException('Session is no longer valid.');
+
+    if (stored.revokedAt) {
+      await this.prisma.refreshToken.updateMany({
+        where: { familyId: stored.familyId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      await this.audit.record({
+        actorId: stored.userId,
+        actorName: stored.user.name,
+        action: 'Refresh token reuse detected',
+        target: 'Auth',
+        detail: 'Revoked refresh token presented again; whole family revoked.',
+      });
+      throw new UnauthorizedException('Session is no longer valid.');
+    }
+    if (stored.expiresAt.getTime() <= Date.now()) {
+      throw new UnauthorizedException('Session has expired. Sign in again.');
+    }
+    if (stored.user.status !== 'ACTIVE') {
+      throw new ForbiddenException('Account is deactivated.');
+    }
+
+    const session = await this.issueTokens(stored.user, stored.familyId);
+    await this.prisma.refreshToken.update({
+      where: { id: stored.id },
+      data: { revokedAt: new Date() },
+    });
+    return session;
+  }
+
+  async logout(user: AuthenticatedUser, refreshToken?: string): Promise<void> {
+    if (refreshToken) {
+      const stored = await this.prisma.refreshToken.findUnique({
+        where: { tokenHash: hashToken(refreshToken) },
+      });
+      if (stored && stored.userId === user.id) {
+        await this.prisma.refreshToken.updateMany({
+          where: { familyId: stored.familyId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
+    } else {
+      // No token presented: revoke every live session for the user.
+      await this.prisma.refreshToken.updateMany({
+        where: { userId: user.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
+    await this.audit.record({
+      actorId: user.id,
+      actorName: user.name,
+      action: 'Signed out',
+      target: 'Auth',
+      detail: `${user.name} signed out.`,
+    });
+  }
+
+  async me(userId: string): Promise<PublicUser> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new UnauthorizedException('Session is no longer valid.');
+    return toPublicUser(user);
+  }
+
+  private async issueTokens(user: User, familyId: string): Promise<AuthSession> {
+    const accessToken = await this.jwt.signAsync({
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+    });
+    const refreshToken = randomBytes(64).toString('hex');
+    const ttlDays = Number(
+      this.config.get<string>('REFRESH_TOKEN_TTL_DAYS') ?? 30,
+    );
+    await this.prisma.refreshToken.create({
+      data: {
+        userId: user.id,
+        tokenHash: hashToken(refreshToken),
+        familyId,
+        expiresAt: new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000),
+      },
+    });
+    return { user: toPublicUser(user), accessToken, refreshToken };
+  }
+}

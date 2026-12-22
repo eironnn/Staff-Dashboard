@@ -7,4 +7,8 @@ export default defineConfig({
       '@': path.resolve(__dirname, './'),
     },
   },
+  test: {
+    // backend/ is a separate NestJS app with its own Jest suite.
+    exclude: ['**/node_modules/**', 'backend/**'],
+  },
 });

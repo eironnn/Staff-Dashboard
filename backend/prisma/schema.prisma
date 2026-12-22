@@ -1,0 +1,176 @@
+// CarePaws backend Phase 1 — core models only (auth, staff, pets, appointments).
+// Mirrors the transferred dashboard types in ../lib/data.ts and ../lib/access.ts.
+// Database: Supabase Postgres. DATABASE_URL = pooled, DIRECT_URL = migrations.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+/// Access role (lib/access.ts AccessRole). Exactly one ADMIN exists (Joanne);
+/// enforced in the seed and service layer — there is no role-change endpoint.
+enum AccessRole {
+  ADMIN
+  DOCTOR
+  STAFF_GROOMER
+}
+
+/// Clinical role (lib/data.ts StaffRole). Null for the admin, who is not
+/// clinical staff.
+enum ClinicalRole {
+  VET
+  VET_ASSISTANT
+  GROOMER
+}
+
+/// lib/data.ts TeamMemberStatus.
+enum TeamMemberStatus {
+  ACTIVE
+  INVITED
+  DEACTIVATED
+}
+
+enum Species {
+  DOG
+  CAT
+}
+
+/// lib/data.ts ApptStatus, verbatim values mapped to SCREAMING_SNAKE.
+enum AppointmentStatus {
+  CONFIRMED
+  REQUEST_PENDING
+  BOOKED
+  BEING_GROOMED
+  READY_FOR_PICKUP
+  COMPLETED
+  CANCELLED
+}
+
+/// Service line an appointment belongs to; drives booking-decision rights.
+/// Derived from the frontend Service.role: groomer => GROOMING, else CLINICAL.
+enum ServiceKind {
+  CLINICAL
+  GROOMING
+}
+
+/// Staff member + login account (lib/data.ts StaffMember/TeamMember/DemoUser).
+model User {
+  id                   String           @id @default(cuid())
+  email                String           @unique
+  passwordHash         String
+  name                 String
+  role                 AccessRole
+  clinicalRole         ClinicalRole?
+  status               TeamMemberStatus @default(ACTIVE)
+  initials             String?
+  photoUrl             String?
+  focus                String?
+  years                Int?
+  bio                  String?
+  contact              String?
+  /// Admin-set capability overrides (lib/data.ts PermissionOverrides), sparse JSON.
+  permissionOverrides  Json?
+  invitedAt            DateTime?
+  deactivatedAt        DateTime?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  refreshTokens        RefreshToken[]
+  appointments         Appointment[]    @relation("AppointmentStaff")
+  auditEntries         AuditEntry[]
+
+  @@index([role])
+  @@index([status])
+}
+
+/// Opaque refresh token, stored only as SHA-256 hash. Rotated on every use;
+/// presenting an already-revoked token revokes the whole family (theft signal).
+model RefreshToken {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  /// Rotation family: all tokens descended from one login share a familyId.
+  familyId   String
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  replacedBy String?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+  @@index([familyId])
+}
+
+/// Patient record (lib/data.ts Pet). Medical sub-records (visits, vaccinations,
+/// labs, prescriptions) arrive with the patients module; owner fields are
+/// denormalized from lib/data.ts Owner until the clients module lands.
+model Pet {
+  id                String        @id @default(cuid())
+  name              String
+  species           Species
+  breed             String
+  sex               String
+  birthDate         DateTime
+  weightKg          Float
+  microchip         String?
+  photoUrl          String?
+  petCode           String        @unique
+  allergies         String[]      @default([])
+  chronicConditions String[]      @default([])
+  ownerName         String
+  ownerPhone        String?
+  ownerEmail        String?
+  ownerAddress      String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  appointments      Appointment[]
+
+  @@index([ownerEmail])
+}
+
+/// lib/data.ts Appointment. serviceId/serviceName snapshot the frontend
+/// Service until the services catalog module lands.
+model Appointment {
+  id              String            @id @default(cuid())
+  petId           String
+  pet             Pet               @relation(fields: [petId], references: [id], onDelete: Cascade)
+  serviceId       String
+  serviceName     String
+  serviceKind     ServiceKind
+  staffId         String
+  staff           User              @relation("AppointmentStaff", fields: [staffId], references: [id])
+  start           DateTime
+  durationMinutes Int
+  status          AppointmentStatus @default(REQUEST_PENDING)
+  price           Int // Philippine pesos, whole units as in the frontend seed
+  sickPet         Boolean           @default(false)
+  triageSummary   String?
+  groomingIntake  Json?
+  cancelNote      String?
+  recurringRuleId String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@index([staffId, start])
+  @@index([status])
+  @@index([petId])
+}
+
+/// Append-only activity log (lib/data.ts AuditEntry). Written on every mutation.
+model AuditEntry {
+  id        String   @id @default(cuid())
+  at        DateTime @default(now())
+  actorId   String?
+  actor     User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  actorName String
+  action    String
+  target    String
+  detail    String
+
+  @@index([at])
+  @@index([actorId])
+}

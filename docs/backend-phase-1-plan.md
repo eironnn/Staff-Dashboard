@@ -1,0 +1,108 @@
+# CarePaws backend — Phase 1 plan (thin slice)
+
+Decided 2026-12-22 by Lester (Senior Programmer): **NestJS + Supabase
+Postgres, custom JWT auth, thin slice first** (auth + staff + pets +
+appointments). The frontend seed mode stays until each module reaches parity;
+nothing is deployed publicly before real auth is verified.
+
+## Why NestJS (not Supabase-direct)
+
+- CarePaws is multi-client (staff dashboard, pet-owner mobile, Flutter
+  customer app); one `/api/v1` contract serves all of them.
+- Business rules (exactly one admin, permission overrides, undo, grooming vs
+  clinical booking rights) belong in a testable service layer, not RLS alone.
+- It matches the thesis stack (NestJS + JWT + Supabase) and the Oct 2026 auth
+  spec (`carepaws-nestjs-auth-spec.md`), adapted to the transferred
+  dashboard's 3-role model: Admin (Joanne, exactly one), Doctor,
+  Staff & Groomer.
+
+## Architecture
+
+```
+Next.js dashboard (seed mode until parity) ─┐
+Android / Flutter clients (later) ──────────┼─► NestJS API  /api/v1  (port 3001)
+                                            │     ├─ Auth (bcrypt + JWT)
+                                            │     ├─ Staff / Pets / Appointments
+                                            │     └─ Audit log on mutations
+                                            └─► Prisma ORM ─► Supabase Postgres (Singapore)
+```
+
+- **ORM:** Prisma; schema in `backend/prisma/schema.prisma`, migrations via
+  `prisma migrate` once a database exists.
+- **Auth:** bcrypt password hashing (cost 12); access JWT 15 min
+  (`sub`, `email`, `role`); opaque refresh token (64 random bytes), only its
+  SHA-256 hash stored, rotated on every use, family-revoked on reuse
+  (theft detection), 30-day TTL. Logout revokes the presented refresh token's
+  family. Login is rate-limited (10/min/IP).
+- **Authorization:** global JWT guard (`@Public()` only on login/refresh) +
+  `@Roles()` role guard. Deny by default.
+- **Hardening:** helmet, CORS restricted via `CORS_ORIGINS` env, global
+  validation pipe (whitelist + forbid unknown fields), generic login error
+  (no account enumeration), no password hash ever serialized.
+
+## Thin-slice scope (this branch)
+
+Models: `User` (staff member + login; role `ADMIN`/`DOCTOR`/`STAFF_GROOMER`,
+clinical role, status `ACTIVE`/`INVITED`/`DEACTIVATED`, permission-overrides
+JSON), `RefreshToken` (hashed, family id, rotation/revocation), `Pet`
+(+ owner fields), `Appointment` (status enum mirroring frontend `ApptStatus`,
+service kind clinical/grooming, staff assignment), `AuditEntry`.
+
+Endpoints:
+
+| Method | Path | Who |
+|---|---|---|
+| POST | `/api/v1/auth/login` | public (rate-limited) |
+| POST | `/api/v1/auth/refresh` | public (rotation + reuse detection) |
+| POST | `/api/v1/auth/logout` | authenticated |
+| GET | `/api/v1/auth/me` | authenticated |
+| GET | `/api/v1/pets`, `/pets/:id` | authenticated |
+| GET | `/api/v1/appointments` | authenticated |
+| POST | `/api/v1/appointments/:id/confirm` `/decline` | role rules below |
+| GET | `/api/v1/staff` | Admin, Doctor |
+| POST | `/api/v1/staff/:id/deactivate` `/reactivate` | Admin only |
+
+## Security rules (server-enforced, tested)
+
+1. **Exactly one admin** (Joanne). Seed refuses a second admin; the admin
+   cannot be deactivated (including by herself) or demoted — there is no
+   endpoint that changes role in Phase 1.
+2. **Staff & Groomer cannot confirm/decline clinical bookings** — clinical
+   decisions are Doctor/Admin.
+3. **Groomers decide only their own grooming appointments** (assigned to
+   themselves); another groomer's grooming booking is refused.
+4. Deactivated/invited accounts cannot log in or use existing access tokens.
+5. Every mutation writes an `AuditEntry`.
+6. **No public deploy** of dashboard or API before real auth is verified
+   against a live database; the frontend demo cookie defaults to Admin
+   (`lib/session.ts`) until the login swap lands.
+
+## Module migration order (remaining ~70 frontend actions)
+
+1. **Phase 1 (this branch):** auth, staff, pets (read), appointments
+   (read + confirm/decline).
+2. Appointments full lifecycle: reschedule, check-in/queue, waitlist,
+   recurring rules, availability.
+3. Patients/clients write paths: register client, visit notes, vaccinations,
+   reminders.
+4. Triage + inbox threads (AI service integration point).
+5. Commerce: products/batches, purchase orders, orders (cancel/refund
+   admin-only), invoices/billing, day close.
+6. Comms/admin: announcements, notifications, templates, leave requests,
+   permission overrides editor, clinic settings, audit-log read API.
+7. Frontend swap: replace `lib/session.ts` demo cookie + `lib/data.ts` /
+   `lib/actions.ts` bodies module by module behind the same signatures;
+   remove seed mode only at parity. Then mobile/Flutter clients.
+
+## What Lester must provide (blocked on him)
+
+- A **Supabase project** (Singapore region) and its `DATABASE_URL`
+  (pooled connection string) — entered via secure credential entry /
+  local `.env`, **never pasted in chat**.
+- `JWT_SECRET` (32+ random bytes) and seed passwords via env
+  (`SEED_ADMIN_PASSWORD`, `SEED_DOCTOR_PASSWORD`, `SEED_STAFF_PASSWORD`).
+- Then: `prisma migrate dev` + `npm run seed` against the live DB, and a
+  live auth verification pass before any deploy decision.
+
+Until then the backend is verified DB-free: unit tests with mocked Prisma,
+`prisma validate` with a dummy `DATABASE_URL`, TypeScript build clean.
