@@ -1,0 +1,36 @@
+services:
+  - type: web
+    name: carepaws-api
+    runtime: node
+    plan: free
+    branch: feat/backend-phase-1
+    rootDir: backend
+    buildCommand: npm ci --include=dev && npx prisma generate && npm run build
+    startCommand: npx prisma migrate deploy && npm run seed && npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 15m
+      - key: REFRESH_TOKEN_TTL_DAYS
+        value: "30"
+      - key: CORS_ORIGINS
+        value: http://localhost:3000
+      - key: SEED_ADMIN_EMAIL
+        value: joanne@carepaws.test
+      - key: SEED_ADMIN_PASSWORD
+        sync: false
+      - key: SEED_DOCTOR_EMAIL
+        value: rafael.alvarez@carepaws.test
+      - key: SEED_DOCTOR_PASSWORD
+        sync: false
+      - key: SEED_STAFF_EMAIL
+        value: miguel.cruz@carepaws.test
+      - key: SEED_STAFF_PASSWORD
+        sync: false
