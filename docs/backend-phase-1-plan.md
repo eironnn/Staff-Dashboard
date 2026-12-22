@@ -53,6 +53,7 @@ Endpoints:
 | Method | Path | Who |
 |---|---|---|
 | POST | `/api/v1/auth/login` | public (rate-limited) |
+| POST | `/api/v1/auth/accept-invite` | public (rate-limited; one-time invite token) |
 | POST | `/api/v1/auth/refresh` | public (rotation + reuse detection) |
 | POST | `/api/v1/auth/logout` | authenticated |
 | GET | `/api/v1/auth/me` | authenticated |
@@ -160,9 +161,9 @@ Endpoints:
    bodies remain only under `CAREPAWS_DATA_MODE=seed` (Vitest) so the 277
    seed tests keep running; production default is the API.
    Known gaps (documented, not fabricated): pet record N+1 fetch;
-   invited users cannot sign in until accept-invite exists; owner
-   counters never maintained server-side; thin live seed means most
-   screens show empty states until real data exists.
+   owner counters never maintained server-side; thin live seed means
+   most screens show empty states until real data exists.
+   (Invited users signing in was closed by slice B below.)
 8. Services catalog + promo codes (slice A, local commit, migration not
    applied live): `Service` (sv1–sv7, integer `priceCentavos`, clinical
    role, active, sortOrder) and `PromoCode` models; migration
@@ -183,6 +184,27 @@ Endpoints:
    hydrate empty on 403/error). Still out of scope: promo-code
    redemption/discount application (display/copy only, as in the
    frontend) and any catalog CRUD UI.
+
+9. Invite accept flow + direct groomer invite (slice B, local commit,
+   migration not applied live): `User.inviteTokenHash` (unique,
+   SHA-256 only) + `inviteExpiresAt`, migration
+   `20261223020000_invite_tokens`. Invite/resend mint a 32-byte token,
+   return the plaintext once, expire in 7 days; **no email is sent** —
+   the admin copies the `/accept-invite?token=…` link from the Team
+   screen and shares it manually. Resend
+   (`POST /admin/staff/:id/resend-invite`, teamManage) rotates the
+   token; revoke still deletes the pending row. Accept
+   (`POST /auth/accept-invite`, public, throttled 10/min) is
+   race-safe single-use (conditional update on id + hash + INVITED +
+   unexpired), sets the password (bcrypt 12), activates, clears the
+   token and auto-logs in; every bad token gets one generic error,
+   and login gives pending invites the generic credential error.
+   Groomers can be invited directly (`staffGroomer` +
+   `clinicalRole: 'groomer'`, or `accessRole: 'groomer'` alias);
+   admin refused on every path; reactivate/deactivate refuse pending
+   invites. Frontend: `/accept-invite` page (outside the app group,
+   like `/login`), Team screen Groomer option + copyable link panel +
+   Resend/Revoke on invited rows; seed mode returns no token.
 
 ## What Lester must provide (blocked on him)
 

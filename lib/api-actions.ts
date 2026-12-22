@@ -28,6 +28,7 @@ import {
   type ClinicNotification,
   type DayClose,
   type Invoice,
+  type InviteResult,
   type LeaveRequest,
   type MessageTemplate,
   type NotificationKind,
@@ -45,7 +46,6 @@ import {
   type ReminderType,
   type Species,
   type StaffRole,
-  type TeamMember,
   type TemplateChannel,
   type Thread,
   type ThreadMessage,
@@ -1454,10 +1454,11 @@ export async function inviteStaffMember(input: {
   name: string;
   email: string;
   accessRole: ClinicalRole;
-}): Promise<TeamMember> {
-  const member = mapTeamMember(
-    await apiPost<Row>('/admin/staff/invite', input),
-  );
+  /** Direct groomer invites: accessRole 'staffGroomer' + 'groomer'. */
+  clinicalRole?: StaffRole;
+}): Promise<InviteResult> {
+  const row = await apiPost<Row>('/admin/staff/invite', input);
+  const member = mapTeamMember(row);
   recordInverse(
     `${member.name} invited.`,
     'revokeInvite',
@@ -1467,7 +1468,25 @@ export async function inviteStaffMember(input: {
   );
   refresh('/admin/team');
   refresh('/team');
-  return member;
+  // The one-time accept token rides along for the UI to show once as a
+  // copyable link (no email is sent); it is not part of the roster row.
+  return {
+    ...member,
+    inviteToken: row.inviteToken,
+    inviteExpiresAt: row.inviteExpiresAt,
+  };
+}
+
+/** Rotate a pending invite's accept link; returns the new token once. */
+export async function resendInvite(id: string): Promise<InviteResult> {
+  const row = await apiPost<Row>(`/admin/staff/${id}/resend-invite`);
+  refresh('/admin/team');
+  refresh('/team');
+  return {
+    ...mapTeamMember(row),
+    inviteToken: row.inviteToken,
+    inviteExpiresAt: row.inviteExpiresAt,
+  };
 }
 
 export async function revokeInvite(id: string): Promise<void> {

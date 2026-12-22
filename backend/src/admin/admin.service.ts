@@ -13,7 +13,7 @@ import {
   type Capability, type PermissionOverrides,
 } from '../access/capabilities';
 import { AuditService } from '../audit/audit.service';
-import { toPublicUser } from '../auth/auth.service';
+import { newInviteToken, toPublicUser } from '../auth/auth.service';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
 import { PrismaService } from '../prisma/prisma.service';
 import { DEFAULT_SETTINGS } from './settings.service';
@@ -30,6 +30,57 @@ const CLINICAL_LABEL: Record<ClinicalRole, string> = {
 const LEAVE_KIND_LABEL: Record<string, string> = {
   LEAVE: 'Leave', SHIFT_SWAP: 'Shift swap',
 };
+
+/**
+ * Invite role combos. Admin is refused on every path:
+ * - vet (+ clinicalRole absent/'vet')        -> DOCTOR / VET
+ * - staffGroomer (+ absent/'vetAssistant')   -> STAFF_GROOMER / VET_ASSISTANT
+ * - staffGroomer + 'groomer', or the accessRole 'groomer' alias
+ *                                            -> STAFF_GROOMER / GROOMER
+ * Anything else (vet+groomer, staffGroomer+vet, admin, unknown) throws.
+ */
+function resolveInviteRole(
+  accessRole: string,
+  clinicalRole?: string,
+): {
+  role: 'DOCTOR' | 'STAFF_GROOMER';
+  clinicalRole: ClinicalRole;
+  focus: string;
+  label: string;
+} {
+  const bad = (msg: string) => new BadRequestException(msg);
+  if (accessRole === 'vet') {
+    if (clinicalRole && clinicalRole !== 'vet') {
+      throw bad('A Doctor invite must have the Veterinarian clinical role.');
+    }
+    return {
+      role: 'DOCTOR', clinicalRole: 'VET',
+      focus: 'Veterinarian', label: 'Doctor',
+    };
+  }
+  if (accessRole === 'staffGroomer' || accessRole === 'groomer') {
+    const clinical = clinicalRole
+      ?? (accessRole === 'groomer' ? 'groomer' : 'vetAssistant');
+    if (clinical === 'groomer') {
+      return {
+        role: 'STAFF_GROOMER', clinicalRole: 'GROOMER',
+        focus: 'Groomer', label: 'Groomer (Staff & Groomer access)',
+      };
+    }
+    if (clinical === 'vetAssistant' && accessRole === 'staffGroomer') {
+      return {
+        role: 'STAFF_GROOMER', clinicalRole: 'VET_ASSISTANT',
+        focus: 'Clinic staff', label: 'Staff & Groomer',
+      };
+    }
+    throw bad(
+      'Staff & Groomer invites take the Vet Assistant or Groomer clinical role.',
+    );
+  }
+  throw bad(
+    'Role must be Doctor or Staff & Groomer — the admin role cannot be granted.',
+  );
+}
 
 function initialsFor(name: string): string {
   return name.trim().split(/\s+/).map((w) => w[0] ?? '')
@@ -77,6 +128,15 @@ export class AdminService {
 
   // ------------------------------------------------------------ team admin
 
+  /**
+   * Invite a team member. Access role is Doctor or Staff & Groomer only —
+   * admin can never be granted. A groomer can be invited directly
+   * (staffGroomer + clinicalRole 'groomer', or accessRole 'groomer' as an
+   * alias) instead of inviting as staff and patching the clinical role
+   * afterwards. No email is sent: the response carries the one-time
+   * accept token (plaintext, shown once) for the admin to share as a
+   * link; only its SHA-256 hash is stored, expiring in 7 days.
+   */
   async invite(actor: AuthenticatedUser, dto: InviteStaffDto) {
     const name = dto.name.trim();
     const email = dto.email.trim().toLowerCase();
@@ -86,39 +146,74 @@ export class AdminService {
     if (!/^\S+@\S+\.\S+$/.test(email)) {
       throw new BadRequestException('Enter a valid email address.');
     }
-    if (dto.accessRole !== 'vet' && dto.accessRole !== 'staffGroomer') {
-      throw new BadRequestException(
-        'Role must be Doctor or Staff & Groomer — the admin role cannot be granted.',
-      );
-    }
+    const { role, clinicalRole, focus, label } = resolveInviteRole(
+      dto.accessRole, dto.clinicalRole,
+    );
     const existing = await this.prisma.user.findUnique({ where: { email } });
     if (existing) {
       throw new BadRequestException('That email already has an account.');
     }
-    const isVet = dto.accessRole === 'vet';
     // Invited accounts get an unusable random password; they cannot sign
-    // in until an accept-invite flow sets one (status INVITED blocks login).
+    // in until accept-invite sets one (status INVITED blocks login).
     const passwordHash = await bcrypt.hash(randomBytes(32).toString('hex'), 12);
+    const invite = newInviteToken();
     const created = await this.prisma.user.create({
       data: {
         name, email, passwordHash,
-        role: isVet ? 'DOCTOR' : 'STAFF_GROOMER',
-        clinicalRole: isVet ? 'VET' : 'VET_ASSISTANT',
+        role, clinicalRole,
         initials: initialsFor(name),
-        focus: isVet ? 'Veterinarian' : 'Clinic staff',
+        focus,
         years: 0, bio: '', contact: email,
         status: 'INVITED', invitedAt: new Date(),
+        inviteTokenHash: invite.tokenHash,
+        inviteExpiresAt: invite.expiresAt,
       },
     });
     await this.audit.record({
       actorId: actor.id, actorName: actor.name,
       action: 'Invited team member', target: name,
-      detail: `Invited as ${isVet ? 'Doctor' : 'Staff & Groomer'} (${email}).`,
+      detail: `Invited as ${label} (${email}). Accept link expires in 7 days; no email sent.`,
     });
     return {
       ...toPublicUser(created),
       focus: created.focus, years: created.years, bio: created.bio,
       contact: created.contact, invitedAt: created.invitedAt,
+      // Plaintext token, returned once. Never stored or logged.
+      inviteToken: invite.token,
+      inviteExpiresAt: invite.expiresAt,
+    };
+  }
+
+  /**
+   * Rotate a pending invite's accept token (the old link dies at once)
+   * and return the new plaintext token once. Still no email — the admin
+   * shares the new link manually.
+   */
+  async resendInvite(actor: AuthenticatedUser, id: string) {
+    const target = await this.mustFindUser(id);
+    if (target.status !== 'INVITED') {
+      throw new BadRequestException('Only pending invites can be resent.');
+    }
+    const invite = newInviteToken();
+    const updated = await this.prisma.user.update({
+      where: { id },
+      data: {
+        inviteTokenHash: invite.tokenHash,
+        inviteExpiresAt: invite.expiresAt,
+        invitedAt: new Date(),
+      },
+    });
+    await this.audit.record({
+      actorId: actor.id, actorName: actor.name,
+      action: 'Resent invite link', target: target.name,
+      detail: `New accept link for ${target.email}; previous link invalidated. No email sent.`,
+    });
+    return {
+      ...toPublicUser(updated),
+      focus: updated.focus, years: updated.years, bio: updated.bio,
+      contact: updated.contact, invitedAt: updated.invitedAt,
+      inviteToken: invite.token,
+      inviteExpiresAt: invite.expiresAt,
     };
   }
 

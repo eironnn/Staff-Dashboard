@@ -60,6 +60,7 @@ DIRECT_URL=postgresql://u:p@localhost:5432/db \
 | Method | Path | Who |
 |---|---|---|
 | POST | `/auth/login` | public, rate-limited 10/min/IP |
+| POST | `/auth/accept-invite` | public, rate-limited 10/min/IP; one-time invite token + password → ACTIVE + session |
 | POST | `/auth/refresh` | public; rotates, reuse revokes the family |
 | POST | `/auth/logout` | authenticated; optional `{ refreshToken }` |
 | POST | `/auth/change-password` | authenticated; verifies current, revokes all sessions |
@@ -114,7 +115,7 @@ DIRECT_URL=postgresql://u:p@localhost:5432/db \
 | POST | `/notifications/:id/read` · `/:id/unread`, `/notifications/mark-all-read`, `/notifications/restore-unread` | visible-to-role only |
 | GET/PATCH | `/notifications/prefs`, POST `/notifications/prefs/reset` · `/prefs/restore` | own per-user prefs (settingsSelf) |
 | GET/POST | `/message-templates`, PATCH/DELETE `/message-templates/:id`, POST `/message-templates/restore` | reminders capability (all roles); `{{petName}}` required, `{ok:false}` contract |
-| POST | `/admin/staff/invite`, `/admin/staff/:id/revoke-invite` | Admin only (teamManage); Doctor/Staff & Groomer only, never admin |
+| POST | `/admin/staff/invite`, `/admin/staff/:id/resend-invite`, `/admin/staff/:id/revoke-invite` | Admin only (teamManage); Doctor/Staff & Groomer only, never admin; groomer direct via `clinicalRole: 'groomer'`; invite/resend return the one-time accept token once |
 | PATCH | `/admin/staff/:id/clinical-role` | Admin only; single admin target refused |
 | GET/PUT | `/admin/permissions` | Admin only (rolesEditor); editable cells only, last-holder guard, returns previous for undo |
 | GET | `/admin/leave-requests` | Admin only; pending first |
@@ -168,8 +169,19 @@ Guarded capabilities wired so far: triageConfirm/triageOverride,
 billing, inventorySignoff, ordersCancelRefund, patientsMedicalEdit,
 teamView/teamManage, announcements, notifications, reminders
 (templates), settingsSelf/settingsClinic, rolesEditor, auditLog,
-analytics. Invited accounts are INVITED with an unusable random
-password and cannot sign in until an accept-invite flow exists.
+analytics. Invite accept flow: inviting (or resending) mints a
+one-time token — 32 random bytes, only its SHA-256 hash stored
+(`User.inviteTokenHash`, migration `20261223020000_invite_tokens`),
+7-day expiry — and returns the plaintext once for the admin to share
+as an `/accept-invite?token=…` link. **No email is sent** (there is
+no mail infrastructure); the Team screen shows the copyable link
+once and says so. Resend rotates the token (old link dies), revoke
+deletes the pending row, and `POST /auth/accept-invite` (public,
+throttled) sets the password (bcrypt 12), flips INVITED → ACTIVE,
+clears the token and auto-logs in; unknown/expired/reused tokens all
+get one generic error. Invited accounts keep an unusable random
+password, login answers them with the generic credential error, and
+reactivate/deactivate refuse pending invites.
 Notification `read` is the shared frontend flag; visibility is
 role-scoped and kind prefs are per-user.
 

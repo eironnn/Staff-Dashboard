@@ -94,6 +94,23 @@ describe('StaffService deactivate/reactivate', () => {
     expect(audit.record).toHaveBeenCalled();
   });
 
+  it('refuses to reactivate or deactivate a pending invite', async () => {
+    const target = userRow({ status: 'INVITED' });
+    const prisma = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue(target),
+        update: jest.fn(),
+      },
+      refreshToken: { updateMany: jest.fn() },
+    };
+    const { service } = makeService(prisma);
+    await expect(service.reactivate(admin, 'u2'))
+      .rejects.toThrow(/resend the invite link/);
+    await expect(service.deactivate(admin, 'u2'))
+      .rejects.toThrow(/revoke the invite/);
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
   it('reactivates a deactivated member and audits', async () => {
     const target = userRow({ status: 'DEACTIVATED' });
     const prisma = {

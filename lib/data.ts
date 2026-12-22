@@ -194,6 +194,18 @@ export interface TeamMember extends StaffMember {
   loginEmail?: string;
 }
 
+/**
+ * Result of inviting (or resending an invite to) a team member. The
+ * one-time accept token is present only in the live API response —
+ * shown to the admin once to share as a link, never stored client-side
+ * and absent in seed mode (no email is ever sent).
+ */
+export interface InviteResult extends TeamMember {
+  inviteToken?: string;
+  /** ISO instant the accept link stops working (invite/resend + 7 days). */
+  inviteExpiresAt?: string;
+}
+
 /** Append-only activity/audit entry. Timestamps are Asia/Manila local ISO. */
 export interface AuditEntry {
   id: string;

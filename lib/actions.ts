@@ -40,6 +40,7 @@ import {
   type DayClose,
   type DemoUser,
   type Invoice,
+  type InviteResult,
   type LeaveRequest,
   type MessageTemplate,
   type NotificationKind,
@@ -88,7 +89,7 @@ import {
 } from './access';
 import { DEMO_ROLE_COOKIE } from './session';
 import { consumeLastChange, recordInverse, refresh } from './undo';
-import { apiLogin, apiLogout, apiPost, seedMode } from './api';
+import { apiAcceptInvite, apiLogin, apiLogout, apiPost, seedMode } from './api';
 import * as apiActions from './api-actions';
 
 /**
@@ -1382,6 +1383,22 @@ export async function signIn(email: string, password: string): Promise<void> {
   redirect('/');
 }
 
+/** Accept a team invite link: set the password, activate the account and
+ *  land signed-in on /. Throws the API's generic invite error for the
+ *  accept form to show (invalid/expired/reused link). Live API only —
+ *  seed mode has no invite tokens. */
+export async function acceptInvite(
+  token: string,
+  password: string,
+): Promise<void> {
+  consumeLastChange();
+  if (seedMode()) {
+    throw new Error('Invite links need the live API (seed mode).');
+  }
+  await apiAcceptInvite(token, password);
+  redirect('/');
+}
+
 /** Sign out: revoke the refresh family server-side, clear cookies. */
 export async function signOut(): Promise<void> {
   consumeLastChange();
@@ -1484,7 +1501,8 @@ async function seed_inviteStaffMember(input: {
   name: string;
   email: string;
   accessRole: ClinicalRole;
-}): Promise<TeamMember> {
+  clinicalRole?: StaffRole;
+}): Promise<InviteResult> {
   const me = await assertAdmin();
   const name = input.name.trim();
   const email = input.email.trim();
@@ -1495,13 +1513,29 @@ async function seed_inviteStaffMember(input: {
     throw new Error(
       'Role must be Doctor or Staff & Groomer — the admin role cannot be granted.',
     );
+  if (input.accessRole === 'vet' && input.clinicalRole && input.clinicalRole !== 'vet')
+    throw new Error('A Doctor invite must have the Veterinarian clinical role.');
+  if (input.accessRole === 'staffGroomer' && input.clinicalRole === 'vet')
+    throw new Error(
+      'Staff & Groomer invites take the Vet Assistant or Groomer clinical role.',
+    );
+  const role: StaffRole =
+    input.accessRole === 'vet'
+      ? 'vet'
+      : input.clinicalRole === 'groomer'
+        ? 'groomer'
+        : 'vetAssistant';
   const member: TeamMember = {
     id: `s-inv-${++inviteSeq}`,
     name,
-    role: input.accessRole === 'vet' ? 'vet' : 'vetAssistant',
+    role,
     initials: initialsFor(name),
     focus:
-      input.accessRole === 'vet' ? 'Veterinarian' : 'Clinic staff',
+      role === 'vet'
+        ? 'Veterinarian'
+        : role === 'groomer'
+          ? 'Groomer'
+          : 'Clinic staff',
     years: 0,
     bio: '',
     contact: email,
@@ -1515,11 +1549,33 @@ async function seed_inviteStaffMember(input: {
     me.name,
     'Invited team member',
     name,
-    `Invited as ${ACCESS_ROLE_LABEL[input.accessRole]} (${email}).`,
+    `Invited as ${role === 'groomer' ? 'Groomer (Staff & Groomer access)' : ACCESS_ROLE_LABEL[input.accessRole]} (${email}).`,
   );
   refresh('/admin/team');
   refresh('/team');
   return member;
+}
+
+/**
+ * Resend a pending invite. Live mode rotates the accept token and
+ * returns the new one once; seed mode has no tokens, so it only
+ * validates and returns the member with no link to show.
+ */
+async function seed_resendInvite(id: string): Promise<InviteResult> {
+  const me = await assertAdmin();
+  const m = findTeamMember(id);
+  if (m.status !== 'invited')
+    throw new Error('Only pending invites can be resent.');
+  m.invitedAt = nowManilaISO();
+  logAdminAudit(
+    me.name,
+    'Resent invite link',
+    m.name,
+    `Invite to ${m.loginEmail ?? 'the new member'} resent (seed mode — no link generated).`,
+  );
+  refresh('/admin/team');
+  refresh('/team');
+  return { ...m };
 }
 
 /** Revoke a pending invite (the Undo of inviteStaffMember). */
@@ -1551,6 +1607,10 @@ async function seed_deactivateStaffMember(id: string): Promise<void> {
   guardNotAdminTarget(me, m);
   if (m.status === 'deactivated')
     throw new Error(`${m.name} is already deactivated.`);
+  if (m.status === 'invited')
+    throw new Error(
+      `${m.name} hasn't accepted their invite yet — revoke the invite instead of deactivating.`,
+    );
   const assigned = getThreadsAssignedTo(id);
   if (assigned.length > 0) {
     const titles = assigned.map((t) => t.title).join(', ');
@@ -3349,6 +3409,9 @@ export async function updateOwnProfile(...args: Parameters<typeof seed_updateOwn
 }
 export async function inviteStaffMember(...args: Parameters<typeof seed_inviteStaffMember>): ReturnType<typeof seed_inviteStaffMember> {
   return seedMode() ? seed_inviteStaffMember(...args) : (apiActions.inviteStaffMember as typeof seed_inviteStaffMember)(...args);
+}
+export async function resendInvite(...args: Parameters<typeof seed_resendInvite>): ReturnType<typeof seed_resendInvite> {
+  return seedMode() ? seed_resendInvite(...args) : (apiActions.resendInvite as typeof seed_resendInvite)(...args);
 }
 export async function revokeInvite(...args: Parameters<typeof seed_revokeInvite>): ReturnType<typeof seed_revokeInvite> {
   return seedMode() ? seed_revokeInvite(...args) : (apiActions.revokeInvite as typeof seed_revokeInvite)(...args);

@@ -6,8 +6,13 @@ import {
 export class InviteStaffDto {
   @IsString() @MaxLength(120) name!: string;
   @IsString() @MaxLength(200) email!: string;
-  /** Frontend ClinicalRole: 'vet' | 'staffGroomer' (never admin). */
+  /** Frontend access role: 'vet' | 'staffGroomer' (never admin).
+   *  'groomer' is accepted as an alias for staffGroomer + groomer. */
   @IsString() accessRole!: string;
+  /** Optional clinical role: 'vet' | 'vetAssistant' | 'groomer'.
+   *  Combo rules are enforced in AdminService.invite. */
+  @IsOptional() @IsIn(['vet', 'vetAssistant', 'groomer'])
+  clinicalRole?: string;
 }
 
 export class UpdateClinicalRoleDto {

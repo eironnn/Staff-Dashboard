@@ -32,6 +32,15 @@ export interface AuthSession {
 
 const LOGIN_ERROR = 'Email or password is incorrect.';
 
+/** One generic error for every bad invite link (unknown / expired /
+ *  reused / not pending) so the endpoint cannot be used to probe which
+ *  tokens exist. */
+export const INVITE_ERROR =
+  'This invite link is invalid or has expired. Ask your admin to resend it.';
+
+/** Invite links live 7 days from invite/resend. */
+export const INVITE_TTL_DAYS = 7;
+
 export function toPublicUser(user: User): PublicUser {
   return {
     id: user.id,
@@ -45,8 +54,28 @@ export function toPublicUser(user: User): PublicUser {
   };
 }
 
-function hashToken(token: string): string {
+/** SHA-256 hex of an opaque token. Only hashes are ever stored
+ *  (refresh tokens and invite tokens alike). */
+export function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
+}
+
+/**
+ * Mint an invite accept token: 32 random bytes as 64 hex chars. The
+ * plaintext is returned to the admin exactly once (invite/resend
+ * response) and never stored or logged; the row keeps only the hash.
+ */
+export function newInviteToken(): {
+  token: string;
+  tokenHash: string;
+  expiresAt: Date;
+} {
+  const token = randomBytes(32).toString('hex');
+  return {
+    token,
+    tokenHash: hashToken(token),
+    expiresAt: new Date(Date.now() + INVITE_TTL_DAYS * 24 * 60 * 60 * 1000),
+  };
 }
 
 @Injectable()
@@ -66,6 +95,11 @@ export class AuthService {
     if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
       throw new UnauthorizedException(LOGIN_ERROR);
     }
+    // A pending invite has no usable password yet; answer with the same
+    // generic credential error so login never reveals invite state.
+    if (user.status === 'INVITED') {
+      throw new UnauthorizedException(LOGIN_ERROR);
+    }
     if (user.status !== 'ACTIVE') {
       throw new ForbiddenException('Account is deactivated.');
     }
@@ -76,6 +110,62 @@ export class AuthService {
       action: 'Signed in',
       target: 'Auth',
       detail: `${user.name} signed in as ${user.role}.`,
+    });
+    return session;
+  }
+
+  /**
+   * Accept a team invite: exchange the one-time token for a password and
+   * an ACTIVE account, then auto-login. Every failure (unknown, expired,
+   * already used, account no longer pending) returns the same generic
+   * error. The conditional updateMany makes the token single-use even
+   * under concurrent accepts: only one writer can match
+   * id + hash + INVITED + unexpired.
+   */
+  async acceptInvite(token: string, password: string): Promise<AuthSession> {
+    if (!password || password.length < 8 || password.length > 200) {
+      throw new BadRequestException('Use at least 8 characters.');
+    }
+    const tokenHash = hashToken(token ?? '');
+    const user = await this.prisma.user.findUnique({
+      where: { inviteTokenHash: tokenHash },
+    });
+    const now = new Date();
+    if (
+      !user ||
+      user.status !== 'INVITED' ||
+      !user.inviteExpiresAt ||
+      user.inviteExpiresAt.getTime() <= now.getTime()
+    ) {
+      throw new UnauthorizedException(INVITE_ERROR);
+    }
+    const passwordHash = await bcrypt.hash(password, 12);
+    const { count } = await this.prisma.user.updateMany({
+      where: {
+        id: user.id,
+        inviteTokenHash: tokenHash,
+        status: 'INVITED',
+        inviteExpiresAt: { gt: now },
+      },
+      data: {
+        passwordHash,
+        status: 'ACTIVE',
+        inviteTokenHash: null,
+        inviteExpiresAt: null,
+      },
+    });
+    if (count !== 1) throw new UnauthorizedException(INVITE_ERROR);
+    const activated = await this.prisma.user.findUnique({
+      where: { id: user.id },
+    });
+    if (!activated) throw new UnauthorizedException(INVITE_ERROR);
+    const session = await this.issueTokens(activated, randomUUID());
+    await this.audit.record({
+      actorId: activated.id,
+      actorName: activated.name,
+      action: 'Accepted invite',
+      target: 'Auth',
+      detail: `${activated.name} accepted their invite and set a password.`,
     });
     return session;
   }

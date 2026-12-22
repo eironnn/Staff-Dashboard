@@ -1,5 +1,8 @@
 import { ForbiddenException } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
+import { createHash } from 'crypto';
+
+const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 import { AuthService } from '../auth/auth.service';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
 import { BillingService } from '../commerce/billing.service';
@@ -25,6 +28,7 @@ function userRow(over: Record<string, unknown> = {}) {
     photoUrl: null, focus: 'Clinic staff', years: 0, bio: '',
     contact: 'new@carepaws.test', notificationPrefs: null,
     invitedAt: new Date(), deactivatedAt: null,
+    inviteTokenHash: null, inviteExpiresAt: null,
     createdAt: new Date(), updatedAt: new Date(),
     ...over,
   };
@@ -141,6 +145,81 @@ describe('team invite / revoke / clinical role', () => {
     prisma.user.findUnique.mockResolvedValue(userRow({ status: 'ACTIVE' }));
     await expect(service.revokeInvite(admin, 'u1'))
       .rejects.toThrow('Only pending invites can be revoked.');
+  });
+
+  it('invite returns the plaintext token once and stores only its hash, expiring in ~7 days', async () => {
+    const { service, prisma } = makeAdmin();
+    const before = Date.now();
+    const invited = await service.invite(admin, {
+      name: 'Ana Reyes', email: 'ana@carepaws.test',
+      accessRole: 'staffGroomer',
+    });
+    expect(invited.inviteToken).toMatch(/^[0-9a-f]{64}$/);
+    const data = prisma.user.create.mock.calls[0][0].data;
+    expect(data.inviteTokenHash).not.toBe(invited.inviteToken);
+    expect(data.inviteTokenHash).toBe(sha256(invited.inviteToken));
+    const ttl = data.inviteExpiresAt.getTime() - before;
+    expect(ttl).toBeGreaterThan(6.9 * 24 * 60 * 60 * 1000);
+    expect(ttl).toBeLessThan(7.1 * 24 * 60 * 60 * 1000);
+    expect(invited.inviteExpiresAt).toEqual(data.inviteExpiresAt);
+    // The stored row shape never carries the plaintext.
+    expect(JSON.stringify(data)).not.toContain(invited.inviteToken);
+  });
+
+  it('groomer can be invited directly; bad combos and admin refused', async () => {
+    const { service, prisma } = makeAdmin();
+    const groomer = await service.invite(admin, {
+      name: 'Gio Lim', email: 'gio@carepaws.test',
+      accessRole: 'staffGroomer', clinicalRole: 'groomer',
+    });
+    expect(groomer.role).toBe('STAFF_GROOMER');
+    expect(groomer.clinicalRole).toBe('GROOMER');
+    expect(prisma.user.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        clinicalRole: 'GROOMER', focus: 'Groomer',
+      }),
+    }));
+
+    const alias = await service.invite(admin, {
+      name: 'Gia Lim', email: 'gia@carepaws.test', accessRole: 'groomer',
+    });
+    expect(alias.role).toBe('STAFF_GROOMER');
+    expect(alias.clinicalRole).toBe('GROOMER');
+
+    await expect(service.invite(admin, {
+      name: 'X', email: 'x@carepaws.test',
+      accessRole: 'vet', clinicalRole: 'groomer',
+    })).rejects.toThrow('Veterinarian clinical role');
+    await expect(service.invite(admin, {
+      name: 'X', email: 'x@carepaws.test',
+      accessRole: 'staffGroomer', clinicalRole: 'vet',
+    })).rejects.toThrow('Vet Assistant or Groomer');
+    await expect(service.invite(admin, {
+      name: 'X', email: 'x@carepaws.test',
+      accessRole: 'admin', clinicalRole: 'groomer',
+    })).rejects.toThrow('admin role cannot be granted');
+    await expect(service.invite(admin, {
+      name: 'X', email: 'x@carepaws.test',
+      accessRole: 'groomer', clinicalRole: 'vetAssistant',
+    })).rejects.toThrow('Vet Assistant or Groomer');
+  });
+
+  it('resend rotates the token (old hash replaced) and refuses non-pending', async () => {
+    const { service, prisma } = makeAdmin();
+    const oldHash = sha256('old-fixture-token');
+    prisma.user.findUnique.mockResolvedValue(
+      userRow({ inviteTokenHash: oldHash }),
+    );
+    const resent = await service.resendInvite(admin, 'u1');
+    expect(resent.inviteToken).toMatch(/^[0-9a-f]{64}$/);
+    const data = prisma.user.update.mock.calls[0][0].data;
+    expect(data.inviteTokenHash).toBe(sha256(resent.inviteToken));
+    expect(data.inviteTokenHash).not.toBe(oldHash);
+    expect(data.inviteExpiresAt.getTime()).toBeGreaterThan(Date.now());
+
+    prisma.user.findUnique.mockResolvedValue(userRow({ status: 'ACTIVE' }));
+    await expect(service.resendInvite(admin, 'u1'))
+      .rejects.toThrow('Only pending invites can be resent.');
   });
 
   it('clinical role change refuses the single admin target', async () => {

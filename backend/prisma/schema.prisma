@@ -77,6 +77,12 @@ model User {
   /// lib/data.ts NotificationPrefs); sparse JSON, absent kind = on.
   notificationPrefs    Json?
   invitedAt            DateTime?
+  /// Invite accept token, stored only as SHA-256 hash (same rule as
+  /// RefreshToken). Plaintext is returned once at invite/resend and never
+  /// stored or logged; cleared on accept. Null once ACTIVE.
+  inviteTokenHash      String?          @unique
+  /// Invite link expiry (invite/resend + 7 days); null once accepted.
+  inviteExpiresAt      DateTime?
   deactivatedAt        DateTime?
   createdAt            DateTime         @default(now())
   updatedAt            DateTime         @updatedAt

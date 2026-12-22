@@ -20,7 +20,7 @@ vi.mock('next/navigation', () => ({
 
 process.env.CAREPAWS_DATA_MODE = 'api';
 
-import { apiGet, apiLogin, ApiError } from '@/lib/api';
+import { apiAcceptInvite, apiGet, apiLogin, ApiError } from '@/lib/api';
 import { getCurrentDemoUser, getSessionUser } from '@/lib/session';
 
 const user = {
@@ -81,6 +81,46 @@ describe('login', () => {
       status: 401,
       message: 'Email or password is incorrect.',
     } satisfies Partial<ApiError>);
+    expect(jar.size).toBe(0);
+  });
+});
+
+describe('accept invite', () => {
+  it('posts token+password and sets httpOnly cookies (auto-login)', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      jsonRes({ user, accessToken: 'acc2', refreshToken: 'ref2' }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const dto = await apiAcceptInvite('fixture-token', 'new-password-1');
+    expect(dto.id).toBe(user.id);
+    expect(fetchMock.mock.calls[0][0]).toContain('/auth/accept-invite');
+    expect(
+      JSON.parse(
+        (fetchMock.mock.calls[0][1] as RequestInit).body as string,
+      ),
+    ).toEqual({ token: 'fixture-token', password: 'new-password-1' });
+    expect(jar.get('cp-access')?.value).toBe('acc2');
+    expect(jar.get('cp-refresh')?.value).toBe('ref2');
+    expect(
+      (jar.get('cp-access')?.opts as { httpOnly: boolean }).httpOnly,
+    ).toBe(true);
+  });
+  it('bad/expired token -> ApiError with generic backend message, no cookies', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonRes(
+          {
+            message:
+              'This invite link is invalid or has expired. Ask your admin to resend it.',
+          },
+          401,
+        ),
+      ),
+    );
+    await expect(
+      apiAcceptInvite('stale-token', 'new-password-1'),
+    ).rejects.toMatchObject({ status: 401 });
     expect(jar.size).toBe(0);
   });
 });

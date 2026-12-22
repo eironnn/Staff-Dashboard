@@ -79,6 +79,20 @@ describe('AuthService.login', () => {
     );
   });
 
+  it('pending invites get the generic credential error, never invite state', async () => {
+    const user = await makeUser({ status: 'INVITED' });
+    const prisma = {
+      user: { findUnique: jest.fn().mockResolvedValue(user) },
+      refreshToken: { create: jest.fn() },
+    };
+    const { service } = makeService(prisma);
+    await expect(
+      service.login(user.email, 'correct-password'),
+    ).rejects.toThrow(
+      new UnauthorizedException('Email or password is incorrect.'),
+    );
+  });
+
   it('refuses deactivated accounts', async () => {
     const user = await makeUser({ status: 'DEACTIVATED' });
     const prisma = {
@@ -175,5 +189,115 @@ describe('AuthService.refresh', () => {
     await expect(service.refresh('expired')).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
+  });
+});
+
+describe('AuthService.acceptInvite', () => {
+  const TOKEN = 'fixture-invite-token-0123456789abcdef';
+  const GENERIC =
+    'This invite link is invalid or has expired. Ask your admin to resend it.';
+
+  async function invitedUser(overrides: Record<string, unknown> = {}) {
+    return makeUser({
+      id: 'u-inv',
+      email: 'gio@carepaws.test',
+      name: 'Gio Lim',
+      role: 'STAFF_GROOMER',
+      clinicalRole: 'GROOMER',
+      status: 'INVITED',
+      inviteTokenHash: sha256(TOKEN),
+      inviteExpiresAt: new Date(Date.now() + 60_000),
+      ...overrides,
+    });
+  }
+
+  it('happy path: ACTIVE, token cleared, password verifies, session issued', async () => {
+    const invited = await invitedUser();
+    const activated = {
+      ...invited, status: 'ACTIVE',
+      inviteTokenHash: null, inviteExpiresAt: null,
+    };
+    const prisma = {
+      user: {
+        findUnique: jest.fn()
+          .mockResolvedValueOnce(invited)
+          .mockResolvedValueOnce(activated),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      refreshToken: { create: jest.fn().mockResolvedValue({}) },
+    };
+    const { service, audit } = makeService(prisma);
+
+    const session = await service.acceptInvite(TOKEN, 'new-password-1');
+
+    expect(session.user.status).toBe('ACTIVE');
+    expect(session.accessToken).toBe('access-token');
+    expect(session.refreshToken).toHaveLength(128);
+    const call = prisma.user.updateMany.mock.calls[0][0];
+    // Race-safe conditional write: id + hash + INVITED + unexpired.
+    expect(call.where).toMatchObject({
+      id: 'u-inv',
+      inviteTokenHash: sha256(TOKEN),
+      status: 'INVITED',
+    });
+    expect(call.where.inviteExpiresAt.gt).toBeInstanceOf(Date);
+    expect(call.data.status).toBe('ACTIVE');
+    expect(call.data.inviteTokenHash).toBeNull();
+    expect(call.data.inviteExpiresAt).toBeNull();
+    await expect(
+      bcrypt.compare('new-password-1', call.data.passwordHash),
+    ).resolves.toBe(true);
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ actorId: 'u-inv', action: 'Accepted invite' }),
+    );
+  });
+
+  it('unknown, expired, reused and non-pending all fail identically', async () => {
+    const cases: Array<Record<string, unknown> | null> = [
+      null, // unknown / already used (hash cleared) / rotated away
+      await invitedUser({ inviteExpiresAt: new Date(Date.now() - 1000) }),
+      await invitedUser({ inviteExpiresAt: null }),
+      await invitedUser({ status: 'ACTIVE' }),
+      await invitedUser({ status: 'DEACTIVATED' }),
+    ];
+    for (const row of cases) {
+      const prisma = {
+        user: {
+          findUnique: jest.fn().mockResolvedValue(row),
+          updateMany: jest.fn(),
+        },
+        refreshToken: { create: jest.fn() },
+      };
+      const { service } = makeService(prisma);
+      await expect(service.acceptInvite(TOKEN, 'new-password-1'))
+        .rejects.toThrow(new UnauthorizedException(GENERIC));
+      expect(prisma.user.updateMany).not.toHaveBeenCalled();
+    }
+  });
+
+  it('losing the accept race (count 0) fails generically', async () => {
+    const invited = await invitedUser();
+    const prisma = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue(invited),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+      refreshToken: { create: jest.fn() },
+    };
+    const { service } = makeService(prisma);
+    await expect(service.acceptInvite(TOKEN, 'new-password-1'))
+      .rejects.toThrow(new UnauthorizedException(GENERIC));
+    expect(prisma.refreshToken.create).not.toHaveBeenCalled();
+  });
+
+  it('short passwords are refused before any lookup', async () => {
+    const prisma = {
+      user: { findUnique: jest.fn(), updateMany: jest.fn() },
+      refreshToken: { create: jest.fn() },
+    };
+    const { service } = makeService(prisma);
+    await expect(service.acceptInvite(TOKEN, 'short'))
+      .rejects.toThrow('at least 8 characters');
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
   });
 });

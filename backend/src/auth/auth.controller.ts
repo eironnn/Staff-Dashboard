@@ -5,6 +5,7 @@ import type { AuthenticatedUser } from './authenticated-user';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { Public } from './decorators/public.decorator';
 import { ChangePasswordDto } from '../admin/dto';
+import { AcceptInviteDto } from './dto/accept-invite.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshDto } from './dto/refresh.dto';
 
@@ -18,6 +19,16 @@ export class AuthController {
   @HttpCode(200)
   login(@Body() dto: LoginDto): Promise<AuthSession> {
     return this.auth.login(dto.email, dto.password);
+  }
+
+  /** Public: the invite token itself is the credential. Throttled like
+   *  login; every bad token gets the same generic error. */
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('accept-invite')
+  @HttpCode(200)
+  acceptInvite(@Body() dto: AcceptInviteDto): Promise<AuthSession> {
+    return this.auth.acceptInvite(dto.token, dto.password);
   }
 
   @Public()

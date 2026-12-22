@@ -29,6 +29,12 @@ export class AdminController {
   ) { return this.admin.invite(actor, dto); }
 
   @RequireCapability('teamManage')
+  @Post('staff/:id/resend-invite')
+  resendInvite(
+    @CurrentUser() actor: AuthenticatedUser, @Param('id') id: string,
+  ) { return this.admin.resendInvite(actor, id); }
+
+  @RequireCapability('teamManage')
   @Post('staff/:id/revoke-invite')
   revokeInvite(
     @CurrentUser() actor: AuthenticatedUser, @Param('id') id: string,

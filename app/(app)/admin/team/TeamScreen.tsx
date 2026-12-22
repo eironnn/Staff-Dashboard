@@ -13,6 +13,7 @@ import {
   getAssignedThreads,
   inviteStaffMember,
   reactivateStaffMember,
+  resendInvite,
   revokeInvite,
   updateStaffClinicalRole,
 } from '@/lib/actions';
@@ -61,13 +62,100 @@ function StatusBadge({ status }: { status: TeamMember['status'] }) {
 }
 
 const CLINICAL_ROLES: StaffRole[] = ['vet', 'vetAssistant', 'groomer'];
-const INVITE_ROLES: ClinicalRole[] = ['vet', 'staffGroomer'];
+
+/** Invite choices: Doctor, Staff & Groomer (vet assistant), or a groomer
+ *  invited directly (Staff & Groomer access + groomer clinical role). */
+type InviteRoleChoice = ClinicalRole | 'groomer';
+const INVITE_ROLES: Array<{ value: InviteRoleChoice; label: string }> = [
+  { value: 'vet', label: ACCESS_ROLE_LABEL.vet },
+  { value: 'staffGroomer', label: `${ACCESS_ROLE_LABEL.staffGroomer} (Vet Assistant)` },
+  { value: 'groomer', label: 'Groomer' },
+];
 
 const inputStyle = { background: 'var(--field-bg)', borderRadius: 12 } as const;
 
 interface Toast {
   message: string;
-  undo: () => Promise<void>;
+  undo?: () => Promise<void>;
+}
+
+/** A freshly minted accept link, shown once for the admin to copy and
+ *  share manually — no email is sent, and it cannot be shown again
+ *  (resending rotates it). */
+interface InviteLink {
+  memberId: string;
+  memberName: string;
+  link: string | null; // null in seed mode: no token is generated
+  expiresAt?: string;
+}
+
+function InviteLinkPanel({
+  invite,
+  onDismiss,
+}: {
+  invite: InviteLink;
+  onDismiss: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    if (!invite.link) return;
+    try {
+      await navigator.clipboard.writeText(invite.link);
+      setCopied(true);
+    } catch {
+      // Clipboard blocked (permissions/insecure context): the readonly
+      // field below stays selectable for a manual copy.
+      setCopied(false);
+    }
+  }
+  return (
+    <div
+      className="mx-4 mb-3 rounded-2xl p-4"
+      style={{ background: 'var(--field-bg)' }}
+      role="status"
+      aria-label={`Accept link for ${invite.memberName}`}
+    >
+      <p className="t-headline">Accept link for {invite.memberName}</p>
+      {invite.link ? (
+        <>
+          <p className="t-footnote pt-1" style={{ color: 'var(--ink-soft)' }}>
+            No email is sent — share this link yourself; it won&rsquo;t be
+            shown again. It works once
+            {invite.expiresAt
+              ? ` and expires ${new Date(invite.expiresAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })}`
+              : ' and expires in 7 days'}
+            . Resending creates a new link and kills this one.
+          </p>
+          <div className="flex flex-wrap items-center gap-2 pt-3">
+            <input
+              readOnly
+              value={invite.link}
+              onFocus={(e) => e.target.select()}
+              aria-label="Invite accept link"
+              className="t-footnote min-h-[44px] min-w-0 flex-1 px-3 outline-none"
+              style={inputStyle}
+            />
+            <SecondaryButton
+              compact
+              label={copied ? 'Copied' : 'Copy link'}
+              onClick={copy}
+            />
+            <SecondaryButton compact label="Done" onClick={onDismiss} />
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="t-footnote pt-1" style={{ color: 'var(--ink-soft)' }}>
+            Seed mode: no accept link is generated and no email is sent.
+            Invite links work against the live API.
+          </p>
+          <div className="flex gap-2 pt-3">
+            <SecondaryButton compact label="Done" onClick={onDismiss} />
+          </div>
+        </>
+      )}
+    </div>
+  );
 }
 
 function DeactivateConfirm({
@@ -190,10 +278,28 @@ export default function TeamScreen({ initialMembers }: TeamScreenProps) {
   // Invite form state.
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState<ClinicalRole>('staffGroomer');
+  const [inviteRole, setInviteRole] = useState<InviteRoleChoice>('staffGroomer');
+  const [inviteLink, setInviteLink] = useState<InviteLink | null>(null);
 
   function fail(e: unknown) {
     setError(e instanceof Error ? e.message : 'Something went wrong.');
+  }
+
+  function showInviteLink(
+    member: TeamMember,
+    inviteToken?: string,
+    inviteExpiresAt?: string,
+  ) {
+    setInviteLink({
+      memberId: member.id,
+      memberName: member.name,
+      // Built from the current origin: the link must land on this
+      // dashboard's /accept-invite, wherever it is deployed.
+      link: inviteToken
+        ? `${window.location.origin}/accept-invite?token=${inviteToken}`
+        : null,
+      expiresAt: inviteExpiresAt,
+    });
   }
 
   async function doInvite() {
@@ -203,18 +309,53 @@ export default function TeamScreen({ initialMembers }: TeamScreenProps) {
       const created = await inviteStaffMember({
         name,
         email,
-        accessRole: inviteRole,
+        accessRole: inviteRole === 'groomer' ? 'staffGroomer' : inviteRole,
+        clinicalRole: inviteRole === 'groomer' ? 'groomer' : undefined,
       });
-      setMembers((ms) => [...ms, created]);
+      const { inviteToken, inviteExpiresAt, ...member } = created;
+      setMembers((ms) => [...ms, member]);
       setName('');
       setEmail('');
+      showInviteLink(member, inviteToken, inviteExpiresAt);
       setToast({
-        message: `Invite sent to ${created.name}.`,
+        message: `${created.name} invited — share the accept link; no email was sent.`,
         undo: async () => {
           await revokeInvite(created.id);
           setMembers((ms) => ms.filter((m) => m.id !== created.id));
+          setInviteLink((l) => (l?.memberId === created.id ? null : l));
         },
       });
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function doResend(member: TeamMember) {
+    setBusy(true);
+    setError(null);
+    try {
+      const resent = await resendInvite(member.id);
+      showInviteLink(member, resent.inviteToken, resent.inviteExpiresAt);
+      setToast({
+        message: `New accept link for ${member.name} — the old link no longer works.`,
+      });
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function doRevoke(member: TeamMember) {
+    setBusy(true);
+    setError(null);
+    try {
+      await revokeInvite(member.id);
+      setMembers((ms) => ms.filter((m) => m.id !== member.id));
+      setInviteLink((l) => (l?.memberId === member.id ? null : l));
+      setToast({ message: `Invite to ${member.name} revoked.` });
     } catch (e) {
       fail(e);
     } finally {
@@ -318,7 +459,7 @@ export default function TeamScreen({ initialMembers }: TeamScreenProps) {
   async function undoToast() {
     const t = toast;
     setToast(null);
-    if (!t) return;
+    if (!t?.undo) return;
     try {
       await t.undo();
     } catch (e) {
@@ -372,13 +513,13 @@ export default function TeamScreen({ initialMembers }: TeamScreenProps) {
             <select
               id="inv-role"
               value={inviteRole}
-              onChange={(e) => setInviteRole(e.target.value as ClinicalRole)}
+              onChange={(e) => setInviteRole(e.target.value as InviteRoleChoice)}
               className="t-body min-h-[48px] w-full px-3 outline-none"
               style={inputStyle}
             >
               {INVITE_ROLES.map((r) => (
-                <option key={r} value={r}>
-                  {ACCESS_ROLE_LABEL[r]}
+                <option key={r.value} value={r.value}>
+                  {r.label}
                 </option>
               ))}
             </select>
@@ -390,7 +531,7 @@ export default function TeamScreen({ initialMembers }: TeamScreenProps) {
           ) : null}
           <div>
             <PrimaryButton
-              label="Send invite"
+              label="Create invite link"
               icon="send"
               compact
               disabled={busy}
@@ -398,11 +539,20 @@ export default function TeamScreen({ initialMembers }: TeamScreenProps) {
             />
           </div>
           <p className="t-caption">
-            Invited members appear below as Invited until they join. The admin
-            role is never offered here.
+            No email is sent. You get a one-time accept link to share
+            yourself; it expires in 7 days. Invited members appear below
+            as Invited until they join. The admin role is never offered
+            here.
           </p>
         </div>
       </SoftCard>
+
+      {inviteLink ? (
+        <InviteLinkPanel
+          invite={inviteLink}
+          onDismiss={() => setInviteLink(null)}
+        />
+      ) : null}
 
       <SectionHeader
         title={`Team (${members.length})`}
@@ -444,7 +594,23 @@ export default function TeamScreen({ initialMembers }: TeamScreenProps) {
                     </option>
                   ))}
                 </select>
-                {m.status === 'deactivated' ? (
+                {m.status === 'invited' ? (
+                  <>
+                    <SecondaryButton
+                      compact
+                      label="Resend link"
+                      icon="refresh"
+                      disabled={busy}
+                      onClick={() => doResend(m)}
+                    />
+                    <SecondaryButton
+                      compact
+                      label="Revoke invite"
+                      disabled={busy}
+                      onClick={() => doRevoke(m)}
+                    />
+                  </>
+                ) : m.status === 'deactivated' ? (
                   <SecondaryButton
                     compact
                     label="Reactivate"
@@ -489,7 +655,7 @@ export default function TeamScreen({ initialMembers }: TeamScreenProps) {
       {toast ? (
         <UndoToast
           message={toast.message}
-          onUndo={undoToast}
+          onUndo={toast.undo ? undoToast : undefined}
           onDone={() => setToast(null)}
         />
       ) : null}

@@ -16,6 +16,7 @@ import {
   deactivateStaffMember,
   inviteStaffMember,
   reactivateStaffMember,
+  resendInvite,
   revokeInvite,
   savePermissions,
   updateStaffClinicalRole,
@@ -128,6 +129,48 @@ describe('invite lifecycle', () => {
 
   it('revokeInvite refuses non-invited members', async () => {
     await expect(revokeInvite('s1')).rejects.toThrow(/pending invites/);
+  });
+
+  it('groomer invited directly; seed mode returns no accept token', async () => {
+    const m = await inviteStaffMember({
+      name: 'Gio Lim',
+      email: 'gio.lim@carepaws.test',
+      accessRole: 'staffGroomer',
+      clinicalRole: 'groomer',
+    });
+    expect(m.status).toBe('invited');
+    expect(m.role).toBe('groomer');
+    expect(m.focus).toBe('Groomer');
+    // Accept links are live-API only; seed invite carries no token.
+    expect(m.inviteToken).toBeUndefined();
+    expect(m.inviteExpiresAt).toBeUndefined();
+    await expect(
+      inviteStaffMember({
+        name: 'X', email: 'x@b.co',
+        accessRole: 'vet', clinicalRole: 'groomer',
+      }),
+    ).rejects.toThrow(/Veterinarian/);
+    await expect(
+      inviteStaffMember({
+        name: 'X', email: 'x@b.co',
+        accessRole: 'staffGroomer', clinicalRole: 'vet',
+      }),
+    ).rejects.toThrow(/Vet Assistant or Groomer/);
+  });
+
+  it('resendInvite validates pending state; invited cannot deactivate/reactivate', async () => {
+    const m = await inviteStaffMember({
+      name: 'Resend Me',
+      email: 'resend@carepaws.test',
+      accessRole: 'staffGroomer',
+    });
+    const resent = await resendInvite(m.id);
+    expect(resent.id).toBe(m.id);
+    expect(resent.inviteToken).toBeUndefined(); // seed mode: no link
+    await expect(resendInvite('s1')).rejects.toThrow(/pending invites/);
+    await expect(deactivateStaffMember(m.id)).rejects.toThrow(/revoke the invite/);
+    await expect(reactivateStaffMember(m.id)).rejects.toThrow(/not deactivated/);
+    expect(getTeamMembers().find((x) => x.id === m.id)?.status).toBe('invited');
   });
 });
 

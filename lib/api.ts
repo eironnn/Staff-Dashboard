@@ -125,18 +125,38 @@ export async function refreshSession(): Promise<AuthSessionDto | null> {
   return session;
 }
 
-export async function apiLogin(
-  email: string,
-  password: string,
+/** POST a credential exchange that returns a session; sets cookies. */
+async function apiSessionPost(
+  path: string,
+  body: unknown,
 ): Promise<PublicUserDto> {
-  const res = await rawFetch('/auth/login', {
+  const res = await rawFetch(path, {
     method: 'POST',
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify(body),
   });
   if (!res.ok) throw await parseError(res);
   const session = (await res.json()) as AuthSessionDto;
   await setTokenCookies(session);
   return session.user;
+}
+
+export async function apiLogin(
+  email: string,
+  password: string,
+): Promise<PublicUserDto> {
+  return apiSessionPost('/auth/login', { email, password });
+}
+
+/**
+ * Accept a team invite: exchange the one-time token + chosen password
+ * for a session (auto-login, same cookies as apiLogin). A bad/expired/
+ * reused token throws ApiError with the backend's generic message.
+ */
+export async function apiAcceptInvite(
+  token: string,
+  password: string,
+): Promise<PublicUserDto> {
+  return apiSessionPost('/auth/accept-invite', { token, password });
 }
 
 export async function apiLogout(): Promise<void> {

@@ -61,6 +61,11 @@ export class StaffService {
     if (target.status === 'DEACTIVATED') {
       throw new BadRequestException(`${target.name} is already deactivated.`);
     }
+    if (target.status === 'INVITED') {
+      throw new BadRequestException(
+        `${target.name} hasn't accepted their invite yet — revoke the invite instead of deactivating.`,
+      );
+    }
     const updated = await this.prisma.user.update({
       where: { id },
       data: { status: 'DEACTIVATED', deactivatedAt: new Date() },
@@ -87,6 +92,13 @@ export class StaffService {
     const target = await this.mustFind(id);
     if (target.status === 'ACTIVE') {
       throw new BadRequestException(`${target.name} is already active.`);
+    }
+    // Reactivating a pending invite would flip it ACTIVE without the
+    // invitee ever setting a password — the accept link is the only way in.
+    if (target.status === 'INVITED') {
+      throw new BadRequestException(
+        `${target.name} hasn't accepted their invite yet — resend the invite link instead of reactivating.`,
+      );
     }
     const updated = await this.prisma.user.update({
       where: { id },
