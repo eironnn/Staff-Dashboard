@@ -302,6 +302,103 @@ async function main(): Promise<void> {
     },
   });
 
+  // Triage + inbox (module 4) mirroring the frontend seed tc1 / th_clinic.
+  await prisma.triageCase.upsert({
+    where: { id: 'seed-triage-biscuit-limping' },
+    update: {},
+    create: {
+      id: 'seed-triage-biscuit-limping',
+      petId: biscuit.id,
+      summary:
+        'Limping on the front-left paw since yesterday morning; no swelling seen.',
+      urgency: 'HIGH',
+      recommendation: 'Book a visit at the clinic — a vet should take a look.',
+      route: 'BOOK',
+      reviewStatus: 'NEW',
+    },
+  });
+  await prisma.triageCase.upsert({
+    where: { id: 'seed-triage-mochi-appetite' },
+    update: {},
+    create: {
+      id: 'seed-triage-mochi-appetite',
+      petId: mochi.id,
+      summary:
+        'Eating less than usual for two days; still drinking water and using the litter box.',
+      urgency: 'MODERATE',
+      recommendation:
+        'Chat with the clinic team — they can advise on the next step.',
+      route: 'CHAT',
+      reviewStatus: 'REVIEWED',
+      verdict: 'CONFIRMED',
+      verdictById: doctor.id,
+      verdictNote: 'Matches AI read',
+      verdictAt: new Date(),
+      previousUrgency: 'MODERATE',
+    },
+  });
+  const clinicThread = await prisma.thread.upsert({
+    where: { id: 'seed-thread-clinic' },
+    update: {},
+    create: {
+      id: 'seed-thread-clinic',
+      title: 'Clinic team',
+      subtitle: 'Miguel, Ana and Dr. Alvarez',
+      badge: 'Usually replies in ~10 min',
+      unread: true,
+      assigneeId: staff.id,
+    },
+  });
+  const seedMessages = [
+    {
+      id: 'seed-msg-clinic-1',
+      author: 'VET_ASSISTANT' as const,
+      authorUserId: null,
+      text: 'Hi, quick question — Mochi has her grooming slot on Tuesday at 9:00 AM. Is the intake note about the matting behind her ears still current?',
+      kind: 'TEXT' as const,
+      petId: null,
+      sentByMe: true,
+    },
+    {
+      id: 'seed-msg-clinic-2',
+      author: 'AI' as const,
+      authorUserId: null,
+      text: 'Health check for Biscuit (Golden Retriever): limping on the front-left paw since yesterday morning. Needs a visit.',
+      kind: 'TRIAGE_HANDOFF' as const,
+      petId: biscuit.id,
+      sentByMe: false,
+    },
+    {
+      id: 'seed-msg-clinic-3',
+      author: 'VET_ASSISTANT' as const,
+      authorUserId: staff.id,
+      text: 'Got Biscuit’s health check — I’ll review the chart and reply here with a recommendation.',
+      kind: 'TEXT' as const,
+      petId: null,
+      sentByMe: false,
+    },
+    {
+      id: 'seed-msg-clinic-4',
+      author: 'VET_ASSISTANT' as const,
+      authorUserId: null,
+      text: 'Thanks! Also — do you have the oatmeal shampoo back in stock yet?',
+      kind: 'TEXT' as const,
+      petId: null,
+      sentByMe: true,
+    },
+  ];
+  for (const [index, seedMessage] of seedMessages.entries()) {
+    await prisma.threadMessage.upsert({
+      where: { id: seedMessage.id },
+      update: {},
+      create: {
+        ...seedMessage,
+        threadId: clinicThread.id,
+        at: new Date(Date.now() - (seedMessages.length - index) * 60_000),
+      },
+    });
+  }
+
   console.log(
     `Seeded admin=${admin.email} doctor=${doctor.email} staff=${staff.email} (exactly one admin).`,
   );

@@ -101,7 +101,18 @@ Endpoints:
    Vaccinations/labs/prescriptions/weight/allergies/timeline are
    model + aggregate-read only: the frontend has no write actions for
    them. Reminder "sent" is in-app state until real SMS/push.
-4. Triage + inbox threads (AI service integration point).
+4. Triage + inbox threads (AI service integration point). ✅ done —
+   models added: `TriageCase` (route/urgency/review-status/verdict enums,
+   `previousUrgency` snapshot for undo, escalation-booking link),
+   `Thread`, `ThreadMessage` (author/kind enums, `sentByMe` customer
+   flag, `authorUserId` staff identity). Triage endpoints are
+   Admin/Doctor only (Staff & Groomer denied server-side); verdict /
+   override-urgency / escalate (booking = tomorrow-10:00 Manila vet
+   consult, callback = note only) / undo mirror the frontend actions,
+   plus the agreement read. Inbox is all-role with no assignee scoping
+   (frontend parity); reply author derives from the caller's clinical
+   role, delete/restore and assign/unassign/restore-assignment keep
+   undo parity, assigned-threads read is Admin-only.
 5. Commerce: products/batches, purchase orders, orders (cancel/refund
    admin-only), invoices/billing, day close.
 6. Comms/admin: announcements, notifications, templates, leave requests,

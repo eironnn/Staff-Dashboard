@@ -3,7 +3,8 @@
 Phase 1: auth + staff + appointments full lifecycle (booking
 create/reschedule/undo, check-in/queue, waitlist, recurring, availability)
 + patients/clients (register/undo, patient record aggregate, visit notes,
-reminders).
+reminders) + triage (verdict/override/escalate/undo, agreement) and inbox
+threads (reply/delete/restore, assign/unassign/restore).
 Plan and security
 rules: [`../docs/backend-phase-1-plan.md`](../docs/backend-phase-1-plan.md).
 
@@ -79,6 +80,12 @@ DIRECT_URL=postgresql://u:p@localhost:5432/db \
 | GET | `/staff/:id/availability` | authenticated |
 | PUT | `/staff/:id/availability`, POST `/staff/:id/availability/restore` | own hours: Doctor/Staff; others': Admin only |
 | POST | `/staff/:id/deactivate` · `/reactivate` | Admin only; admin cannot be deactivated |
+| GET | `/triage` (`?reviewStatus=NEW\|REVIEWED`), `/triage/:id`, `/triage/agreement` | Admin/Doctor only; queue sorted unreviewed-by-urgency then reviewed newest |
+| POST | `/triage/:id/verdict` · `/override-urgency` · `/escalate` · `/undo-verdict` | Admin/Doctor only; one review per case, undo restores urgency + removes escalation booking |
+| GET | `/inbox`, `/inbox/:id` | authenticated (inbox capability, all roles, no assignee scoping) |
+| GET | `/inbox/assigned/:staffId` | Admin only |
+| POST | `/inbox/:id/replies`, DELETE `/inbox/:id/replies/:messageId`, POST `/inbox/:id/replies/restore` | authenticated; author derived from caller's clinical role |
+| POST | `/inbox/:id/assign` · `/unassign` · `/restore-assignment` | authenticated; assignee must be active clinical staff |
 
 No cancel/no-show/complete endpoint exists — the frontend lifecycle has
 none (decline is the cancel path; queue Done completes a visit).
@@ -86,6 +93,12 @@ Vaccinations, labs, prescriptions, weight history, allergy flags and
 timeline are model + record-aggregate read only: the frontend has no
 write actions for them (the vaccination write path is "Send reminder").
 Reminder "sent" is in-app state until real SMS/push lands.
+Triage AI output is a suggestion only — the recorded verdict is the
+authority; triage endpoints deny Staff & Groomer server-side. Inbox
+assignment is a work-routing label, not an access boundary (frontend
+parity); reply authorship is derived from the caller's clinical role,
+with the admin replying as the clinic-team voice (VET_ASSISTANT) while
+`authorUserId` records the actual account.
 
 The frontend still runs in seed mode until module parity; do not deploy
 publicly before real auth is verified against the live database.

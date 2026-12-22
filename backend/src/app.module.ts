@@ -6,12 +6,14 @@ import { AppointmentsModule } from './appointments/appointments.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { ClientsModule } from './clients/clients.module';
+import { InboxModule } from './inbox/inbox.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { RolesGuard } from './auth/guards/roles.guard';
 import { PetsModule } from './pets/pets.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RemindersModule } from './reminders/reminders.module';
 import { StaffModule } from './staff/staff.module';
+import { TriageModule } from './triage/triage.module';
 
 @Module({
   imports: [
@@ -25,6 +27,8 @@ import { StaffModule } from './staff/staff.module';
     ClientsModule,
     RemindersModule,
     AppointmentsModule,
+    TriageModule,
+    InboxModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

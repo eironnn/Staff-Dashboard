@@ -1,0 +1,366 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import type { TriageCase, TriageUrgency } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
+import type { AuthenticatedUser } from '../auth/authenticated-user';
+import { PrismaService } from '../prisma/prisma.service';
+import type {
+  EscalateTriageDto,
+  OverrideUrgencyDto,
+  RecordVerdictDto,
+} from './dto';
+
+const URGENCY_RANK: Record<TriageUrgency, number> = {
+  URGENT: 0,
+  HIGH: 1,
+  MODERATE: 2,
+  LOW: 3,
+};
+
+const PET_INCLUDE = {
+  pet: {
+    select: {
+      id: true,
+      name: true,
+      petCode: true,
+      species: true,
+      breed: true,
+      ownerId: true,
+      ownerName: true,
+      owner: { select: { id: true, name: true, phone: true, email: true } },
+    },
+  },
+  verdictBy: { select: { id: true, name: true, role: true } },
+} as const;
+
+/** Tomorrow 10:00 Asia/Manila as a UTC instant (frontend tomorrowAtTen). */
+export function tomorrowAtTenManila(now: Date = new Date()): Date {
+  const manila = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Manila',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+  const [y, m, d] = manila.split('-').map(Number);
+  // 10:00 +08:00 tomorrow == 02:00 UTC tomorrow (Manila has no DST).
+  return new Date(Date.UTC(y, m - 1, d + 1, 2, 0, 0));
+}
+
+/**
+ * Triage review queue — parity with the frontend recordVerdict /
+ * overrideUrgency / escalateTriage / undoTriageVerdict actions and
+ * getTriageQueue / sortTriageQueue / getTriageAgreement reads.
+ *
+ * AI output is a suggestion only; the recorded verdict is the authority.
+ * Triage is Admin/Doctor only: the triageConfirm/triageOverride
+ * capabilities are false for Staff & Groomer (lib/access.ts, Joanne
+ * 2026-10-17), enforced here as well as by the route role guard.
+ * A case is reviewed exactly once; undo returns it to the queue,
+ * restores the pre-verdict urgency, and removes any escalation booking.
+ */
+@Injectable()
+export class TriageService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
+
+  /** Queue order: unreviewed by urgency, then reviewed newest-verdict first. */
+  async list(
+    actor: AuthenticatedUser,
+    reviewStatus?: string,
+  ): Promise<TriageCase[]> {
+    this.assertTriage(actor);
+    if (
+      reviewStatus !== undefined &&
+      reviewStatus !== 'NEW' &&
+      reviewStatus !== 'REVIEWED'
+    ) {
+      throw new BadRequestException(
+        'reviewStatus must be NEW or REVIEWED.',
+      );
+    }
+    const cases = await this.prisma.triageCase.findMany({
+      where: reviewStatus
+        ? { reviewStatus: reviewStatus as 'NEW' | 'REVIEWED' }
+        : undefined,
+      orderBy: { createdAt: 'asc' },
+      include: PET_INCLUDE,
+    });
+    return this.sortQueue(cases) as TriageCase[];
+  }
+
+  async get(actor: AuthenticatedUser, id: string): Promise<TriageCase> {
+    this.assertTriage(actor);
+    const triageCase = await this.prisma.triageCase.findUnique({
+      where: { id },
+      include: PET_INCLUDE,
+    });
+    if (!triageCase) throw new NotFoundException(`Unknown triage case ${id}`);
+    return triageCase as TriageCase;
+  }
+
+  /** AI-vs-vet agreement (frontend getTriageAgreement). */
+  async agreement(actor: AuthenticatedUser): Promise<{
+    reviewed: number;
+    confirmed: number;
+    rate: number;
+  }> {
+    this.assertTriage(actor);
+    const reviewed = await this.prisma.triageCase.findMany({
+      where: { reviewStatus: 'REVIEWED' },
+      select: { verdict: true },
+    });
+    const confirmed = reviewed.filter((t) => t.verdict === 'CONFIRMED').length;
+    return {
+      reviewed: reviewed.length,
+      confirmed,
+      rate:
+        reviewed.length > 0
+          ? Math.round((confirmed / reviewed.length) * 100)
+          : 0,
+    };
+  }
+
+  /** Record a verdict. Reviewing an already-reviewed case is refused. */
+  async recordVerdict(
+    actor: AuthenticatedUser,
+    id: string,
+    dto: RecordVerdictDto,
+  ): Promise<TriageCase> {
+    this.assertTriage(actor);
+    const triageCase = await this.mustFind(id);
+    this.assertUnreviewed(triageCase);
+    const updated = await this.prisma.triageCase.update({
+      where: { id },
+      data: {
+        reviewStatus: 'REVIEWED',
+        verdict: dto.verdict,
+        verdictById: actor.id,
+        verdictNote: (dto.note ?? '').trim(),
+        verdictAt: new Date(),
+        previousUrgency: triageCase.urgency,
+      },
+      include: PET_INCLUDE,
+    });
+    await this.audit.record({
+      actorId: actor.id,
+      actorName: actor.name,
+      action: 'Reviewed triage',
+      target: `${id} · ${triageCase.summary}`,
+      detail: `Verdict ${dto.verdict.toLowerCase()} recorded by ${actor.name}.`,
+    });
+    return updated as TriageCase;
+  }
+
+  /** Override urgency; records an ADJUSTED verdict. Note is required. */
+  async overrideUrgency(
+    actor: AuthenticatedUser,
+    id: string,
+    dto: OverrideUrgencyDto,
+  ): Promise<TriageCase> {
+    this.assertTriage(actor);
+    const triageCase = await this.mustFind(id);
+    this.assertUnreviewed(triageCase);
+    const note = (dto.note ?? '').trim();
+    if (!note) {
+      throw new BadRequestException(
+        'Add a note so the clinic team knows why.',
+      );
+    }
+    const updated = await this.prisma.triageCase.update({
+      where: { id },
+      data: {
+        urgency: dto.urgency,
+        previousUrgency: triageCase.urgency,
+        reviewStatus: 'REVIEWED',
+        verdict: 'ADJUSTED',
+        verdictById: actor.id,
+        verdictNote: note,
+        verdictAt: new Date(),
+      },
+      include: PET_INCLUDE,
+    });
+    await this.audit.record({
+      actorId: actor.id,
+      actorName: actor.name,
+      action: 'Reviewed triage',
+      target: `${id} · ${triageCase.summary}`,
+      detail: `Urgency overridden ${triageCase.urgency.toLowerCase()} → ${dto.urgency.toLowerCase()} by ${actor.name}: ${note}`,
+    });
+    return updated as TriageCase;
+  }
+
+  /**
+   * Escalate: 'booking' creates a request-pending Vet Consultation for
+   * tomorrow 10:00 (frontend escalateTriage constants: sv1, 30 min, ₱850,
+   * sickPet) assigned to the vet; 'callback' records the verdict only.
+   * Both record an ADJUSTED verdict.
+   */
+  async escalate(
+    actor: AuthenticatedUser,
+    id: string,
+    dto: EscalateTriageDto,
+  ): Promise<TriageCase> {
+    this.assertTriage(actor);
+    const triageCase = await this.mustFind(id);
+    this.assertUnreviewed(triageCase);
+    const note = (dto.note ?? '').trim();
+
+    let escalationAppointmentId: string | null = null;
+    if (dto.kind === 'booking') {
+      const vet =
+        actor.role === 'DOCTOR'
+          ? { id: actor.id }
+          : await this.prisma.user.findFirst({
+              where: {
+                role: 'DOCTOR',
+                clinicalRole: 'VET',
+                status: 'ACTIVE',
+              },
+              orderBy: { createdAt: 'asc' },
+              select: { id: true },
+            });
+      if (!vet) {
+        throw new BadRequestException(
+          'No active vet is available for the escalation booking.',
+        );
+      }
+      const appointment = await this.prisma.appointment.create({
+        data: {
+          petId: triageCase.petId,
+          serviceId: 'sv1',
+          serviceName: 'Vet Consultation',
+          serviceKind: 'CLINICAL',
+          staffId: vet.id,
+          start: tomorrowAtTenManila(),
+          durationMinutes: 30,
+          status: 'REQUEST_PENDING',
+          price: 850,
+          sickPet: true,
+          triageSummary: triageCase.summary,
+        },
+      });
+      escalationAppointmentId = appointment.id;
+    }
+
+    const updated = await this.prisma.triageCase.update({
+      where: { id },
+      data: {
+        reviewStatus: 'REVIEWED',
+        verdict: 'ADJUSTED',
+        verdictById: actor.id,
+        verdictNote:
+          dto.kind === 'booking'
+            ? `Escalated to booking. ${note}`
+            : `Callback requested. ${note}`,
+        verdictAt: new Date(),
+        previousUrgency: triageCase.urgency,
+        escalationAppointmentId,
+      },
+      include: PET_INCLUDE,
+    });
+    await this.audit.record({
+      actorId: actor.id,
+      actorName: actor.name,
+      action: 'Reviewed triage',
+      target: `${id} · ${triageCase.summary}`,
+      detail:
+        dto.kind === 'booking'
+          ? `Escalated to booking ${escalationAppointmentId} by ${actor.name}.`
+          : `Callback requested by ${actor.name}.`,
+    });
+    return updated as TriageCase;
+  }
+
+  /**
+   * Undo a verdict: back to the unreviewed queue, pre-verdict urgency
+   * restored, and the escalation booking (only that one) removed.
+   * Returns the restored case, like the frontend action.
+   */
+  async undoVerdict(
+    actor: AuthenticatedUser,
+    id: string,
+  ): Promise<TriageCase> {
+    this.assertTriage(actor);
+    const triageCase = await this.mustFind(id);
+    if (triageCase.reviewStatus !== 'REVIEWED') {
+      throw new ConflictException(`Nothing to undo for triage case ${id}`);
+    }
+    if (triageCase.escalationAppointmentId) {
+      const appointment = await this.prisma.appointment.findUnique({
+        where: { id: triageCase.escalationAppointmentId },
+      });
+      if (appointment) {
+        await this.prisma.appointment.delete({
+          where: { id: appointment.id },
+        });
+      }
+    }
+    const updated = await this.prisma.triageCase.update({
+      where: { id },
+      data: {
+        reviewStatus: 'NEW',
+        verdict: null,
+        verdictById: null,
+        verdictNote: null,
+        verdictAt: null,
+        urgency: triageCase.previousUrgency ?? triageCase.urgency,
+        previousUrgency: null,
+        escalationAppointmentId: null,
+      },
+      include: PET_INCLUDE,
+    });
+    await this.audit.record({
+      actorId: actor.id,
+      actorName: actor.name,
+      action: 'Undid triage verdict',
+      target: `${id} · ${triageCase.summary}`,
+      detail: `Triage case returned to the unreviewed queue by ${actor.name}.`,
+    });
+    return updated as TriageCase;
+  }
+
+  /** Frontend sortTriageQueue: open by urgency, reviewed newest first. */
+  private sortQueue<T extends TriageCase>(cases: T[]): T[] {
+    const open = cases
+      .filter((t) => t.reviewStatus === 'NEW')
+      .sort((a, b) => URGENCY_RANK[a.urgency] - URGENCY_RANK[b.urgency]);
+    const done = cases
+      .filter((t) => t.reviewStatus === 'REVIEWED')
+      .sort(
+        (a, b) =>
+          (b.verdictAt?.getTime() ?? 0) - (a.verdictAt?.getTime() ?? 0),
+      );
+    return [...open, ...done];
+  }
+
+  private assertTriage(actor: AuthenticatedUser): void {
+    if (actor.role !== 'ADMIN' && actor.role !== 'DOCTOR') {
+      throw new ForbiddenException(
+        'Not permitted: Triage: confirm assessment / Triage: override urgency is not available for the Staff & Groomer role.',
+      );
+    }
+  }
+
+  private assertUnreviewed(triageCase: TriageCase): void {
+    if (triageCase.reviewStatus === 'REVIEWED') {
+      throw new ConflictException(
+        `Triage case ${triageCase.id} was already reviewed`,
+      );
+    }
+  }
+
+  private async mustFind(id: string): Promise<TriageCase> {
+    const triageCase = await this.prisma.triageCase.findUnique({
+      where: { id },
+    });
+    if (!triageCase) throw new NotFoundException(`Unknown triage case ${id}`);
+    return triageCase;
+  }
+}

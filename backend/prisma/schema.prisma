@@ -84,6 +84,9 @@ model User {
   recurringRules       RecurringRule[]  @relation("RecurringRuleStaff")
   availability         StaffAvailability?
   authoredVisitNotes   VisitNote[]      @relation("VisitNoteAuthor")
+  triageVerdicts       TriageCase[]     @relation("TriageVerdictBy")
+  assignedThreads      Thread[]         @relation("ThreadAssignee")
+  authoredMessages     ThreadMessage[]  @relation("ThreadMessageAuthor")
   auditEntries         AuditEntry[]
 
   @@index([role])
@@ -146,6 +149,9 @@ model Pet {
   allergyFlags      AllergyFlag[]
   timeline          TimelineEntry[]
   reminders         Reminder[]
+  triageCases       TriageCase[]
+  threads           Thread[]
+  threadMessages    ThreadMessage[]
 
   @@index([ownerEmail])
   @@index([ownerId])
@@ -178,6 +184,9 @@ model Appointment {
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
   waitingEntry    WaitingEntry?
+  /// Set when this booking was created by escalating a triage case;
+  /// undoing that verdict deletes exactly this appointment.
+  triageEscalation TriageCase?      @relation("TriageEscalation")
 
   @@index([staffId, start])
   @@index([status])
@@ -521,5 +530,133 @@ model Reminder {
   updatedAt DateTime       @updatedAt
 
   @@index([status, dueAt])
+  @@index([petId])
+}
+
+// ---------------------------------------------------------------------------
+// Module 4: triage + inbox threads (lib/data.ts TriageCase, Thread,
+// ThreadMessage). AI output is a suggestion only; the vet/admin verdict is
+// the authority. Triage is hidden for Staff & Groomer (triageConfirm /
+// triageOverride capabilities, lib/access.ts) — enforced server-side.
+// ---------------------------------------------------------------------------
+
+/// lib/data.ts TriageRoute: where the AI suggested sending the case.
+enum TriageRoute {
+  BOOK
+  CHAT
+  HOME_CARE
+  EMERGENCY
+}
+
+/// lib/data.ts Urgency.
+enum TriageUrgency {
+  LOW
+  MODERATE
+  HIGH
+  URGENT
+}
+
+/// lib/data.ts ReviewStatus.
+enum TriageReviewStatus {
+  NEW
+  REVIEWED
+}
+
+/// lib/data.ts Verdict: the vet's call on the AI assessment.
+enum TriageVerdict {
+  CONFIRMED
+  ADJUSTED
+  DISMISSED
+}
+
+/// AI health-check case awaiting vet review (lib/data.ts TriageCase).
+/// The client is reached through pet.owner. previousUrgency snapshots the
+/// pre-verdict urgency so undo restores it server-side (the frontend keeps
+/// this snapshot in memory; the API persists it).
+model TriageCase {
+  id                      String             @id @default(cuid())
+  petId                   String
+  pet                     Pet                @relation(fields: [petId], references: [id], onDelete: Cascade)
+  summary                 String
+  urgency                 TriageUrgency
+  previousUrgency         TriageUrgency?
+  recommendation          String
+  route                   TriageRoute
+  reviewStatus            TriageReviewStatus @default(NEW)
+  verdict                 TriageVerdict?
+  verdictById             String?
+  verdictBy               User?              @relation("TriageVerdictBy", fields: [verdictById], references: [id], onDelete: SetNull)
+  verdictNote             String?
+  verdictAt               DateTime?
+  /// Booking created by escalate-to-booking; undo deletes it (frontend
+  /// removes the ap-esc-<caseId> appointment the escalation pushed).
+  escalationAppointmentId String?            @unique
+  escalationAppointment   Appointment?       @relation("TriageEscalation", fields: [escalationAppointmentId], references: [id], onDelete: SetNull)
+  createdAt               DateTime           @default(now())
+  updatedAt               DateTime           @updatedAt
+
+  @@index([reviewStatus, urgency])
+  @@index([petId])
+  @@index([verdictById])
+}
+
+/// lib/data.ts ChatAuthor. The customer side keeps the thread's role as
+/// author with sentByMe=true (mirrors the app); there is no CUSTOMER value.
+enum ChatAuthor {
+  AI
+  VET_ASSISTANT
+  VET
+  GROOMER
+}
+
+/// lib/data.ts ChatKind.
+enum ChatKind {
+  TEXT
+  IMAGE
+  TRIAGE_HANDOFF
+  SYSTEM
+}
+
+/// Inbox conversation (lib/data.ts Thread). lastMessage is derived from
+/// the newest ThreadMessage at read time, not stored. Inbox capability is
+/// all-role; the frontend has no per-assignee scoping, so neither does
+/// the API — assignment is a work-routing label, not an access boundary.
+model Thread {
+  id         String          @id @default(cuid())
+  title      String
+  subtitle   String
+  badge      String?
+  unread     Boolean         @default(false)
+  petId      String?
+  pet        Pet?            @relation(fields: [petId], references: [id], onDelete: SetNull)
+  assigneeId String?
+  assignee   User?           @relation("ThreadAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  messages   ThreadMessage[]
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  @@index([assigneeId])
+  @@index([petId])
+}
+
+/// One inbox message (lib/data.ts ThreadMessage). sentByMe=true marks the
+/// customer's own messages; authorUserId records which staff account sent
+/// a staff reply (null for customer/AI/seed messages).
+model ThreadMessage {
+  id           String     @id @default(cuid())
+  threadId     String
+  thread       Thread     @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  author       ChatAuthor
+  authorUserId String?
+  authorUser   User?      @relation("ThreadMessageAuthor", fields: [authorUserId], references: [id], onDelete: SetNull)
+  text         String
+  at           DateTime   @default(now())
+  kind         ChatKind   @default(TEXT)
+  petId        String?
+  pet          Pet?       @relation(fields: [petId], references: [id], onDelete: SetNull)
+  sentByMe     Boolean    @default(false)
+  createdAt    DateTime   @default(now())
+
+  @@index([threadId, at])
   @@index([petId])
 }
