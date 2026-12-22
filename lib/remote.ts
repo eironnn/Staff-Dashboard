@@ -35,10 +35,12 @@ import {
   mapProduct,
   mapProductBatch,
   mapProfile,
+  mapPromoCode,
   mapPurchaseOrder,
   mapRecurringRule,
   mapRefund,
   mapReminder,
+  mapService,
   mapSettings,
   mapStaffMember,
   mapSupplier,
@@ -98,6 +100,8 @@ export const hydrateFromApi = cache(async (user: DemoUser): Promise<void> => {
     permissionsRes,
     prefsRow,
     profileRow,
+    serviceRows,
+    promoRows,
   ] = await Promise.all([
     list('/staff'),
     list('/pets'),
@@ -128,6 +132,8 @@ export const hydrateFromApi = cache(async (user: DemoUser): Promise<void> => {
     getOr<Row | null>('/admin/permissions', null),
     getOr<Row | null>('/notifications/prefs', null),
     getOr<Row | null>('/admin/settings/profile', null),
+    list('/services'),
+    list('/billing/promo-codes'),
   ]);
 
   // Staff/team: backend includes the admin row; frontend excludes it.
@@ -182,8 +188,9 @@ export const hydrateFromApi = cache(async (user: DemoUser): Promise<void> => {
       ? (dayCloseRow.dayClose as Row | null)
       : dayCloseRow,
   );
-  // Promo codes have no backend equivalent — empty, not seed.
-  __store.promoCodes = [];
+  // Promo codes from the API (billing capability); a 403/error hydrates
+  // as empty via list(), matching the capability-gated billing surface.
+  __store.promoCodes = promoRows.map(mapPromoCode);
 
   __store.announcements = announcementRows.map(mapAnnouncement);
   __store.notifications = notificationRows.map(mapNotification);
@@ -237,12 +244,15 @@ export const hydrateFromApi = cache(async (user: DemoUser): Promise<void> => {
   );
   __store.availability.splice(0, __store.availability.length, ...availability);
 
-  // Services catalog has no backend endpoint (documented gap): keep the
-  // seed catalog (ids sv1–sv7 match backend snapshots) and merge derived
-  // entries for any unknown service id seen on appointments/rules.
-  const known = new Map<string, Service>(
-    __store.services.map((s) => [s.id, s]),
-  );
+  // Services catalog from the API when it returns rows. On fetch error
+  // or an empty catalog, fall back to the seed catalog (ids sv1–sv7) so
+  // the UI never renders with no services — a deliberate resilience
+  // fallback, not fabricated data: prices/names match the seeded
+  // catalog. Either way, merge derived entries for any unknown service
+  // id seen on appointments/rules (historical snapshots).
+  const catalog =
+    serviceRows.length > 0 ? serviceRows.map(mapService) : __store.services;
+  const known = new Map<string, Service>(catalog.map((s) => [s.id, s]));
   for (const a of appointmentRows) {
     if (!known.has(a.serviceId)) {
       known.set(

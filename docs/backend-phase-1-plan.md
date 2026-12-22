@@ -159,12 +159,30 @@ Endpoints:
    return shapes, undo descriptors and revalidation paths. Seed action
    bodies remain only under `CAREPAWS_DATA_MODE=seed` (Vitest) so the 277
    seed tests keep running; production default is the API.
-   Known gaps (documented, not fabricated): no services-catalog endpoint
-   (seed catalog sv1–sv7 retained client-side + derived entries); promo
-   codes have no backend equivalent (empty); pet record N+1 fetch;
+   Known gaps (documented, not fabricated): pet record N+1 fetch;
    invited users cannot sign in until accept-invite exists; owner
    counters never maintained server-side; thin live seed means most
    screens show empty states until real data exists.
+8. Services catalog + promo codes (slice A, local commit, migration not
+   applied live): `Service` (sv1–sv7, integer `priceCentavos`, clinical
+   role, active, sortOrder) and `PromoCode` models; migration
+   `20261223010000_services_catalog` creates both tables and inserts the
+   7 services + 3 promo codes idempotently; seed upserts keep them
+   canonical. Read-only endpoints (no frontend write actions):
+   `GET /services` (all authenticated, active, catalog order, peso +
+   centavos + derived serviceKind) and `GET /billing/promo-codes`
+   (billing capability, active, catalog order). Booking create no longer
+   trusts client serviceName/serviceKind/durationMinutes/price — the DTO
+   accepts only serviceId and the snapshot columns are derived from the
+   active catalog row (unknown/inactive rejected; a non-whole-peso
+   catalog price is rejected, never rounded, to protect invoice totals).
+   Triage escalation derives its sv1 booking from the catalog instead of
+   hard-coded constants and fails if sv1 is missing/inactive. Hydration
+   reads both endpoints (services fall back to the seed catalog only on
+   fetch error/empty so the UI never renders serviceless; promo codes
+   hydrate empty on 403/error). Still out of scope: promo-code
+   redemption/discount application (display/copy only, as in the
+   frontend) and any catalog CRUD UI.
 
 ## What Lester must provide (blocked on him)
 

@@ -9,6 +9,7 @@ import type { TriageCase, TriageUrgency } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
 import { PrismaService } from '../prisma/prisma.service';
+import { serviceKindForRole, wholePesosPrice } from '../services/catalog';
 import type {
   EscalateTriageDto,
   OverrideUrgencyDto,
@@ -198,9 +199,11 @@ export class TriageService {
 
   /**
    * Escalate: 'booking' creates a request-pending Vet Consultation for
-   * tomorrow 10:00 (frontend escalateTriage constants: sv1, 30 min, ₱850,
-   * sickPet) assigned to the vet; 'callback' records the verdict only.
-   * Both record an ADJUSTED verdict.
+   * tomorrow 10:00 assigned to the vet, with name/kind/duration/price
+   * derived from the active sv1 catalog row (frontend escalateTriage
+   * used the sv1 seed constants; the catalog is now the authority, so a
+   * catalog price/duration change flows through). 'callback' records
+   * the verdict only. Both record an ADJUSTED verdict.
    */
   async escalate(
     actor: AuthenticatedUser,
@@ -231,17 +234,25 @@ export class TriageService {
           'No active vet is available for the escalation booking.',
         );
       }
+      const service = await this.prisma.service.findUnique({
+        where: { id: 'sv1' },
+      });
+      if (!service || !service.active) {
+        throw new BadRequestException(
+          'The Vet Consultation service (sv1) is not available in the catalog.',
+        );
+      }
       const appointment = await this.prisma.appointment.create({
         data: {
           petId: triageCase.petId,
-          serviceId: 'sv1',
-          serviceName: 'Vet Consultation',
-          serviceKind: 'CLINICAL',
+          serviceId: service.id,
+          serviceName: service.name,
+          serviceKind: serviceKindForRole(service.role),
           staffId: vet.id,
           start: tomorrowAtTenManila(),
-          durationMinutes: 30,
+          durationMinutes: service.durationMinutes,
           status: 'REQUEST_PENDING',
-          price: 850,
+          price: wholePesosPrice(service),
           sickPet: true,
           triageSummary: triageCase.summary,
         },

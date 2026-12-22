@@ -273,6 +273,12 @@ export class BillingController {
     return this.billing.listRefunds(actor);
   }
 
+  /** Display/copy only; no redemption endpoint exists. */
+  @Get('promo-codes')
+  promoCodes(@CurrentUser() actor: AuthenticatedUser) {
+    return this.billing.listPromoCodes(actor);
+  }
+
   @Get('summary')
   summary(@CurrentUser() actor: AuthenticatedUser) {
     return this.billing.summary(actor);

@@ -2,9 +2,11 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  ValidationPipe,
 } from '@nestjs/common';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
 import { AppointmentsService } from './appointments.service';
+import { CreateAppointmentDto } from './dto';
 
 const admin: AuthenticatedUser = {
   id: 'admin1', email: 'joanne@carepaws.test', name: 'Joanne',
@@ -41,6 +43,12 @@ function makePrisma() {
         Promise.resolve({ ...appt(), id: where.id, ...data })),
     },
     pet: { findUnique: jest.fn().mockResolvedValue({ id: 'p1', name: 'Biscuit', ownerName: 'Maria Santos', ownerEmail: null }) },
+    service: {
+      findUnique: jest.fn().mockResolvedValue({
+        id: 'sv1', name: 'Vet Consultation', durationMinutes: 30,
+        priceCentavos: 85000, role: 'VET', active: true, sortOrder: 1,
+      }),
+    },
     user: { findUnique: jest.fn() },
     waitingEntry: {
       findUnique: jest.fn().mockResolvedValue(null),
@@ -86,9 +94,8 @@ function makeService() {
 }
 
 const createDto = {
-  petId: 'p1', serviceId: 'sv1', serviceName: 'Vet Consultation',
-  serviceKind: 'CLINICAL' as const, staffId: 'doc1',
-  start: T0.toISOString(), durationMinutes: 30, price: 850,
+  petId: 'p1', serviceId: 'sv1', staffId: 'doc1',
+  start: T0.toISOString(),
 };
 
 describe('create booking', () => {
@@ -98,6 +105,73 @@ describe('create booking', () => {
     const result = await service.create(admin, createDto);
     expect(result.status).toBe('REQUEST_PENDING');
     expect(audit.record).toHaveBeenCalled();
+  });
+
+  it('derives name/kind/duration/price from the catalog, not the client', async () => {
+    const { service, prisma } = makeService();
+    // Catalog values deliberately differ from the seed constants.
+    prisma.service.findUnique.mockResolvedValue({
+      id: 'sv4', name: 'Full Grooming Deluxe', durationMinutes: 90,
+      priceCentavos: 160000, role: 'GROOMER', active: true, sortOrder: 4,
+    });
+    prisma.user.findUnique.mockResolvedValue({ id: 'groom1', name: 'Miguel Cruz', status: 'ACTIVE', clinicalRole: 'GROOMER' });
+    const result = await service.create(admin, {
+      ...createDto, serviceId: 'sv4', staffId: 'groom1',
+    });
+    expect(result).toMatchObject({
+      serviceId: 'sv4', serviceName: 'Full Grooming Deluxe',
+      serviceKind: 'GROOMING', durationMinutes: 90, price: 1600,
+    });
+  });
+
+  it('rejects unknown and inactive services', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique.mockResolvedValue({ id: 'doc1', name: 'Dr. Rafael Alvarez', status: 'ACTIVE', clinicalRole: 'VET' });
+    prisma.service.findUnique.mockResolvedValue(null);
+    await expect(
+      service.create(admin, { ...createDto, serviceId: 'nope' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    prisma.service.findUnique.mockResolvedValue({
+      id: 'sv1', name: 'Vet Consultation', durationMinutes: 30,
+      priceCentavos: 85000, role: 'VET', active: false, sortOrder: 1,
+    });
+    await expect(service.create(admin, createDto)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(prisma.appointment.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a catalog price that is not whole pesos (never rounds)', async () => {
+    const { service, prisma } = makeService();
+    prisma.service.findUnique.mockResolvedValue({
+      id: 'sv1', name: 'Vet Consultation', durationMinutes: 30,
+      priceCentavos: 85050, role: 'VET', active: true, sortOrder: 1,
+    });
+    prisma.user.findUnique.mockResolvedValue({ id: 'doc1', name: 'Dr. Rafael Alvarez', status: 'ACTIVE', clinicalRole: 'VET' });
+    await expect(service.create(admin, createDto)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(prisma.appointment.create).not.toHaveBeenCalled();
+  });
+
+  it('DTO whitelist rejects client-supplied price/name/kind/duration', async () => {
+    const pipe = new ValidationPipe({
+      whitelist: true, forbidNonWhitelisted: true, transform: true,
+    });
+    const meta = {
+      type: 'body' as const, metatype: CreateAppointmentDto, data: '',
+    };
+    await expect(
+      pipe.transform({ ...createDto }, meta),
+    ).resolves.toMatchObject({ serviceId: 'sv1' });
+    for (const extra of [
+      { price: 1 }, { serviceName: 'Free' },
+      { serviceKind: 'GROOMING' }, { durationMinutes: 5 },
+    ]) {
+      await expect(
+        pipe.transform({ ...createDto, ...extra }, meta),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    }
   });
 
   it('rejects an overlapping appointment for the same staff', async () => {
@@ -121,10 +195,18 @@ describe('create booking', () => {
 
   it('rejects grooming assigned to a vet and clinical assigned to a groomer', async () => {
     const { service, prisma } = makeService();
+    prisma.service.findUnique.mockResolvedValue({
+      id: 'sv4', name: 'Full Grooming', durationMinutes: 120,
+      priceCentavos: 145000, role: 'GROOMER', active: true, sortOrder: 4,
+    });
     prisma.user.findUnique.mockResolvedValue({ id: 'doc1', name: 'Dr. Rafael Alvarez', status: 'ACTIVE', clinicalRole: 'VET' });
     await expect(
-      service.create(admin, { ...createDto, serviceKind: 'GROOMING' }),
+      service.create(admin, { ...createDto, serviceId: 'sv4' }),
     ).rejects.toBeInstanceOf(BadRequestException);
+    prisma.service.findUnique.mockResolvedValue({
+      id: 'sv1', name: 'Vet Consultation', durationMinutes: 30,
+      priceCentavos: 85000, role: 'VET', active: true, sortOrder: 1,
+    });
     prisma.user.findUnique.mockResolvedValue({ id: 'groom1', name: 'Miguel Cruz', status: 'ACTIVE', clinicalRole: 'GROOMER' });
     await expect(
       service.create(admin, { ...createDto, staffId: 'groom1' }),

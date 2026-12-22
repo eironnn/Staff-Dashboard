@@ -161,6 +161,23 @@ export class BillingService {
     };
   }
 
+  /**
+   * Promo codes for the billing page (display/copy only — no redemption
+   * exists in the frontend, so none is implemented here). Active only,
+   * catalog order. Billing capability, like the rest of this service.
+   */
+  async listPromoCodes(actor: AuthenticatedUser) {
+    await this.assertBilling(actor);
+    return this.prisma.promoCode.findMany({
+      where: { active: true },
+      orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
+      select: {
+        id: true, code: true, label: true, detail: true,
+        active: true, sortOrder: true,
+      },
+    });
+  }
+
   async getDayClose(actor: AuthenticatedUser) {
     await this.assertBilling(actor);
     return this.prisma.dayClose.findUnique({ where: { id: 'current' } });

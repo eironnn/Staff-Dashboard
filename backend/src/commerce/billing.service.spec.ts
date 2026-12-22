@@ -38,6 +38,7 @@ function makeService() {
         Promise.resolve(invoice({ id: where.id, ...data }))),
     },
     refund: { findMany: jest.fn().mockResolvedValue([]) },
+    promoCode: { findMany: jest.fn().mockResolvedValue([]) },
     dayClose: {
       findUnique: jest.fn().mockResolvedValue(null),
       create: jest.fn().mockImplementation(({ data }) =>
@@ -68,6 +69,25 @@ describe('billing access', () => {
     await expect(service.summary(staffGroomer)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(service.closeDay(staffGroomer)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(service.reopenDay(staffGroomer)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.listPromoCodes(staffGroomer)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+});
+
+describe('promo codes', () => {
+  it('lists active codes in catalog order (display only)', async () => {
+    const { service, prisma } = makeService();
+    prisma.promoCode.findMany.mockResolvedValue([
+      { id: 'p1', code: 'PAWELCOME10', label: '10% off your first visit', detail: 'New clients only. One use per pet.', active: true, sortOrder: 1 },
+      { id: 'p2', code: 'GROOM15', label: '15% off Full Grooming', detail: 'Any breed, every Tuesday.', active: true, sortOrder: 2 },
+    ]);
+    const result = await service.listPromoCodes(doctor);
+    expect(prisma.promoCode.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { active: true },
+        orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
+      }),
+    );
+    expect(result.map((p) => p.code)).toEqual(['PAWELCOME10', 'GROOM15']);
   });
 });
 

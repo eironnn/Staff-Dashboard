@@ -7,7 +7,9 @@ import {
   mapOwner,
   mapPermissionOverrides,
   mapPet,
+  mapPromoCode,
   mapReminder,
+  mapService,
   mapTriageCase,
   toManilaWall,
 } from '@/lib/mappers';
@@ -100,6 +102,45 @@ describe('mapReminder / mapTriageCase / mapInvoice', () => {
     });
     expect(i.status).toBe('overdue');
     expect(i.ownerId).toBe('');
+  });
+});
+
+describe('mapService / mapPromoCode', () => {
+  it('service price comes from priceCentavos; roles map to frontend', () => {
+    expect(
+      mapService({
+        id: 'sv1', name: 'Vet Consultation', durationMinutes: 30,
+        priceCentavos: 85000, price: 850, role: 'VET',
+        serviceKind: 'CLINICAL', active: true, sortOrder: 1,
+      }),
+    ).toEqual({
+      id: 'sv1', name: 'Vet Consultation', durationMinutes: 30,
+      price: 850, role: 'vet',
+    });
+    expect(
+      mapService({
+        id: 'sv2', name: 'Vaccination', durationMinutes: 20,
+        priceCentavos: 70000, role: 'VET_ASSISTANT',
+      }).role,
+    ).toBe('vetAssistant');
+    expect(
+      mapService({
+        id: 'sv4', name: 'Full Grooming', durationMinutes: 120,
+        priceCentavos: 145000, role: 'GROOMER',
+      }),
+    ).toMatchObject({ price: 1450, role: 'groomer' });
+  });
+  it('promo code keeps code/label/detail only', () => {
+    expect(
+      mapPromoCode({
+        id: 'p1', code: 'PAWELCOME10', label: '10% off your first visit',
+        detail: 'New clients only. One use per pet.',
+        active: true, sortOrder: 1,
+      }),
+    ).toEqual({
+      code: 'PAWELCOME10', label: '10% off your first visit',
+      detail: 'New clients only. One use per pet.',
+    });
   });
 });
 

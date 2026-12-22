@@ -1,6 +1,7 @@
 # CarePaws backend (NestJS API)
 
-Phase 1: auth + staff + appointments full lifecycle (booking
+Phase 1: auth + staff + services catalog (read-only; booking snapshots
+derived server-side) + appointments full lifecycle (booking
 create/reschedule/undo, check-in/queue, waitlist, recurring, availability)
 + patients/clients (register/undo, patient record aggregate, visit notes,
 reminders) + triage (verdict/override/escalate/undo, agreement) and inbox
@@ -72,8 +73,9 @@ DIRECT_URL=postgresql://u:p@localhost:5432/db \
 | POST | `/clients/:id/undo-register` | authenticated; refused once pets have appointments |
 | GET/POST | `/reminders` | authenticated; `sendNow` sends instantly (in-app state) |
 | POST | `/reminders/:id/send` · `/reopen`, DELETE `/reminders/:id`, POST `/reminders/restore` | authenticated |
+| GET | `/services` | authenticated; active catalog in sort order, peso + centavos + derived kind; read-only |
 | GET | `/appointments`, `/appointments/:id` | authenticated |
-| POST | `/appointments` | authenticated; creates REQUEST_PENDING, overlap-checked |
+| POST | `/appointments` | authenticated; creates REQUEST_PENDING, overlap-checked; name/kind/duration/price derived from the catalog `serviceId` (client-sent values rejected) |
 | POST | `/appointments/:id/confirm` · `/decline` · `/undo-decision` | Admin/Doctor any; Staff & Groomer own grooming only |
 | POST | `/appointments/:id/reschedule` · `/undo-reschedule` | same decision rights; request-pending only |
 | POST | `/appointments/:id/check-in` · `/undo-check-in` | authenticated (checkin capability, all roles) |
@@ -103,6 +105,7 @@ DIRECT_URL=postgresql://u:p@localhost:5432/db \
 | POST | `/orders/:id/advance` · `/step-back` · `/verify-pickup` · `/undo-pickup` | authenticated; stock deducts at pickup, restocks on undo |
 | POST | `/orders/:id/cancel` · `/undo-cancel` | **Admin only**; refund posted, picked-up orders restock |
 | GET | `/billing/invoices`, `/billing/invoices/:id`, `/billing/refunds`, `/billing/summary`, `/billing/day-close` | Admin/Doctor only (billing) |
+| GET | `/billing/promo-codes` | Admin/Doctor only (billing); active codes, display/copy only — no redemption |
 | POST | `/billing/invoices/:id/mark-paid` · `/unmark-paid` | Admin/Doctor only |
 | POST | `/billing/day-close/close` · `/reopen` | Admin/Doctor only; marker + derived totals, locks nothing |
 | GET/POST | `/announcements`, GET `/announcements/:id`, POST `/announcements/restore` | announcements capability (all roles, full composer) |
@@ -136,6 +139,12 @@ assignment is a work-routing label, not an access boundary (frontend
 parity); reply authorship is derived from the caller's clinical role,
 with the admin replying as the clinic-team voice (VET_ASSISTANT) while
 `authorUserId` records the actual account.
+Services catalog: `Service.priceCentavos` is integer centavos; booking
+create and triage escalation snapshot name/kind/duration/price from the
+active catalog row, rejecting unknown/inactive services and any price
+that is not a whole number of pesos (never rounded — `Appointment.price`
+and invoice amounts stay whole pesos). Promo codes are display/copy
+only; redemption is not implemented.
 Commerce money: new tables store integer centavos (`*Centavos` fields);
 requests take peso amounts (validated centavo-exact, max 2 decimals) and
 responses carry both the frontend peso field (`price`, `unitPrice`,

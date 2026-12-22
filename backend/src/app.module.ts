@@ -16,6 +16,7 @@ import { RolesGuard } from './auth/guards/roles.guard';
 import { PetsModule } from './pets/pets.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RemindersModule } from './reminders/reminders.module';
+import { ServicesModule } from './services/services.module';
 import { StaffModule } from './staff/staff.module';
 import { TriageModule } from './triage/triage.module';
 
@@ -30,6 +31,7 @@ import { TriageModule } from './triage/triage.module';
     PetsModule,
     ClientsModule,
     RemindersModule,
+    ServicesModule,
     AppointmentsModule,
     TriageModule,
     InboxModule,

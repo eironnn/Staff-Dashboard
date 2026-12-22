@@ -16,6 +16,7 @@ import type {
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
 import { PrismaService } from '../prisma/prisma.service';
+import { serviceKindForRole, wholePesosPrice } from '../services/catalog';
 import type {
   CreateAppointmentDto,
   JoinWaitlistDto,
@@ -73,9 +74,11 @@ export class AppointmentsService {
   /**
    * Create a booking request (status REQUEST_PENDING, awaiting decision).
    * All authenticated roles may create a request; the confirm/decline
-   * decision is where clinical-vs-grooming rights bite. The assigned staff
-   * member must be active clinical staff matching the service line, and
-   * must not already hold an overlapping non-cancelled appointment.
+   * decision is where clinical-vs-grooming rights bite. Name, kind,
+   * duration and price are snapshots derived from the active Service
+   * catalog row — never from the client. The assigned staff member must
+   * be active clinical staff matching the service line, and must not
+   * already hold an overlapping non-cancelled appointment.
    */
   async create(
     actor: AuthenticatedUser,
@@ -83,6 +86,17 @@ export class AppointmentsService {
   ): Promise<Appointment> {
     const pet = await this.prisma.pet.findUnique({ where: { id: dto.petId } });
     if (!pet) throw new NotFoundException('Pet not found.');
+    const service = await this.prisma.service.findUnique({
+      where: { id: dto.serviceId },
+    });
+    if (!service || !service.active) {
+      throw new BadRequestException(
+        `Unknown or inactive service: ${dto.serviceId}.`,
+      );
+    }
+    const serviceKind = serviceKindForRole(service.role);
+    // Whole pesos or reject (never round) — see wholePesosPrice.
+    const price = wholePesosPrice(service);
     const staff = await this.prisma.user.findUnique({
       where: { id: dto.staffId },
     });
@@ -92,13 +106,13 @@ export class AppointmentsService {
         `${staff.name} is not an active staff member.`,
       );
     }
-    if (dto.serviceKind === 'GROOMING' && staff.clinicalRole !== 'GROOMER') {
+    if (serviceKind === 'GROOMING' && staff.clinicalRole !== 'GROOMER') {
       throw new BadRequestException(
         'Grooming bookings must be assigned to a groomer.',
       );
     }
     if (
-      dto.serviceKind === 'CLINICAL' &&
+      serviceKind === 'CLINICAL' &&
       staff.clinicalRole !== 'VET' &&
       staff.clinicalRole !== 'VET_ASSISTANT'
     ) {
@@ -107,18 +121,18 @@ export class AppointmentsService {
       );
     }
     const start = new Date(dto.start);
-    await this.assertNoConflict(dto.staffId, start, dto.durationMinutes);
+    await this.assertNoConflict(dto.staffId, start, service.durationMinutes);
     const created = await this.prisma.appointment.create({
       data: {
         petId: dto.petId,
-        serviceId: dto.serviceId,
-        serviceName: dto.serviceName,
-        serviceKind: dto.serviceKind,
+        serviceId: service.id,
+        serviceName: service.name,
+        serviceKind,
         staffId: dto.staffId,
         start,
-        durationMinutes: dto.durationMinutes,
+        durationMinutes: service.durationMinutes,
         status: 'REQUEST_PENDING',
-        price: dto.price,
+        price,
         sickPet: dto.sickPet ?? false,
         triageSummary: dto.triageSummary ?? null,
         groomingIntake: (dto.groomingIntake ?? undefined) as never,
@@ -128,7 +142,7 @@ export class AppointmentsService {
       actorId: actor.id,
       actorName: actor.name,
       action: 'Created booking request',
-      target: `${dto.serviceName} · ${created.id}`,
+      target: `${service.name} · ${created.id}`,
       detail: `Booking request ${created.id} for ${pet.name} with ${staff.name} created by ${actor.name}.`,
     });
     return created;

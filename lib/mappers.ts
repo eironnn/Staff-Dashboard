@@ -20,6 +20,7 @@ import type {
   Pet,
   Product,
   ProductBatch,
+  PromoCode,
   PurchaseOrder,
   RecurringRule,
   Refund,
@@ -643,6 +644,23 @@ export function mapPermissionOverrides(
     }
   }
   return out;
+}
+
+/** Catalog row (GET /services): priceCentavos is authoritative. */
+export function mapService(r: Row): Service {
+  return {
+    id: r.id,
+    name: r.name,
+    durationMinutes: r.durationMinutes,
+    price:
+      typeof r.priceCentavos === 'number' ? r.priceCentavos / 100 : (r.price ?? 0),
+    role: clinicalRole(r.role),
+  };
+}
+
+/** Promo code row (GET /billing/promo-codes), display/copy only. */
+export function mapPromoCode(r: Row): PromoCode {
+  return { code: r.code, label: r.label, detail: r.detail };
 }
 
 /** Derive a catalog entry for a service id seen on appointments/rules. */

@@ -160,8 +160,47 @@ model Pet {
   @@index([ownerId])
 }
 
-/// lib/data.ts Appointment. serviceId/serviceName snapshot the frontend
-/// Service until the services catalog module lands.
+/// Services catalog (lib/data.ts Service, ids sv1–sv7). Read-only via the
+/// API (no frontend write actions); booking create and triage escalation
+/// derive their snapshot columns from the active catalog row, so clients
+/// can no longer supply name/kind/duration/price. priceCentavos is integer
+/// centavos like the commerce tables; Appointment.price stays whole pesos,
+/// so a non-whole-peso catalog price is rejected at booking time rather
+/// than rounded (invoice integrity).
+model Service {
+  id              String       @id // sv1…sv7, stable frontend ids
+  name            String
+  durationMinutes Int
+  priceCentavos   Int
+  role            ClinicalRole
+  active          Boolean      @default(true)
+  sortOrder       Int          @default(0)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@index([active, sortOrder])
+}
+
+/// Promo codes shown on the billing page (lib/data.ts PromoCode).
+/// Display/copy only — redemption/discount application is not implemented
+/// anywhere in the frontend, so there is deliberately no redemption model.
+model PromoCode {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  label     String
+  detail    String
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([active, sortOrder])
+}
+
+/// lib/data.ts Appointment. serviceId references the Service catalog by
+/// value (no FK: historical snapshots must survive catalog edits);
+/// serviceName/serviceKind/durationMinutes/price are snapshots derived
+/// server-side from the catalog row at booking time.
 model Appointment {
   id              String            @id @default(cuid())
   petId           String

@@ -1,15 +1,11 @@
-import { Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
-  IsInt,
   IsISO8601,
   IsObject,
   IsOptional,
   IsString,
-  Max,
   MaxLength,
-  Min,
   MinLength,
 } from 'class-validator';
 
@@ -21,10 +17,12 @@ export class DeclineDto {
 }
 
 /**
- * New booking request. Mirrors the frontend Appointment shape; service
- * fields are snapshots until the services catalog module lands. A created
- * booking always starts REQUEST_PENDING (customer/staff request awaiting a
- * confirm/decline decision), exactly like the frontend seed requests.
+ * New booking request. The client names only the catalog serviceId:
+ * serviceName/serviceKind/durationMinutes/price are derived server-side
+ * from the active Service catalog row (the global ValidationPipe rejects
+ * them as non-whitelisted if sent). A created booking always starts
+ * REQUEST_PENDING (customer/staff request awaiting a confirm/decline
+ * decision), exactly like the frontend seed requests.
  */
 export class CreateAppointmentDto {
   @IsString()
@@ -38,30 +36,10 @@ export class CreateAppointmentDto {
 
   @IsString()
   @MinLength(1)
-  @MaxLength(120)
-  serviceName!: string;
-
-  @IsEnum(['CLINICAL', 'GROOMING'])
-  serviceKind!: 'CLINICAL' | 'GROOMING';
-
-  @IsString()
-  @MinLength(1)
   staffId!: string;
 
   @IsISO8601()
   start!: string;
-
-  @Type(() => Number)
-  @IsInt()
-  @Min(5)
-  @Max(480)
-  durationMinutes!: number;
-
-  /** Whole Philippine pesos, as in the frontend seed. */
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  price!: number;
 
   @IsOptional()
   @IsBoolean()

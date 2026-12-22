@@ -1,4 +1,8 @@
-import { ConflictException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
 import { TriageService, tomorrowAtTenManila } from './triage.service';
 
@@ -46,6 +50,15 @@ function makeService() {
     },
     user: {
       findFirst: jest.fn().mockResolvedValue({ id: 'doc1' }),
+    },
+    // Catalog sv1 with values deliberately different from the old
+    // hard-coded constants (30 min / ₱850) so tests prove the catalog
+    // row flows into the escalation booking.
+    service: {
+      findUnique: jest.fn().mockResolvedValue({
+        id: 'sv1', name: 'Vet Consultation', durationMinutes: 45,
+        priceCentavos: 90000, role: 'VET', active: true, sortOrder: 1,
+      }),
     },
   };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
@@ -145,11 +158,14 @@ describe('triage', () => {
     const booked = await service.escalate(doctor, 'tc1', {
       kind: 'booking', note: 'Needs a vet soon',
     });
+    expect(prisma.service.findUnique).toHaveBeenCalledWith({
+      where: { id: 'sv1' },
+    });
     expect(prisma.appointment.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         petId: 'p1', serviceId: 'sv1', serviceName: 'Vet Consultation',
-        serviceKind: 'CLINICAL', staffId: 'doc1', durationMinutes: 30,
-        status: 'REQUEST_PENDING', price: 850, sickPet: true,
+        serviceKind: 'CLINICAL', staffId: 'doc1', durationMinutes: 45,
+        status: 'REQUEST_PENDING', price: 900, sickPet: true,
         triageSummary: triageCase().summary,
       }),
     });
@@ -167,6 +183,24 @@ describe('triage', () => {
       'Callback requested. Will call this afternoon.',
     );
     expect(callback.escalationAppointmentId).toBeNull();
+  });
+
+  it('escalate booking fails when sv1 is missing or inactive', async () => {
+    const { service, prisma } = makeService();
+    prisma.triageCase.findUnique.mockResolvedValue(triageCase());
+    prisma.service.findUnique.mockResolvedValue(null);
+    await expect(
+      service.escalate(doctor, 'tc1', { kind: 'booking', note: '' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    prisma.service.findUnique.mockResolvedValue({
+      id: 'sv1', name: 'Vet Consultation', durationMinutes: 30,
+      priceCentavos: 85000, role: 'VET', active: false, sortOrder: 1,
+    });
+    await expect(
+      service.escalate(doctor, 'tc1', { kind: 'booking', note: '' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.appointment.create).not.toHaveBeenCalled();
+    expect(prisma.triageCase.update).not.toHaveBeenCalled();
   });
 
   it('admin escalate-to-booking assigns the active vet', async () => {
