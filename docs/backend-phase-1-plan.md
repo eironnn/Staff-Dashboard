@@ -91,8 +91,16 @@ Endpoints:
    commerce for queue-Done parity); `Appointment.previousStart` stores
    the pre-reschedule start. No cancel/no-show/complete endpoint: the
    frontend lifecycle has none.
-3. Patients/clients write paths: register client, visit notes, vaccinations,
-   reminders.
+3. Patients/clients write paths: register client + first pet + undo
+   (duplicate-phone rejected by digits), patient record aggregate,
+   visit notes add/update/delete (Admin/Doctor only), reminders
+   create/send-now/send/reopen/delete/restore. ✅ done — models added:
+   `Client` (Pet/Invoice `ownerId` links; denormalized owner snapshots
+   kept), `VisitNote`, `Vaccination`, `LabResult`, `Prescription`,
+   `WeightEntry`, `AllergyFlag`, `TimelineEntry`, `Reminder`.
+   Vaccinations/labs/prescriptions/weight/allergies/timeline are
+   model + aggregate-read only: the frontend has no write actions for
+   them. Reminder "sent" is in-app state until real SMS/push.
 4. Triage + inbox threads (AI service integration point).
 5. Commerce: products/batches, purchase orders, orders (cancel/refund
    admin-only), invoices/billing, day close.

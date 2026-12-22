@@ -106,9 +106,39 @@ async function main(): Promise<void> {
     contact: '+63 917 555 0143',
   });
 
+  // Clients (module 3) mirroring the frontend seed owners o1/o2.
+  const maria = await prisma.client.upsert({
+    where: { phoneDigits: '639175550201' },
+    update: {},
+    create: {
+      name: 'Maria Santos',
+      phone: '+63 917 555 0201',
+      phoneDigits: '639175550201',
+      email: 'maria.santos@test.com',
+      address: '24 Annapolis St, Greenhills',
+      visitCount: 12,
+      lifetimeSpend: 9840,
+      noShows: 1,
+    },
+  });
+  const diego = await prisma.client.upsert({
+    where: { phoneDigits: '639175550211' },
+    update: {},
+    create: {
+      name: 'Diego Ramos',
+      phone: '+63 917 555 0211',
+      phoneDigits: '639175550211',
+      email: 'diego.ramos@test.com',
+      address: '8 Missouri St, Greenhills',
+      visitCount: 8,
+      lifetimeSpend: 7120,
+      noShows: 0,
+    },
+  });
+
   const biscuit = await prisma.pet.upsert({
     where: { petCode: 'CP-0001' },
-    update: {},
+    update: { ownerId: maria.id },
     create: {
       name: 'Biscuit',
       species: 'DOG',
@@ -117,12 +147,16 @@ async function main(): Promise<void> {
       birthDate: new Date('2021-03-14'),
       weightKg: 28.4,
       petCode: 'CP-0001',
-      ownerName: 'Sample Owner',
+      ownerId: maria.id,
+      ownerName: maria.name,
+      ownerPhone: maria.phone,
+      ownerEmail: maria.email,
+      ownerAddress: maria.address,
     },
   });
   const mochi = await prisma.pet.upsert({
     where: { petCode: 'CP-0002' },
-    update: {},
+    update: { ownerId: diego.id },
     create: {
       name: 'Mochi',
       species: 'CAT',
@@ -131,7 +165,54 @@ async function main(): Promise<void> {
       birthDate: new Date('2022-07-02'),
       weightKg: 4.6,
       petCode: 'CP-0002',
-      ownerName: 'Sample Owner',
+      ownerId: diego.id,
+      ownerName: diego.name,
+      ownerPhone: diego.phone,
+      ownerEmail: diego.email,
+      ownerAddress: diego.address,
+    },
+  });
+
+  // Sample patient record + reminder so module 3 is demoable.
+  await prisma.visitNote.upsert({
+    where: { id: 'seed-visit-biscuit-1' },
+    update: {},
+    create: {
+      id: 'seed-visit-biscuit-1',
+      petId: biscuit.id,
+      authorId: doctor.id,
+      date: '2026-12-10',
+      vet: doctor.name,
+      subjective: 'Owner reports reduced appetite for two days.',
+      objective: 'Temp 38.6C, mild dehydration, abdomen non-painful.',
+      assessment: 'Likely dietary indiscretion; monitor.',
+      plan: 'Bland diet 3 days, recheck if vomiting persists.',
+      dischargeInstructions: 'Small frequent meals; return if lethargic.',
+      consentSigned: true,
+    },
+  });
+  await prisma.vaccination.upsert({
+    where: { id: 'seed-vacc-biscuit-rabies' },
+    update: {},
+    create: {
+      id: 'seed-vacc-biscuit-rabies',
+      petId: biscuit.id,
+      name: 'Anti-rabies',
+      dateGiven: '2026-01-15',
+      dueDate: '2027-01-15',
+    },
+  });
+  await prisma.reminder.upsert({
+    where: { id: 'seed-reminder-biscuit-rabies' },
+    update: {},
+    create: {
+      id: 'seed-reminder-biscuit-rabies',
+      petId: biscuit.id,
+      type: 'VACCINE',
+      label: 'Anti-rabies booster due',
+      dueAt: '2027-01-15',
+      status: 'PENDING',
+      source: 'Anti-rabies',
     },
   });
 

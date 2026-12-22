@@ -1,0 +1,121 @@
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import type { AuthenticatedUser } from '../auth/authenticated-user';
+import { RemindersService } from './reminders.service';
+
+const staff: AuthenticatedUser = {
+  id: 'groom1', email: 'miguel.cruz@carepaws.test', name: 'Miguel Cruz',
+  role: 'STAFF_GROOMER', clinicalRole: 'GROOMER', status: 'ACTIVE',
+};
+
+function reminder(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'r1', petId: 'p1', type: 'VACCINE', label: 'Anti-rabies booster due',
+    dueAt: '2027-01-15', status: 'PENDING', source: 'Anti-rabies',
+    sentAt: null, createdAt: new Date('2026-12-22T00:00:00Z'), ...overrides,
+  };
+}
+
+function makeService() {
+  const prisma = {
+    pet: { findUnique: jest.fn().mockResolvedValue({ id: 'p1', name: 'Biscuit' }) },
+    reminder: {
+      findUnique: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
+      create: jest.fn().mockImplementation(({ data }) =>
+        Promise.resolve({ id: data.id ?? 'r-new', createdAt: new Date(), ...data })),
+      update: jest.fn().mockImplementation(({ where, data }) =>
+        Promise.resolve({ ...reminder(), id: where.id, ...data })),
+      delete: jest.fn().mockResolvedValue({}),
+    },
+  };
+  const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  return {
+    service: new RemindersService(prisma as never, audit as never),
+    prisma, audit,
+  };
+}
+
+describe('reminders', () => {
+  it('create with sendNow lands as SENT instantly (in-app state)', async () => {
+    const { service, prisma, audit } = makeService();
+    const result = await service.create(staff, {
+      petId: 'p1', type: 'VACCINE', label: 'Anti-rabies booster due',
+      dueAt: '2027-01-15', source: 'Anti-rabies', sendNow: true,
+    });
+    expect(result.status).toBe('SENT');
+    expect(result.sentAt).toBeInstanceOf(Date);
+    expect(prisma.reminder.create).toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalled();
+  });
+
+  it('create without sendNow stays PENDING', async () => {
+    const { service } = makeService();
+    const result = await service.create(staff, {
+      petId: 'p1', type: 'CHECKUP', label: 'Annual checkup', dueAt: '2027-02-01',
+    });
+    expect(result.status).toBe('PENDING');
+    expect(result.sentAt).toBeNull();
+  });
+
+  it('rejects unknown pet and bad due date', async () => {
+    const { service, prisma } = makeService();
+    prisma.pet.findUnique.mockResolvedValue(null);
+    await expect(
+      service.create(staff, { petId: 'nope', type: 'VACCINE', label: 'X', dueAt: '2027-01-15' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    prisma.pet.findUnique.mockResolvedValue({ id: 'p1', name: 'Biscuit' });
+    await expect(
+      service.create(staff, { petId: 'p1', type: 'VACCINE', label: 'X', dueAt: '15/01/2027' }),
+    ).rejects.toThrow('Enter a valid due date.');
+  });
+
+  it('send then reopen round-trips, double-send refused', async () => {
+    const { service, prisma } = makeService();
+    prisma.reminder.findUnique.mockResolvedValue(reminder());
+    const sent = await service.send(staff, 'r1');
+    expect(sent.status).toBe('SENT');
+    prisma.reminder.findUnique.mockResolvedValue(reminder({ status: 'SENT' }));
+    await expect(service.send(staff, 'r1')).rejects.toThrow(
+      'That reminder was already sent.',
+    );
+    const reopened = await service.reopen(staff, 'r1');
+    expect(reopened.status).toBe('PENDING');
+    prisma.reminder.findUnique.mockResolvedValue(reminder());
+    await expect(service.reopen(staff, 'r1')).rejects.toThrow(
+      'That reminder is not sent.',
+    );
+  });
+
+  it('delete returns snapshot; restore re-inserts, duplicate refused', async () => {
+    const { service, prisma } = makeService();
+    prisma.reminder.findUnique.mockResolvedValue(reminder());
+    const removed = await service.remove(staff, 'r1');
+    expect(removed.reminder.id).toBe('r1');
+    prisma.reminder.findUnique.mockResolvedValue(null);
+    const restored = await service.restore(staff, {
+      id: 'r1', petId: 'p1', type: 'VACCINE',
+      label: 'Anti-rabies booster due', dueAt: '2027-01-15',
+      status: 'PENDING', source: 'Anti-rabies',
+    });
+    expect(restored.id).toBe('r1');
+    prisma.reminder.findUnique.mockResolvedValue(reminder());
+    await expect(
+      service.restore(staff, {
+        id: 'r1', petId: 'p1', type: 'VACCINE', label: 'X',
+        dueAt: '2027-01-15', status: 'PENDING',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('list sorts pending soonest-due first, then sent newest', async () => {
+    const { service, prisma } = makeService();
+    prisma.reminder.findMany.mockResolvedValue([
+      reminder({ id: 's1', status: 'SENT', createdAt: new Date('2026-12-20T00:00:00Z') }),
+      reminder({ id: 'p2', dueAt: '2027-03-01' }),
+      reminder({ id: 'p1', dueAt: '2027-01-15' }),
+      reminder({ id: 's2', status: 'SENT', createdAt: new Date('2026-12-22T00:00:00Z') }),
+    ]);
+    const result = await service.list();
+    expect(result.map((r) => r.id)).toEqual(['p1', 'p2', 's2', 's1']);
+  });
+});

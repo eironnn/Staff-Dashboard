@@ -1,7 +1,9 @@
 # CarePaws backend (NestJS API)
 
-Phase 1: auth + staff + pets + appointments full lifecycle (booking
-create/reschedule/undo, check-in/queue, waitlist, recurring, availability).
+Phase 1: auth + staff + appointments full lifecycle (booking
+create/reschedule/undo, check-in/queue, waitlist, recurring, availability)
++ patients/clients (register/undo, patient record aggregate, visit notes,
+reminders).
 Plan and security
 rules: [`../docs/backend-phase-1-plan.md`](../docs/backend-phase-1-plan.md).
 
@@ -54,6 +56,14 @@ DIRECT_URL=postgresql://u:p@localhost:5432/db \
 | POST | `/auth/logout` | authenticated; optional `{ refreshToken }` |
 | GET | `/auth/me` | authenticated |
 | GET | `/pets`, `/pets/:id` | authenticated |
+| GET | `/pets/:id/record` | authenticated; full aggregate (owner, visits, vaccinations, labs, prescriptions, weight, allergies, timeline, reminders) |
+| POST | `/pets/:id/visit-notes` | Admin/Doctor only (patientsMedicalEdit) |
+| PATCH/DELETE | `/pets/:id/visit-notes/:noteId` | Admin/Doctor only; delete returns snapshot |
+| GET | `/clients`, `/clients/:id` | authenticated (clients capability, all roles) |
+| POST | `/clients` | authenticated; duplicate phone (digits) rejected, optional first pet |
+| POST | `/clients/:id/undo-register` | authenticated; refused once pets have appointments |
+| GET/POST | `/reminders` | authenticated; `sendNow` sends instantly (in-app state) |
+| POST | `/reminders/:id/send` · `/reopen`, DELETE `/reminders/:id`, POST `/reminders/restore` | authenticated |
 | GET | `/appointments`, `/appointments/:id` | authenticated |
 | POST | `/appointments` | authenticated; creates REQUEST_PENDING, overlap-checked |
 | POST | `/appointments/:id/confirm` · `/decline` · `/undo-decision` | Admin/Doctor any; Staff & Groomer own grooming only |
@@ -72,6 +82,10 @@ DIRECT_URL=postgresql://u:p@localhost:5432/db \
 
 No cancel/no-show/complete endpoint exists — the frontend lifecycle has
 none (decline is the cancel path; queue Done completes a visit).
+Vaccinations, labs, prescriptions, weight history, allergy flags and
+timeline are model + record-aggregate read only: the frontend has no
+write actions for them (the vaccination write path is "Send reminder").
+Reminder "sent" is in-app state until real SMS/push lands.
 
 The frontend still runs in seed mode until module parity; do not deploy
 publicly before real auth is verified against the live database.

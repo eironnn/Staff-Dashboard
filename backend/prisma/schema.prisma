@@ -83,6 +83,7 @@ model User {
   appointments         Appointment[]    @relation("AppointmentStaff")
   recurringRules       RecurringRule[]  @relation("RecurringRuleStaff")
   availability         StaffAvailability?
+  authoredVisitNotes   VisitNote[]      @relation("VisitNoteAuthor")
   auditEntries         AuditEntry[]
 
   @@index([role])
@@ -107,9 +108,9 @@ model RefreshToken {
   @@index([familyId])
 }
 
-/// Patient record (lib/data.ts Pet). Medical sub-records (visits, vaccinations,
-/// labs, prescriptions) arrive with the patients module; owner fields are
-/// denormalized from lib/data.ts Owner until the clients module lands.
+/// Patient record (lib/data.ts Pet). Medical sub-records are relations
+/// (module 3); ownerId links the Client, while ownerName/Phone/Email/Address
+/// stay as denormalized snapshots the appointment/invoice flows already use.
 model Pet {
   id                String        @id @default(cuid())
   name              String
@@ -123,16 +124,31 @@ model Pet {
   petCode           String        @unique
   allergies         String[]      @default([])
   chronicConditions String[]      @default([])
+  ownerId           String?
+  owner             Client?       @relation(fields: [ownerId], references: [id], onDelete: SetNull)
   ownerName         String
   ownerPhone        String?
   ownerEmail        String?
   ownerAddress      String?
+  /// lib/data.ts Vital[] snapshot (display only; no frontend write action).
+  vitals            Json?
+  /// lib/data.ts PetDoc[] snapshot (display only; uploads arrive later).
+  docs              Json?
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
   appointments      Appointment[]
   recurringRules    RecurringRule[]
+  visits            VisitNote[]
+  vaccinations      Vaccination[]
+  labResults        LabResult[]
+  prescriptions     Prescription[]
+  weightHistory     WeightEntry[]
+  allergyFlags      AllergyFlag[]
+  timeline          TimelineEntry[]
+  reminders         Reminder[]
 
   @@index([ownerEmail])
+  @@index([ownerId])
 }
 
 /// lib/data.ts Appointment. serviceId/serviceName snapshot the frontend
@@ -273,10 +289,12 @@ enum PaymentMethod {
 /// Per-visit invoice (lib/data.ts Invoice). Pulled forward from the
 /// commerce module because queue Done auto-creates one (frontend Phase C)
 /// and undoing Done must refuse while it is paid. Owner fields are
-/// denormalized from Pet until the clients module lands; amount is whole
+/// denormalized from Pet (ownerId links the Client when known); amount is whole
 /// Philippine pesos, the appointment's own price.
 model Invoice {
   id            String         @id @default(cuid())
+  ownerId       String?
+  owner         Client?        @relation(fields: [ownerId], references: [id], onDelete: SetNull)
   petName       String
   ownerName     String
   ownerEmail    String?
@@ -309,4 +327,199 @@ model AuditEntry {
 
   @@index([at])
   @@index([actorId])
+}
+
+// ---------------------------------------------------------------------------
+// Module 3: patients/clients (lib/data.ts Owner, VisitNote, Vaccination,
+// LabResult, Prescription, WeightEntry, AllergyFlag, TimelineEntry, Reminder).
+// Dates the frontend keeps as YYYY-MM-DD strings stay strings here so the
+// API shape matches the dashboard contract exactly.
+// ---------------------------------------------------------------------------
+
+/// Pet owner / client profile (lib/data.ts Owner). phoneDigits is the
+/// digits-only phone, unique — registerClient rejects duplicate phones
+/// regardless of formatting.
+model Client {
+  id            String    @id @default(cuid())
+  name          String
+  phone         String
+  phoneDigits   String    @unique
+  email         String?
+  address       String?
+  /// Pet names with no patient record yet (lib/data.ts Owner.unlinkedPets).
+  unlinkedPets  String[]  @default([])
+  joinedAt      DateTime  @default(now())
+  visitCount    Int       @default(0)
+  lifetimeSpend Int       @default(0)
+  noShows       Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  pets          Pet[]
+  invoices      Invoice[]
+
+  @@index([name])
+}
+
+/// SOAP visit note (lib/data.ts VisitNote). Written by Admin/Doctor only
+/// (patientsMedicalEdit capability); authorId is the signed-in user, vet is
+/// the display name the frontend form records.
+model VisitNote {
+  id                    String   @id @default(cuid())
+  petId                 String
+  pet                   Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  authorId              String?
+  author                User?    @relation("VisitNoteAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  /// YYYY-MM-DD visit date.
+  date                  String
+  vet                   String
+  subjective            String
+  objective             String   @default("")
+  assessment            String
+  plan                  String
+  dischargeInstructions String   @default("")
+  consentSigned         Boolean  @default(false)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([petId, date])
+}
+
+/// Vaccination record (lib/data.ts Vaccination). Read/model only in
+/// Phase 1: the frontend has no add-vaccination action (its write path is
+/// the "Send reminder" button, which creates a Reminder).
+model Vaccination {
+  id        String   @id @default(cuid())
+  petId     String
+  pet       Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  name      String
+  /// YYYY-MM-DD date given.
+  dateGiven String
+  /// YYYY-MM-DD due date.
+  dueDate   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([petId, dueDate])
+}
+
+enum LabFlag {
+  NORMAL
+  ABNORMAL
+}
+
+/// Lab result (lib/data.ts LabResult). Read/model only — no frontend
+/// write action in Phase 1.
+model LabResult {
+  id        String   @id @default(cuid())
+  petId     String
+  pet       Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  name      String
+  /// YYYY-MM-DD.
+  date      String
+  result    String
+  flag      LabFlag
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([petId, date])
+}
+
+/// Prescription (lib/data.ts Prescription). Read/model only — no frontend
+/// write action in Phase 1.
+model Prescription {
+  id           String   @id @default(cuid())
+  petId        String
+  pet          Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  medication   String
+  dosage       String
+  instructions String
+  /// YYYY-MM-DD.
+  date         String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([petId, date])
+}
+
+/// Weight history point (lib/data.ts WeightEntry). Read/model only.
+model WeightEntry {
+  id        String   @id @default(cuid())
+  petId     String
+  pet       Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  /// YYYY-MM-DD.
+  date      String
+  kg        Float
+  createdAt DateTime @default(now())
+
+  @@unique([petId, date])
+}
+
+enum AllergySeverity {
+  MILD
+  MODERATE
+  SEVERE
+}
+
+/// Allergy flag (lib/data.ts AllergyFlag), surfaced on the pet profile and
+/// triage/booking rows. Read/model only — no frontend write action.
+model AllergyFlag {
+  id        String          @id @default(cuid())
+  petId     String
+  pet       Pet             @relation(fields: [petId], references: [id], onDelete: Cascade)
+  allergen  String
+  severity  AllergySeverity
+  note      String          @default("")
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@index([petId])
+}
+
+/// Timeline entry (lib/data.ts TimelineEntry). Read/model only.
+model TimelineEntry {
+  id        String        @id @default(cuid())
+  petId     String
+  pet       Pet           @relation(fields: [petId], references: [id], onDelete: Cascade)
+  /// YYYY-MM-DD.
+  date      String
+  title     String
+  detail    String
+  role      ClinicalRole
+  staffName String
+  createdAt DateTime      @default(now())
+
+  @@index([petId, date])
+}
+
+/// lib/data.ts ReminderType.
+enum ReminderType {
+  VACCINE
+  CHECKUP
+  GROOMING
+}
+
+enum ReminderStatus {
+  PENDING
+  SENT
+}
+
+/// Owner reminder (lib/data.ts Reminder). Sending is instant and, until
+/// real SMS/push lands, "sent" is in-app state only (settled 2026-12-22).
+model Reminder {
+  id        String         @id @default(cuid())
+  petId     String
+  pet       Pet            @relation(fields: [petId], references: [id], onDelete: Cascade)
+  type      ReminderType
+  label     String
+  /// YYYY-MM-DD due date.
+  dueAt     String
+  status    ReminderStatus @default(PENDING)
+  /// Where the reminder came from, e.g. a vaccination name.
+  source    String?
+  sentAt    DateTime?
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@index([status, dueAt])
+  @@index([petId])
 }
