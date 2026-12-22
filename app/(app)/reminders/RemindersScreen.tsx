@@ -65,7 +65,7 @@ function ReminderRow({
   onSend: (r: Reminder) => void;
   onDelete: (r: Reminder) => void;
 }) {
-  const pet = getPet(r.petId);
+  const pet = getPet(r.petId) ?? (r.petName ? { name: r.petName, photoUrl: undefined } : undefined);
   return (
     <DataRow
       leading={<PetPhoto name={pet?.name ?? 'Pet'} photoUrl={pet?.photoUrl} decorative />}
@@ -99,6 +99,7 @@ function ReminderRow({
 function TemplateCard({
   t,
   samplePetId,
+  samplePetName,
   onUse,
   onUpdated,
   onDeleted,
@@ -107,6 +108,7 @@ function TemplateCard({
 }: {
   t: MessageTemplate;
   samplePetId: string;
+  samplePetName?: string;
   onUse: (t: MessageTemplate) => void;
   onUpdated: (t: MessageTemplate) => void;
   onDeleted: (t: MessageTemplate) => void;
@@ -120,7 +122,7 @@ function TemplateCard({
   const [body, setBody] = useState(t.body);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const filled = fillTemplateBody(t.body, samplePetId);
+  const filled = fillTemplateBody(t.body, samplePetId, { petName: samplePetName });
 
   async function save() {
     setBusy(true);
@@ -418,11 +420,11 @@ export default function RemindersScreen({
   const pending = reminders.filter((r) => r.status === 'pending');
   const sent = reminders.filter((r) => r.status === 'sent');
 
-  const pet = getPet(petId);
+  const pet = pets.find((p) => p.id === petId) ?? getPet(petId);
   const type = TYPES.find((t) => t.id === typeId) ?? TYPES[0];
   const template = templateId ? templates.find((t) => t.id === templateId) : undefined;
   const preview = template
-    ? fillTemplateBody(template.body, petId)
+    ? fillTemplateBody(template.body, petId, { petName: pet?.name })
     : `${type.template(pet?.name ?? 'your pet')} — ${clinic.name}, ${clinic.phone}`;
 
   function showToast(message: string, undo: () => Promise<void>) {
@@ -456,7 +458,7 @@ export default function RemindersScreen({
       return;
     }
     replace(res.reminder);
-    showToast(`Reminder sent to ${getPet(r.petId)?.name ?? 'owner'}.`, async () => {
+    showToast(`Reminder sent to ${r.petName ?? getPet(r.petId)?.name ?? 'owner'}.`, async () => {
       const back = await reopenReminder(r.id);
       if (back.ok) replace(back.reminder);
     });
@@ -556,6 +558,7 @@ export default function RemindersScreen({
             key={t.id}
             t={t}
             samplePetId={samplePetId}
+            samplePetName={pets.find((p) => p.id === samplePetId)?.name}
             onUse={useTemplate}
             onUpdated={replaceTemplate}
             onDeleted={(gone) => setTemplates((prev) => prev.filter((x) => x.id !== gone.id))}

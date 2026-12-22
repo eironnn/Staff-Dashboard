@@ -1,27 +1,79 @@
-// ---------------------------------------------------------------------------
-// Demo session (Phase F). Demo only — no real auth.
+// Real session (Module 7): httpOnly access/refresh cookies set by the
+// login server action, resolved against GET /api/v1/auth/me per request.
+// An unauthenticated visitor is redirected to /login — there is no demo
+// default account anymore.
 //
-// Mechanism: a `cp-demo-role` cookie set by the signInAs / signOut server
-// actions (lib/actions.ts), read per request in server components via
-// `await cookies()`. Chosen over module state because module state is not
-// shared across requests/workers and breaks under `next start`; chosen over
-// middleware because module state isn't shared there either. Reading cookies
-// in the (app) layout opts those routes into dynamic rendering, which is
-// correct for a per-account dashboard.
-//
-// SERVER-ONLY: imports next/headers. Never import from client components.
-// A backend replaces getCurrentDemoUser() with a session lookup.
-// ---------------------------------------------------------------------------
+// SERVER-ONLY: imports next/headers (via lib/api). Never import from
+// client components.
 
-import { cookies } from 'next/headers';
-import { demoUserForRole, getCurrentUser, type DemoUser } from './data';
-import { isAccessRole } from './access';
+import { cache } from 'react';
+import { redirect } from 'next/navigation';
+import { apiGet, seedMode, type PublicUserDto } from './api';
+import { getCurrentUser, type DemoUser } from './data';
+import { hydrateFromApi } from './remote';
+import type { AccessRole } from './access';
 
+/** Legacy demo cookie name, kept so old cookies can be ignored/cleared. */
 export const DEMO_ROLE_COOKIE = 'cp-demo-role';
 
-/** DemoUser for the current request: the cookie's role, or the Admin seed default. */
+export function accessRoleFor(dto: PublicUserDto): AccessRole {
+  if (dto.role === 'ADMIN') return 'admin';
+  if (dto.role === 'DOCTOR') return 'vet';
+  return 'staffGroomer';
+}
+
+export function demoUserForDto(dto: PublicUserDto): DemoUser {
+  return {
+    role: accessRoleFor(dto),
+    // Admin has no clinical staff row (single-admin model).
+    staffId: dto.role === 'ADMIN' ? null : dto.id,
+    name: dto.name,
+    photoUrl: dto.photoUrl ?? undefined,
+  };
+}
+
+/** Signed-in user or null. Cached per request. */
+export const getSessionUser = cache(
+  async (): Promise<{ dto: PublicUserDto; user: DemoUser } | null> => {
+    if (seedMode()) {
+      const user = getCurrentUser();
+      return {
+        dto: {
+          id: user.staffId ?? 'seed-admin',
+          email: '',
+          name: user.name,
+          role:
+            user.role === 'admin'
+              ? 'ADMIN'
+              : user.role === 'vet'
+                ? 'DOCTOR'
+                : 'STAFF_GROOMER',
+          clinicalRole: null,
+          status: 'ACTIVE',
+          initials: null,
+          photoUrl: user.photoUrl ?? null,
+        },
+        user,
+      };
+    }
+    try {
+      const dto = await apiGet<PublicUserDto>('/auth/me');
+      return { dto, user: demoUserForDto(dto) };
+    } catch {
+      return null;
+    }
+  },
+);
+
+/**
+ * The signed-in user for this request, hydrating the read store from the
+ * API first so the sync getters in lib/data.ts serve live data.
+ * Redirects to /login when unauthenticated. (Name kept from the demo
+ * era so every page/layout call site stays unchanged.)
+ */
 export async function getCurrentDemoUser(): Promise<DemoUser> {
-  const raw = (await cookies()).get(DEMO_ROLE_COOKIE)?.value;
-  if (isAccessRole(raw)) return demoUserForRole(raw);
-  return getCurrentUser();
+  const session = await getSessionUser();
+  if (!session) redirect('/login');
+  if (!seedMode()) await hydrateFromApi(session.user);
+  return session.user;
 }

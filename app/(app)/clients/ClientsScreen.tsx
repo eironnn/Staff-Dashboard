@@ -46,7 +46,7 @@ function matchesQuery(o: Owner, q: string): boolean {
     o.phone,
     o.phone.replace(/\D/g, ''),
     o.email,
-    ...o.petIds.map((id) => getPet(id)?.name ?? ''),
+    ...(o.petSummaries?.map((p) => p.name) ?? o.petIds.map((id) => getPet(id)?.name ?? '')),
     ...o.unlinkedPets,
   ]
     .join(' ')
@@ -60,9 +60,10 @@ function matchesQuery(o: Owner, q: string): boolean {
 
 function OwnerCard({ owner, invoices }: { owner: Owner; invoices: Invoice[] }) {
   const due = ownerOutstanding(owner.id, invoices);
-  const linkedPets = owner.petIds
-    .map((id) => ({ id, name: getPet(id)?.name, photoUrl: getPet(id)?.photoUrl }))
-    .filter((p) => p.name);
+  const linkedPets = (
+    owner.petSummaries ??
+    owner.petIds.map((id) => ({ id, name: getPet(id)?.name, photoUrl: getPet(id)?.photoUrl }))
+  ).filter((p) => p.name);
   return (
     <SoftCard className="flex flex-col gap-2">
       <div className="flex items-start justify-between gap-2">

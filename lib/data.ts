@@ -302,6 +302,14 @@ export interface Appointment {
   cancelNote?: string;
   /** Set on occurrences generated from a RecurringRule (never on real seed rows). */
   recurringRuleId?: string;
+  /** Denormalized display fields from the API (Module 7); client screens
+   * prefer these over seed-store lookups, which only know seed ids. */
+  petName?: string;
+  petPhotoUrl?: string;
+  petCode?: string;
+  serviceName?: string;
+  serviceRole?: StaffRole;
+  staffName?: string;
 }
 export interface Product {
   id: string;
@@ -317,7 +325,7 @@ export interface Product {
    * category photo via productPhoto(). */
   photoUrl?: string;
   /** Vet sign-off releasing a restricted product. */
-  signoff?: { by: string; at: string };
+  signoff?: { by: string; at: string; byName?: string };
 }
 
 /** Phase L: the 8 inventory categories, in stable display order. */
@@ -583,6 +591,8 @@ export interface ThreadMessage {
   petId?: string;
   /** True for the customer's own messages (mirrors the app: author stays the thread's role). */
   sentByMe: boolean;
+  /** Denormalized from the API (Module 7). */
+  petName?: string;
 }
 export interface Thread {
   id: string;
@@ -594,6 +604,9 @@ export interface Thread {
   petId?: string;
   /** Staff member id the thread is assigned to. */
   assigneeId?: string;
+  /** Denormalized from the API (Module 7). */
+  petName?: string;
+  petCode?: string;
 }
 
 /** Display name per author role for the seed-stage single-user inbox. */
@@ -1466,6 +1479,8 @@ export interface Owner {
   petIds: string[];
   /** Pet names with no patient record yet (future port phases add them). */
   unlinkedPets: string[];
+  /** Denormalized pet summaries from the API (Module 7). */
+  petSummaries?: { id: string; name: string; photoUrl?: string }[];
   /** Asia/Manila wall-time ISO. */
   joinedAt: string;
   visitCount: number;
@@ -1565,6 +1580,8 @@ export interface Reminder {
   status: 'pending' | 'sent';
   /** Where the reminder came from, e.g. a vaccination name. */
   source?: string;
+  /** Denormalized from the API (Module 7). */
+  petName?: string;
 }
 
 
@@ -1603,6 +1620,12 @@ export interface RecurringRule {
   time: string;
   frequency: RecurringFrequency;
   status: 'active' | 'paused';
+  /** Denormalized display fields from the API (Module 7). */
+  petName?: string;
+  petCode?: string;
+  serviceName?: string;
+  serviceRole?: StaffRole;
+  staffName?: string;
 }
 
 
@@ -1744,11 +1767,15 @@ export function upsertIntoList<T extends { id: string }>(
  * day as the sample date. Replacer functions avoid `$`-pattern
  * surprises in names.
  */
-export function fillTemplateBody(body: string, petId: string): string {
+export function fillTemplateBody(
+  body: string,
+  petId: string,
+  names?: { petName?: string; ownerName?: string },
+): string {
   const pet = __store.pets.find((p) => p.id === petId);
   const owner = __store.owners.find((o) => o.petIds.includes(petId));
-  const petName = pet?.name ?? 'your pet';
-  const ownerName = owner?.name ?? 'there';
+  const petName = names?.petName ?? pet?.name ?? 'your pet';
+  const ownerName = names?.ownerName ?? owner?.name ?? 'there';
   const date = formatDate(SEED_TODAY);
   return body
     .replace(/\{\{petName\}\}/g, () => petName)

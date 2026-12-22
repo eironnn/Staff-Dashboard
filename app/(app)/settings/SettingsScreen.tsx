@@ -14,6 +14,7 @@ import {
   type UserProfile,
 } from '@/lib/data';
 import {
+  changePassword as changePasswordAction,
   resetNotificationPrefs,
   restoreNotificationPrefs,
   signOut,
@@ -160,13 +161,14 @@ export default function SettingsScreen({
     }
   }
 
-  // --- Password (no real auth yet: validated, honestly not saved)
+  // --- Password (Module 7: real change via the API)
+  const [pwCurrent, setPwCurrent] = useState('');
   const [pw1, setPw1] = useState('');
   const [pw2, setPw2] = useState('');
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwMsg, setPwMsg] = useState<string | null>(null);
 
-  function changePassword() {
+  async function changePassword() {
     setPwError(null);
     setPwMsg(null);
     if (pw1.length < 8) {
@@ -177,9 +179,15 @@ export default function SettingsScreen({
       setPwError('The two passwords do not match.');
       return;
     }
+    const res = await changePasswordAction(pwCurrent, pw1);
+    if (!res.ok) {
+      setPwError(res.error);
+      return;
+    }
+    setPwCurrent('');
     setPw1('');
     setPw2('');
-    setPwMsg('Password changes arrive with real sign-in — nothing was saved.');
+    setPwMsg('Password changed. Other sessions were signed out.');
   }
 
   // --- Clinic profile + booking prefs (admin only)
@@ -380,6 +388,18 @@ export default function SettingsScreen({
           />
         </RowList>
         <div className="flex flex-col gap-2 pt-3">
+          <label className="t-footnote" htmlFor="pw-current">
+            Current password
+          </label>
+          <input
+            id="pw-current"
+            type="password"
+            autoComplete="current-password"
+            value={pwCurrent}
+            onChange={(e) => setPwCurrent(e.target.value)}
+            className="t-body min-h-[48px] px-3 outline-none"
+            style={inputStyle}
+          />
           <label className="t-footnote" htmlFor="pw-new">
             New password
           </label>
@@ -418,12 +438,12 @@ export default function SettingsScreen({
             <PrimaryButton
               label="Change password"
               compact
-              onClick={changePassword}
+              onClick={() => void changePassword()}
             />
           </div>
         </div>
         <p className="t-footnote pt-2" style={{ color: 'var(--ink-soft)' }}>
-          Accounts sign in from the account chooser for now, so there is no password to change yet.
+          Changing your password signs out your other sessions.
         </p>
         <div className="pt-3">
           <SecondaryButton

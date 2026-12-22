@@ -4,7 +4,6 @@
 // Seed-stage only: the store resets on redeploy. When a backend exists,
 // these bodies become API/DB calls with the same signatures.
 
-import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import {
@@ -88,86 +87,8 @@ import {
   type Capability,
 } from './access';
 import { DEMO_ROLE_COOKIE } from './session';
-
-function refresh(path: string): void {
-  // revalidatePath throws outside a request scope (e.g. unit tests);
-  // the store mutation is the source of truth either way.
-  try {
-    revalidatePath(path);
-  } catch {
-    /* not in a request scope */
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Shell "Undo last change" descriptor (2026-12-22 small-gaps pass).
-//
-// The toast + shell control undo through client closures, which die on a
-// hard refresh. So every forward mutation ALSO records a serializable
-// descriptor of its inverse (reverse action name + JSON args) in the store;
-// the shell layout seeds the control from it per request, and
-// undoLastChange() dispatches it after a refresh. Per-item Bring-back
-// buttons remain the third layer. A newer change replaces the descriptor;
-// using undo (any layer) consumes it.
-// ---------------------------------------------------------------------------
-
-/** Deep equality for plain JSON-shaped args (key order / undefined-safe). */
-function plainEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (Array.isArray(a) && Array.isArray(b)) {
-    return a.length === b.length && a.every((v, i) => plainEqual(v, b[i]));
-  }
-  if (
-    a !== null &&
-    b !== null &&
-    typeof a === 'object' &&
-    typeof b === 'object' &&
-    !Array.isArray(a) &&
-    !Array.isArray(b)
-  ) {
-    const ao = a as Record<string, unknown>;
-    const bo = b as Record<string, unknown>;
-    const keys = new Set([...Object.keys(ao), ...Object.keys(bo)]);
-    for (const k of keys) {
-      if (!plainEqual(ao[k], bo[k])) return false;
-    }
-    return true;
-  }
-  return false;
-}
-
-/**
- * Record the inverse of the mutation that just succeeded. When the stored
- * descriptor already points at THIS call (same action + args), the call is
- * the undo of the recorded change — a toast/shell closure invoking the
- * reverse action directly — so consume the offer instead of recording a
- * redo. Pair actions (pause/resume, delete/restore, …) rely on this.
- */
-function recordInverse(
-  label: string,
-  reverseAction: string,
-  reverseArgs: unknown[],
-  selfAction: string,
-  selfArgs: unknown[],
-): void {
-  const slot = __store.lastChange;
-  if (
-    slot &&
-    slot.descriptor.action === selfAction &&
-    plainEqual(slot.descriptor.args, selfArgs)
-  ) {
-    slot.consumed = true;
-    return;
-  }
-  __store.lastChange = {
-    descriptor: { label, action: reverseAction, args: reverseArgs },
-    consumed: false,
-  };
-}
-
-function consumeLastChange(): void {
-  if (__store.lastChange) __store.lastChange.consumed = true;
-}
+import { consumeLastChange, recordInverse, refresh } from './undo';
+import { apiLogin, apiLogout, apiPost, seedMode } from './api';
 
 /**
  * Drop the shell undo offer without reversing anything. The client calls
@@ -1446,30 +1367,53 @@ export async function updateOwnProfile(patch: {
   return { ...p };
 }
 
-// ---------------------------------------------------------------- demo session (Phase F)
+// ---------------------------------------------------------------- real session (Module 7)
 
-// Demo only — no real auth. The role survives navigation via the
-// `cp-demo-role` cookie, which works after `npm run build` + `next start`.
-// redirect() throws to navigate; it must stay outside any try/catch.
+// Email+password against POST /api/v1/auth/login; httpOnly access (15m)
+// + refresh (30d, rotating) cookies. redirect() throws to navigate; it
+// must stay outside any try/catch.
 
-/** Demo sign-in from the /login account chooser: record the role, land on /. */
-export async function signInAs(role: AccessRole): Promise<void> {
-  if (!isAccessRole(role)) throw new Error(`Unknown role ${String(role)}`);
-  // A different account must not inherit the previous one's undo offer.
+/** Sign in with email + password, land on /. Throws the API's generic
+ *  credential error for the login form to show. */
+export async function signIn(email: string, password: string): Promise<void> {
   consumeLastChange();
-  (await cookies()).set(DEMO_ROLE_COOKIE, role, {
-    path: '/',
-    maxAge: 60 * 60 * 24 * 30,
-    sameSite: 'lax',
-  });
+  await apiLogin(email, password);
   redirect('/');
 }
 
-/** Demo sign-out: clear the role cookie, back to the /login chooser. */
+/** Sign out: revoke the refresh family server-side, clear cookies. */
 export async function signOut(): Promise<void> {
   consumeLastChange();
-  (await cookies()).delete(DEMO_ROLE_COOKIE);
+  await apiLogout();
+  try {
+    (await cookies()).delete(DEMO_ROLE_COOKIE);
+  } catch {
+    /* read-only scope */
+  }
   redirect('/login');
+}
+
+/** Change own password (Settings). Revokes all refresh families
+ *  server-side, so the user signs in again everywhere. */
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (seedMode()) {
+    return {
+      ok: false,
+      error: 'Password changes need the live API (seed mode).',
+    };
+  }
+  try {
+    await apiPost('/auth/change-password', { currentPassword, newPassword });
+    return { ok: true };
+  } catch (e) {
+    return {
+      ok: false,
+      error: e instanceof Error ? e.message : 'Could not change password.',
+    };
+  }
 }
 
 // ---------------------------------------------------------------- admin workspace (Phase G)

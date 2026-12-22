@@ -14,13 +14,12 @@ import {
   batchExpiryStatus,
   daysUntilExpiry,
   formatDate,
-  getStaff,
-  getStaffMember,
   peso,
   type Product,
   type ProductBatch,
   type PurchaseOrder,
   type PurchaseOrderStatus,
+  type StaffMember,
   type Supplier,
 } from '@/lib/data';
 import {
@@ -75,16 +74,18 @@ const EXPIRY_TONE = {
 function ProductCard({
   p,
   maySignOff,
+  staff,
   onUpdated,
   toast,
 }: {
   p: Product;
   maySignOff: boolean;
+  staff: StaffMember[];
   onUpdated: (p: Product) => void;
   toast: (message: string, undo: () => Promise<void>) => void;
 }) {
   const [signing, setSigning] = useState(false);
-  const [staffId, setStaffId] = useState('s1');
+  const [staffId, setStaffId] = useState(staff.find((s) => s.role === 'vet')?.id ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -312,7 +313,7 @@ function ProductCard({
             <div className="flex flex-wrap items-center gap-2">
               <p className="t-footnote flex items-center gap-2" style={{ color: 'var(--success)' }}>
                 <Icon name="checkCircle" size={16} />
-                Released by {getStaffMember(p.signoff.by).name}
+                Released by {p.signoff.byName ?? staff.find((s) => s.id === p.signoff!.by)?.name ?? 'vet'}
               </p>
               {maySignOff ? (
                 <button
@@ -339,7 +340,7 @@ function ProductCard({
                   className="t-body min-w-0 flex-1 px-3 py-2 outline-none"
                   style={fieldBox}
                 >
-                  {getStaff()
+                  {staff
                     .filter((s) => s.role === 'vet')
                     .map((s) => (
                       <option key={s.id} value={s.id}>
@@ -821,6 +822,7 @@ export interface InventoryScreenProps {
   initialBatches: ProductBatch[];
   suppliers: Supplier[];
   initialPOs: PurchaseOrder[];
+  staff: StaffMember[];
   /** Phase B: ?focus=<productId> from global search — filter to that item. */
   focusId?: string;
 }
@@ -834,6 +836,7 @@ export default function InventoryScreen({
   initialBatches,
   suppliers,
   initialPOs,
+  staff,
   focusId,
 }: InventoryScreenProps) {
   const [products, setProducts] = useState<Product[]>(initialProducts);
@@ -971,6 +974,7 @@ export default function InventoryScreen({
                   <ProductCard
                     p={p}
                     maySignOff={maySignOff}
+                    staff={staff}
                     onUpdated={(updated) => applyProducts([updated])}
                     toast={showToast}
                   />

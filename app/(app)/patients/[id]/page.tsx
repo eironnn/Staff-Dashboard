@@ -6,7 +6,6 @@ import {
   ageLabel,
   formatDate,
   getPet,
-  getPets,
   getReminders,
 } from '@/lib/data';
 import { getCurrentDemoUser } from '@/lib/session';
@@ -28,10 +27,6 @@ import { MedicalRecords } from '@/components/medical/MedicalRecords';
 // The profile reads the demo session (vet/admin medical-edit guard) at
 // request time, so it opts out of instant-navigation prerendering.
 export const instant = false;
-
-export function generateStaticParams() {
-  return getPets().map((p) => ({ id: p.id }));
-}
 
 export default async function PatientDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const denied = await pageGate('patients', 'Patients are for clinic staff.');

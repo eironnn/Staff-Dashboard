@@ -47,9 +47,11 @@ function BookingRow({
   const [newStart, setNewStart] = useState(() => toLocalInput(a.start));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const pet = getPet(a.petId);
-  const svc = getService(a.serviceId);
-  const stf = getStaffMember(a.staffId);
+  const pet = getPet(a.petId) ?? (a.petName ? { name: a.petName, photoUrl: a.petPhotoUrl, petCode: a.petCode ?? '' } : undefined);
+  const svc = a.serviceName
+    ? { name: a.serviceName, durationMinutes: a.durationMinutes, role: a.serviceRole ?? 'vet' as const }
+    : getService(a.serviceId);
+  const stf = { name: a.staffName ?? getStaffMember(a.staffId).name };
 
   async function run(fn: () => Promise<void>, done: () => void) {
     setBusy(true);
@@ -241,7 +243,7 @@ export default function BookingsScreen({
   function markDecided(a: Appointment, status: 'confirmed' | 'cancelled') {
     setDecided((prev) => [
       ...prev.filter((d) => d.id !== a.id),
-      { id: a.id, name: getPet(a.petId)?.name ?? 'Pet', status },
+      { id: a.id, name: a.petName ?? getPet(a.petId)?.name ?? 'Pet', status },
     ]);
   }
 
@@ -275,7 +277,7 @@ export default function BookingsScreen({
                 a={a}
                 canDecide={
                   canBookings &&
-                  (canDecideClinical || getService(a.serviceId).role === 'groomer')
+                  (canDecideClinical || (a.serviceRole ?? getService(a.serviceId).role) === 'groomer')
                 }
                 onChanged={(id, patch) => {
                   applyChange(id, patch);

@@ -36,9 +36,11 @@ type Filter = 'all' | 'upcoming' | 'past' | 'requests';
 const ACTIVE = new Set(['confirmed', 'requestPending', 'booked', 'beingGroomed', 'readyForPickup']);
 
 function apptRow(a: Appointment) {
-  const pet = getPet(a.petId);
-  const svc = getService(a.serviceId);
-  const stf = getStaffMember(a.staffId);
+  const pet = getPet(a.petId) ?? (a.petName ? { name: a.petName, photoUrl: a.petPhotoUrl, petCode: a.petCode ?? '' } : undefined);
+  const svc = a.serviceName
+    ? { name: a.serviceName, durationMinutes: a.durationMinutes, role: a.serviceRole ?? 'vet' as const }
+    : getService(a.serviceId);
+  const stf = { name: a.staffName ?? getStaffMember(a.staffId).name };
   return (
     <DataRow
       key={a.id}
@@ -73,9 +75,11 @@ function RequestRow({
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const pet = getPet(a.petId);
-  const svc = getService(a.serviceId);
-  const stf = getStaffMember(a.staffId);
+  const pet = getPet(a.petId) ?? (a.petName ? { name: a.petName, photoUrl: a.petPhotoUrl, petCode: a.petCode ?? '' } : undefined);
+  const svc = a.serviceName
+    ? { name: a.serviceName, durationMinutes: a.durationMinutes, role: a.serviceRole ?? 'vet' as const }
+    : getService(a.serviceId);
+  const stf = { name: a.staffName ?? getStaffMember(a.staffId).name };
 
   async function doConfirm() {
     setBusy(true);
@@ -190,9 +194,9 @@ function RecurringRuleRow({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const pet = getPet(rule.petId);
-  const svc = getService(rule.serviceId);
-  const stf = getStaffMember(rule.staffId);
+  const pet = getPet(rule.petId) ?? (rule.petName ? { name: rule.petName } : undefined);
+  const svc = rule.serviceName ? { name: rule.serviceName } : getService(rule.serviceId);
+  const stf = { name: rule.staffName ?? getStaffMember(rule.staffId).name };
   const active = rule.status === 'active';
 
   async function toggle() {
@@ -409,7 +413,7 @@ export default function ScheduleScreen({
                     a={a}
                     canDecide={
                       canBookings &&
-                      (canDecideClinical || getService(a.serviceId).role === 'groomer')
+                      (canDecideClinical || (a.serviceRole ?? getService(a.serviceId).role) === 'groomer')
                     }
                     onDone={handleDone}
                   />
@@ -460,7 +464,7 @@ export default function ScheduleScreen({
                   rule={r}
                   canDecide={
                     canBookings &&
-                    (canDecideClinical || getService(r.serviceId).role === 'groomer')
+                    (canDecideClinical || (r.serviceRole ?? getService(r.serviceId).role) === 'groomer')
                   }
                   onChanged={handleRuleChanged}
                   notify={(message, undo) => setToast({ message, undo })}

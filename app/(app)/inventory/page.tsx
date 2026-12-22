@@ -5,6 +5,7 @@ import {
   getProductBatches,
   getProducts,
   getPurchaseOrders,
+  getStaff,
   getSuppliers,
 } from '@/lib/data';
 import InventoryScreen from './InventoryScreen';
@@ -32,6 +33,7 @@ export default async function InventoryPage({
       initialBatches={getProductBatches()}
       suppliers={getSuppliers()}
       initialPOs={getPurchaseOrders()}
+      staff={getStaff()}
       focusId={focusId}
     />
   );

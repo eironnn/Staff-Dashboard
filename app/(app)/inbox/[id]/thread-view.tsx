@@ -53,7 +53,7 @@ function Bubble({ m }: { m: ThreadMessage }) {
 }
 
 function HandoffCard({ m }: { m: ThreadMessage }) {
-  const pet = m.petId ? getPet(m.petId) : undefined;
+  const pet = m.petId ? (getPet(m.petId) ?? (m.petName ? { id: m.petId, name: m.petName } : undefined)) : undefined;
   return (
     <div
       className="px-4 py-3"
@@ -213,9 +213,9 @@ export function ThreadView({
             {thread.subtitle}
           </p>
         </div>
-        {thread.petId && getPet(thread.petId) ? (
+        {thread.petId && (thread.petCode ?? getPet(thread.petId)?.petCode) ? (
           <Link href={`/patients/${thread.petId}`}>
-            <Chip label={getPet(thread.petId)!.petCode} compact />
+            <Chip label={(thread.petCode ?? getPet(thread.petId)!.petCode)} compact />
           </Link>
         ) : null}
       </div>
