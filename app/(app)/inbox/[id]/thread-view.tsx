@@ -1,0 +1,370 @@
+// Thread view — client screen. The thread and its messages are seeded per
+// request by page.tsx (server-wrapper pattern): replies sent here and
+// assignments made elsewhere must survive navigation and reload, which
+// the client bundle's stale seed copy could never show. Own mutations
+// still apply via action return values; the sync effect below re-applies
+// fresh server props on navigation.
+'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+import {
+  AUTHOR_LABEL,
+  COMPOSER_TEMPLATES,
+  QUICK_REPLIES,
+  formatTime,
+  getPet,
+  isClinicOpen,
+  type ChatAuthor,
+  type StaffMember,
+  type StaffRole,
+  type Thread,
+  type ThreadMessage,
+} from '@/lib/data';
+import { assignThread, deleteStaffReply, restoreStaffReply, restoreThreadAssignment, sendStaffReply } from '@/lib/actions';
+import { UndoToast } from '@/components/UndoToast';
+import { SecondaryButton } from '@/components/ui';
+import { Chip, Icon, PrimaryButton } from '@/components/ui';
+
+function Bubble({ m }: { m: ThreadMessage }) {
+  const staff = !m.sentByMe;
+  const name = m.sentByMe ? 'Customer' : AUTHOR_LABEL[m.author];
+  return (
+    <div className={`flex ${staff ? 'justify-end' : 'justify-start'}`}>
+      <div className="max-w-[80%]">
+        <p className="t-caption pb-1" style={{ color: 'var(--taupe)' }}>
+          {name} · {formatTime(m.at)}
+        </p>
+        <div
+          className="t-body px-4 py-3"
+          style={{
+            background: staff ? 'var(--terracotta-deep)' : 'var(--field-bg)',
+            color: staff ? 'var(--card)' : 'var(--ink)',
+            borderRadius: 18,
+            borderTopRightRadius: staff ? 6 : 18,
+            borderTopLeftRadius: staff ? 18 : 6,
+          }}
+        >
+          {m.text}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function HandoffCard({ m }: { m: ThreadMessage }) {
+  const pet = m.petId ? getPet(m.petId) : undefined;
+  return (
+    <div
+      className="px-4 py-3"
+      style={{
+        background: 'var(--field-bg)',
+        borderRadius: 18,
+        border: '1px solid var(--amber)',
+      }}
+    >
+      <p className="t-footnote-emph flex items-center gap-2">
+        <Icon name="alert" size={16} />
+        Health check handed off
+      </p>
+      <p className="t-body pt-1">{m.text}</p>
+      {pet ? (
+        <Link href={`/patients/${pet.id}`} className="t-footnote-emph pt-2 inline-block">
+          Open {pet.name}’s record →
+        </Link>
+      ) : null}
+    </div>
+  );
+}
+
+export function ThreadView({
+  threadId,
+  initialThread,
+  initialMessages,
+  staff,
+  activeStaff,
+}: {
+  threadId: string;
+  initialThread: Thread;
+  initialMessages: ThreadMessage[];
+  staff: StaffMember[];
+  activeStaff: StaffMember[];
+}) {
+  const thread = initialThread;
+  const [messages, setMessages] = useState<ThreadMessage[]>(initialMessages);
+  // Fresh server props on navigation / revalidation replace local state
+  // (own mutations already match server truth via return values).
+  // Render-phase adjustment (React's documented prop-change pattern):
+  // an effect-based sync trips the set-state-in-effect lint rule.
+  const [prevMessages, setPrevMessages] = useState(initialMessages);
+  if (prevMessages !== initialMessages) {
+    setPrevMessages(initialMessages);
+    setMessages(initialMessages);
+  }
+  const [draft, setDraft] = useState('');
+  const [role, setRole] = useState<StaffRole>('vetAssistant');
+  const [assignee, setAssignee] = useState(thread?.assigneeId ?? '');
+  const [prevAssignee, setPrevAssignee] = useState(thread?.assigneeId);
+  if (prevAssignee !== thread?.assigneeId) {
+    setPrevAssignee(thread?.assigneeId);
+    setAssignee(thread?.assigneeId ?? '');
+  }
+  const [toast, setToast] = useState<{ message: string; undo: () => Promise<void> } | null>(null);
+  const [sentIds, setSentIds] = useState<Set<string>>(new Set());
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const clinicOpen = isClinicOpen(new Date());
+
+  if (!thread) return null; // unreachable: page.tsx 404s first, kept for safety
+
+  async function doAssign(staffId: string) {
+    const prev = assignee;
+    setAssignee(staffId);
+    try {
+      if (staffId) await assignThread(threadId, staffId);
+      else await restoreThreadAssignment(threadId, null);
+      setToast({
+        message: staffId ? 'Thread assigned.' : 'Thread unassigned.',
+        undo: async () => {
+          await restoreThreadAssignment(threadId, prev || null);
+          setAssignee(prev);
+        },
+      });
+    } catch (e) {
+      setAssignee(prev);
+      setError(e instanceof Error ? e.message : 'Could not assign this thread.');
+    }
+  }
+
+  // Phase C: delete a reply sent in this session (the honest reversal of
+  // send — a sent message cannot be unsent, but its record can be removed).
+  async function deleteReply(id: string) {
+    const snapshot = messages.find((m) => m.id === id);
+    const res = await deleteStaffReply(threadId, id);
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    setMessages((prev) => prev.filter((m) => m.id !== id));
+    setSentIds((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+    // Reversible (audit item 5): toast Undo restores the exact message;
+    // the shell control keeps the same offer after the toast expires.
+    if (snapshot) {
+      setToast({
+        message: 'Reply deleted.',
+        undo: async () => {
+          const back = await restoreStaffReply(snapshot);
+          if (!back.ok) {
+            setError(back.error);
+            return;
+          }
+          setMessages((prev) =>
+            [...prev, back.message].sort((a, b) => a.at.localeCompare(b.at)),
+          );
+          setSentIds((prev) => new Set(prev).add(id));
+        },
+      });
+    }
+  }
+
+  async function send(text: string) {
+    const body = text.trim();
+    if (!body || sending) return;
+    setSending(true);
+    setError(null);
+    try {
+      const author: ChatAuthor = role;
+      const msg = await sendStaffReply(threadId, body, author);
+      setMessages((prev) => [...prev, msg]);
+      setSentIds((prev) => new Set(prev).add(msg.id));
+      setDraft('');
+      setToast({
+        message: 'Reply sent.',
+        undo: async () => {
+          await deleteStaffReply(threadId, msg.id);
+          setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+          setSentIds((prev) => {
+            const next = new Set(prev);
+            next.delete(msg.id);
+            return next;
+          });
+        },
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not send the reply.');
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <>
+      <div className="flex items-center gap-3 pb-2 pt-6">
+        <Link href="/inbox" aria-label="Back to inbox" className="pressable">
+          <Icon name="chevronLeft" size={22} />
+        </Link>
+        <div className="flex-1">
+          <h1 className="t-title2">{thread.title}</h1>
+          <p className="t-footnote" style={{ color: 'var(--ink-soft)' }}>
+            {thread.subtitle}
+          </p>
+        </div>
+        {thread.petId && getPet(thread.petId) ? (
+          <Link href={`/patients/${thread.petId}`}>
+            <Chip label={getPet(thread.petId)!.petCode} compact />
+          </Link>
+        ) : null}
+      </div>
+
+      {!clinicOpen ? (
+        <p
+          className="t-footnote mb-3 px-4 py-3"
+          style={{ background: 'var(--field-bg)', borderRadius: 14, color: 'var(--ink-soft)' }}
+        >
+          The clinic team is offline until 9:00 AM. Your message is queued.
+        </p>
+      ) : null}
+
+      <div className="flex flex-col gap-3 pb-4">
+        {messages.map((m) =>
+          m.kind === 'triageHandoff' ? (
+            <HandoffCard key={m.id} m={m} />
+          ) : (
+            <div key={m.id}>
+              <Bubble m={m} />
+              {sentIds.has(m.id) ? (
+                <div className="flex justify-end pt-1">
+                  <SecondaryButton compact label="Delete reply" onClick={() => void deleteReply(m.id)} />
+                </div>
+              ) : null}
+            </div>
+          ),
+        )}
+        {messages.length === 0 ? (
+          <p className="t-body" style={{ color: 'var(--ink-soft)' }}>
+            No messages yet.
+          </p>
+        ) : null}
+      </div>
+
+      {error ? (
+        <p className="t-body pb-2" role="alert" style={{ color: 'var(--destructive)' }}>
+          {error}
+        </p>
+      ) : null}
+
+      <div className="flex gap-2 overflow-x-auto pb-2" aria-label="Quick replies">
+        {QUICK_REPLIES[role].map((q) => (
+          <button
+            key={q}
+            type="button"
+            onClick={() => setDraft(q)}
+            className="pressable t-footnote shrink-0 px-3 py-2"
+            style={{
+              background: 'var(--field-bg)',
+              borderRadius: 999,
+              color: 'var(--terracotta-text)',
+            }}
+          >
+            {q.length > 42 ? `${q.slice(0, 42)}…` : q}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex items-center gap-2 pb-2">
+        <label className="t-footnote" htmlFor="reply-role" style={{ color: 'var(--ink-soft)' }}>
+          Replying as
+        </label>
+        <select
+          id="reply-role"
+          value={role}
+          onChange={(e) => setRole(e.target.value as StaffRole)}
+          className="t-body px-3 py-2 outline-none"
+          style={{ background: 'var(--field-bg)', borderRadius: 12 }}
+        >
+          {staff.map((s) => (
+            <option key={s.id} value={s.role}>
+              {s.name} · {s.role === 'vet' ? 'Vet' : s.role === 'vetAssistant' ? 'Assistant' : 'Groomer'}
+            </option>
+          ))}
+        </select>
+        <label className="t-footnote pl-2" htmlFor="assign" style={{ color: 'var(--ink-soft)' }}>
+          Assigned
+        </label>
+        <select
+          id="assign"
+          value={assignee}
+          onChange={(e) => doAssign(e.target.value)}
+          className="t-body min-w-0 flex-1 px-3 py-2 outline-none"
+          style={{ background: 'var(--field-bg)', borderRadius: 12 }}
+          aria-label="Assign thread to staff member"
+        >
+          <option value="">Unassigned</option>
+          {activeStaff.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {assignee ? (
+        <p className="t-footnote pb-2">
+          Assigned to {staff.find((x) => x.id === assignee)?.name ?? 'Staff'}
+        </p>
+      ) : null}
+
+      <div className="flex gap-2 overflow-x-auto pb-2" aria-label="Message templates">
+        {COMPOSER_TEMPLATES.map((q) => (
+          <button
+            key={q}
+            type="button"
+            onClick={() => setDraft(q)}
+            className="pressable t-footnote shrink-0 px-3 py-2"
+            style={{
+              background: 'var(--field-bg)',
+              borderRadius: 999,
+              color: 'var(--terracotta-text)',
+            }}
+          >
+            {q.length > 42 ? `${q.slice(0, 42)}…` : q}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex items-center gap-2 pb-6">
+        <div
+          className="flex min-h-[48px] flex-1 items-center px-4"
+          style={{ background: 'var(--field-bg)', borderRadius: 14 }}
+        >
+          <input
+            type="text"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') send(draft);
+            }}
+            placeholder="Write a reply…"
+            aria-label="Write a reply"
+            className="t-body w-full bg-transparent py-3 outline-none placeholder:text-[var(--taupe)]"
+          />
+        </div>
+        <PrimaryButton label="Send" icon="send" compact onClick={() => send(draft)} disabled={sending || !draft.trim()} />
+      </div>
+      {toast ? (
+        <UndoToast
+          message={toast.message}
+          onUndo={() => {
+            toast.undo();
+            setToast(null);
+          }}
+          onDone={() => setToast(null)}
+        />
+      ) : null}
+    </>
+  );
+}

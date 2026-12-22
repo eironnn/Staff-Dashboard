@@ -1,7 +1,9 @@
 node_modules/
 .next/
-out/
-build/
-coverage/
+.superpowers/
 *.log
+.DS_Store
+*.tsbuildinfo
+
 .env*
+!.env.example

@@ -1,15 +1,24 @@
-import type { Metadata } from "next";
-import "./globals.css";
+import type { Metadata } from 'next';
+import { ThemeProvider } from '@/components/theme';
+import './globals.css';
 
 export const metadata: Metadata = {
-  title: "Staff/Doctor Dashboard",
-  description: "CarePaws Veterinary Clinic staff workspace",
+  title: 'CarePaws Staff Dashboard',
+  description: 'Clinic schedule, patient records, triage queue, inbox and orders.',
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+// Sets data-theme before first paint so the stored/OS theme applies with no flash.
+const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem('cp-appearance');var dark=t==='dark'||(!t||t==='system')&&window.matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.dataset.theme=dark?'dark':'light';}catch(e){}})();`;
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
-      <body>{children}</body>
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
+      <body>
+        <ThemeProvider>{children}</ThemeProvider>
+      </body>
     </html>
   );
 }

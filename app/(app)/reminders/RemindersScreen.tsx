@@ -1,0 +1,676 @@
+// Reminders — Phase K1: real (demo-recorded) reminder list wired to the
+// vaccination "Send reminder" button on pet profiles. Phase K4 adds message
+// templates (two-way SMS/push). Sending is simulated in the demo; the page
+// carries the demo label. 2026-12-22: instant-send is global (Joanne's
+// decision) — composer and pet-profile reminders land in Sent; the Pending
+// list holds seeded reminders until sent or deleted.
+'use client';
+
+import { useState } from 'react';
+import type { AccessRole } from '@/lib/access';
+import {
+  REMINDER_TYPE_LABEL,
+  SEED_TODAY,
+  TEMPLATE_CATEGORIES,
+  TEMPLATE_CHANNEL_LABEL,
+  formatDate,
+  getPet,
+  fillTemplateBody,
+  upsertIntoList,
+  type ClinicSettings,
+  type MessageTemplate,
+  type Pet,
+  type Reminder,
+  type ReminderType,
+  type TemplateChannel,
+} from '@/lib/data';
+import {
+  createReminder,
+  createTemplate,
+  deleteReminder,
+  deleteTemplate,
+  reopenReminder,
+  restoreReminder,
+  restoreTemplate,
+  sendReminder,
+  updateTemplate,
+} from '@/lib/actions';
+import {
+  Chip,
+  DataRow,
+  Icon,
+  PrimaryButton,
+  RowList,
+  SecondaryButton,
+  SectionHeader,
+  SoftCard,
+  PetPhoto,
+} from '@/components/ui';
+import { UndoToast } from '@/components/UndoToast';
+
+const TYPES: { id: ReminderType; label: string; template: (pet: string) => string }[] = [
+  { id: 'vaccine', label: 'Vaccination due', template: (pet) => `Hi! This is a friendly reminder that ${pet}'s vaccination is due. Reply here to book a slot.` },
+  { id: 'checkup', label: 'Checkup due', template: (pet) => `Hi! ${pet} is due for a routine health checkup. Reply here and we'll find a time that suits you.` },
+  { id: 'grooming', label: 'Grooming reminder', template: (pet) => `Hi! ${pet} is due for a grooming session — shall we book one in?` },
+];
+
+const fieldBox = { background: 'var(--field-bg)', borderRadius: 14 } as const;
+
+function ReminderRow({
+  r,
+  onSend,
+  onDelete,
+}: {
+  r: Reminder;
+  onSend: (r: Reminder) => void;
+  onDelete: (r: Reminder) => void;
+}) {
+  const pet = getPet(r.petId);
+  return (
+    <DataRow
+      leading={<PetPhoto name={pet?.name ?? 'Pet'} photoUrl={pet?.photoUrl} decorative />}
+      title={r.label}
+      subtitle={`${pet?.name ?? 'Unknown pet'} · ${REMINDER_TYPE_LABEL[r.type]} · Due ${formatDate(r.dueAt)}${r.source ? ` · ${r.source}` : ''}`}
+      label={`${r.label} for ${pet?.name}, due ${formatDate(r.dueAt)}`}
+      trailing={
+        <span className="flex shrink-0 items-center gap-1">
+          {r.status === 'pending' ? (
+            <SecondaryButton label="Send" icon="send" compact onClick={() => onSend(r)} />
+          ) : (
+            <span className="t-footnote-emph shrink-0" style={{ color: 'var(--success)' }}>
+              Sent
+            </span>
+          )}
+          <button
+            type="button"
+            aria-label={`Delete reminder ${r.label}`}
+            onClick={() => onDelete(r)}
+            className="pressable inline-flex min-h-[44px] min-w-[44px] items-center justify-center"
+            style={{ color: 'var(--destructive)' }}
+          >
+            <Icon name="trash" size={18} />
+          </button>
+        </span>
+      }
+    />
+  );
+}
+
+function TemplateCard({
+  t,
+  samplePetId,
+  onUse,
+  onUpdated,
+  onDeleted,
+  onRestored,
+  toast,
+}: {
+  t: MessageTemplate;
+  samplePetId: string;
+  onUse: (t: MessageTemplate) => void;
+  onUpdated: (t: MessageTemplate) => void;
+  onDeleted: (t: MessageTemplate) => void;
+  onRestored: (t: MessageTemplate) => void;
+  toast: (message: string, undo: () => Promise<void>) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(t.name);
+  const [channel, setChannel] = useState<TemplateChannel>(t.channel);
+  const [category, setCategory] = useState(t.category);
+  const [body, setBody] = useState(t.body);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const filled = fillTemplateBody(t.body, samplePetId);
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    const res = await updateTemplate(t.id, { name, channel, category, body });
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    onUpdated(res.template);
+    setEditing(false);
+  }
+
+  async function remove() {
+    const res = await deleteTemplate(t.id);
+    if (!res.ok) return;
+    onDeleted(res.template);
+    toast(`Template “${t.name}” deleted.`, async () => {
+      const back = await restoreTemplate(res.template);
+      if (back.ok) onRestored(back.template);
+    });
+  }
+
+  return (
+    <SoftCard>
+      {editing ? (
+        <div className="flex flex-col gap-3">
+          <div>
+            <label className="t-footnote" htmlFor={`tm-name-${t.id}`}>
+              Name
+            </label>
+            <input
+              id={`tm-name-${t.id}`}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="t-body mt-1 w-full px-3 py-2 outline-none"
+              style={fieldBox}
+            />
+          </div>
+          <div className="flex gap-3">
+            <div className="min-w-0 flex-1">
+              <label className="t-footnote" htmlFor={`tm-channel-${t.id}`}>
+                Channel
+              </label>
+              <select
+                id={`tm-channel-${t.id}`}
+                value={channel}
+                onChange={(e) => setChannel(e.target.value as TemplateChannel)}
+                className="t-body mt-1 w-full px-3 py-2 outline-none"
+                style={fieldBox}
+              >
+                {(['SMS', 'Push', 'Both'] as const).map((c) => (
+                  <option key={c} value={c}>
+                    {TEMPLATE_CHANNEL_LABEL[c]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="min-w-0 flex-1">
+              <label className="t-footnote" htmlFor={`tm-cat-${t.id}`}>
+                Category
+              </label>
+              <select
+                id={`tm-cat-${t.id}`}
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="t-body mt-1 w-full px-3 py-2 outline-none"
+                style={fieldBox}
+              >
+                {[...new Set([...TEMPLATE_CATEGORIES, t.category])].map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="t-footnote" htmlFor={`tm-body-${t.id}`}>
+              Message — use {'{{petName}}'}, {'{{ownerName}}'}, {'{{date}}'}
+            </label>
+            <textarea
+              id={`tm-body-${t.id}`}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              rows={3}
+              className="t-body mt-1 w-full px-3 py-2 outline-none"
+              style={fieldBox}
+            />
+          </div>
+          {error ? (
+            <p className="t-body" role="alert" style={{ color: 'var(--destructive)' }}>
+              {error}
+            </p>
+          ) : null}
+          <div className="flex gap-2">
+            <PrimaryButton label="Save" compact disabled={busy} onClick={save} />
+            <SecondaryButton label="Cancel" compact disabled={busy} onClick={() => setEditing(false)} />
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="t-headline">{t.name}</p>
+              <p className="t-footnote mt-0.5">{t.category}</p>
+            </div>
+            <Chip label={TEMPLATE_CHANNEL_LABEL[t.channel]} compact icon="send" />
+          </div>
+          <p className="t-body mt-2 px-4 py-3" style={{ background: 'var(--field-bg)', borderRadius: 14 }}>
+            {filled ?? t.body}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <SecondaryButton label="Use template" compact onClick={() => onUse(t)} />
+            <button
+              type="button"
+              aria-label={`Edit template ${t.name}`}
+              onClick={() => setEditing(true)}
+              className="pressable inline-flex min-h-[44px] min-w-[44px] items-center justify-center"
+              style={{ color: 'var(--terracotta-text)' }}
+            >
+              <Icon name="pencil" size={18} />
+            </button>
+            <button
+              type="button"
+              aria-label={`Delete template ${t.name}`}
+              onClick={remove}
+              className="pressable inline-flex min-h-[44px] min-w-[44px] items-center justify-center"
+              style={{ color: 'var(--destructive)' }}
+            >
+              <Icon name="trash" size={18} />
+            </button>
+          </div>
+        </>
+      )}
+    </SoftCard>
+  );
+}
+
+function NewTemplateForm({ onCreated }: { onCreated: (t: MessageTemplate) => void }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [channel, setChannel] = useState<TemplateChannel>('Both');
+  const [category, setCategory] = useState<string>(TEMPLATE_CATEGORIES[0]);
+  const [body, setBody] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit() {
+    setBusy(true);
+    setError(null);
+    const res = await createTemplate({ name, channel, category, body });
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    onCreated(res.template);
+    setName('');
+    setBody('');
+    setChannel('Both');
+    setCategory(TEMPLATE_CATEGORIES[0]);
+    setOpen(false);
+  }
+
+  if (!open) {
+    return (
+      <SecondaryButton label="New template" icon="plus" compact onClick={() => setOpen(true)} />
+    );
+  }
+
+  return (
+    <SoftCard>
+      <div className="flex flex-col gap-3">
+        <div>
+          <label className="t-footnote" htmlFor="nt-name">
+            Name
+          </label>
+          <input
+            id="nt-name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="t-body mt-1 w-full px-3 py-2 outline-none"
+            style={fieldBox}
+          />
+        </div>
+        <div className="flex gap-3">
+          <div className="min-w-0 flex-1">
+            <label className="t-footnote" htmlFor="nt-channel">
+              Channel
+            </label>
+            <select
+              id="nt-channel"
+              value={channel}
+              onChange={(e) => setChannel(e.target.value as TemplateChannel)}
+              className="t-body mt-1 w-full px-3 py-2 outline-none"
+              style={fieldBox}
+            >
+              {(['SMS', 'Push', 'Both'] as const).map((c) => (
+                <option key={c} value={c}>
+                  {TEMPLATE_CHANNEL_LABEL[c]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="min-w-0 flex-1">
+            <label className="t-footnote" htmlFor="nt-cat">
+              Category
+            </label>
+            <select
+              id="nt-cat"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="t-body mt-1 w-full px-3 py-2 outline-none"
+              style={fieldBox}
+            >
+              {TEMPLATE_CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <div>
+          <label className="t-footnote" htmlFor="nt-body">
+            Message — use {'{{petName}}'}, {'{{ownerName}}'}, {'{{date}}'}
+          </label>
+          <textarea
+            id="nt-body"
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            rows={3}
+            className="t-body mt-1 w-full px-3 py-2 outline-none"
+            style={fieldBox}
+          />
+        </div>
+        {error ? (
+          <p className="t-body" role="alert" style={{ color: 'var(--destructive)' }}>
+            {error}
+          </p>
+        ) : null}
+        <div className="flex gap-2">
+          <PrimaryButton label="Save template" compact disabled={busy} onClick={submit} />
+          <SecondaryButton label="Cancel" compact disabled={busy} onClick={() => setOpen(false)} />
+        </div>
+      </div>
+    </SoftCard>
+  );
+}
+
+export interface RemindersScreenProps {
+  role: AccessRole;
+  initialReminders: Reminder[];
+  initialTemplates: MessageTemplate[];
+  pets: Pet[];
+  clinic: ClinicSettings['clinic'];
+}
+
+// Client screen for /reminders. The list is seeded from the server per
+// request (see page.tsx); the return-value pattern keeps it fresh for
+// this page's own mutations (send / reopen / composer / templates).
+export default function RemindersScreen({
+  initialReminders,
+  initialTemplates,
+  pets,
+  clinic,
+}: RemindersScreenProps) {
+  const [reminders, setReminders] = useState<Reminder[]>(initialReminders);
+  const [templates, setTemplates] = useState<MessageTemplate[]>(initialTemplates);
+  // Fresh server props on navigation / revalidation replace local state
+  // (own mutations already match server truth via return values).
+  // Render-phase adjustment (React's documented prop-change pattern):
+  // an effect-based sync trips the set-state-in-effect lint rule.
+  const [prevReminders, setPrevReminders] = useState(initialReminders);
+  if (prevReminders !== initialReminders) {
+    setPrevReminders(initialReminders);
+    setReminders(initialReminders);
+  }
+  const [prevTemplates, setPrevTemplates] = useState(initialTemplates);
+  if (prevTemplates !== initialTemplates) {
+    setPrevTemplates(initialTemplates);
+    setTemplates(initialTemplates);
+  }
+  const [petId, setPetId] = useState(pets[0]?.id ?? '');
+  const [typeId, setTypeId] = useState<ReminderType>('vaccine');
+  const [templateId, setTemplateId] = useState<string | null>(null);
+  const [dueAt, setDueAt] = useState(SEED_TODAY);
+  const [samplePetId, setSamplePetId] = useState(pets[0]?.id ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; undo: () => Promise<void> } | null>(null);
+
+  const pending = reminders.filter((r) => r.status === 'pending');
+  const sent = reminders.filter((r) => r.status === 'sent');
+
+  const pet = getPet(petId);
+  const type = TYPES.find((t) => t.id === typeId) ?? TYPES[0];
+  const template = templateId ? templates.find((t) => t.id === templateId) : undefined;
+  const preview = template
+    ? fillTemplateBody(template.body, petId)
+    : `${type.template(pet?.name ?? 'your pet')} — ${clinic.name}, ${clinic.phone}`;
+
+  function showToast(message: string, undo: () => Promise<void>) {
+    setToast({ message, undo });
+  }
+
+  function replace(updated: Reminder) {
+    setReminders((prev) =>
+      [...prev.filter((x) => x.id !== updated.id), updated].sort((a, b) => {
+        if (a.status !== b.status) return a.status === 'pending' ? -1 : 1;
+        return a.status === 'pending'
+          ? a.dueAt.localeCompare(b.dueAt)
+          : b.createdAt.localeCompare(a.createdAt);
+      }),
+    );
+  }
+
+  function replaceTemplate(updated: MessageTemplate) {
+    setTemplates((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+  }
+
+  /** Undo of delete: append the restored template when it is not in the list. */
+  function restoreIntoList(restored: MessageTemplate) {
+    setTemplates((prev) => upsertIntoList(prev, restored));
+  }
+
+  async function doSend(r: Reminder) {
+    const res = await sendReminder(r.id);
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    replace(res.reminder);
+    showToast(`Reminder sent to ${getPet(r.petId)?.name ?? 'owner'}.`, async () => {
+      const back = await reopenReminder(r.id);
+      if (back.ok) replace(back.reminder);
+    });
+  }
+
+  async function doDelete(r: Reminder) {
+    const snapshot = { ...r };
+    const res = await deleteReminder(r.id);
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    setReminders((prev) => prev.filter((x) => x.id !== r.id));
+    showToast('Reminder deleted.', async () => {
+      const back = await restoreReminder(snapshot);
+      if (back.ok) replace(back.reminder);
+    });
+  }
+
+  async function doSet() {
+    if (!pet) return;
+    setBusy(true);
+    setError(null);
+    // Joanne 2026-12-22: composing sends instantly — no pending step.
+    const r = await createReminder({
+      petId: pet.id,
+      type: typeId,
+      label: template ? template.name : type.label,
+      dueAt,
+      source: template ? `Template · ${template.name}` : 'Reminder composer',
+      sendNow: true,
+    });
+    setBusy(false);
+    if (!r.ok) {
+      setError(r.error);
+      return;
+    }
+    replace(r.reminder);
+    showToast(`Reminder sent to ${pet.name} — due ${formatDate(dueAt)}.`, async () => {
+      const back = await deleteReminder(r.reminder.id);
+      if (back.ok) setReminders((prev) => prev.filter((x) => x.id !== r.reminder.id));
+    });
+  }
+
+  function useTemplate(t: MessageTemplate) {
+    setTemplateId(t.id);
+    document.getElementById('reminder-composer')?.scrollIntoView({ behavior: 'smooth' });
+  }
+
+  return (
+    <>
+      <h1 className="t-large-title pb-2 pt-6">Reminders</h1>
+      <p className="t-body pb-2" style={{ color: 'var(--ink-soft)' }}>
+        What to do: check what is due — vaccines and checkups first — pick a
+        message template, then send. Reminders send right away — from here
+        or a pet&apos;s profile — and land in the Sent list. Reminders are
+        recorded in the system.
+      </p>
+
+      {pending.length > 0 ? (
+        <>
+          <SectionHeader title={`Pending (${pending.length})`} />
+          <RowList>
+            {pending.map((r) => (
+              <ReminderRow key={r.id} r={r} onSend={doSend} onDelete={doDelete} />
+            ))}
+          </RowList>
+        </>
+      ) : null}
+
+      <SectionHeader title="Message templates" icon="chat" />
+      <p className="t-footnote pb-2" style={{ color: 'var(--ink-soft)' }}>
+        Two-way SMS/push templates. Messages are recorded in the system. “Use
+        template” prefills the composer below.
+      </p>
+      <div className="flex items-center gap-2 pb-2">
+        <label className="t-footnote shrink-0" htmlFor="tm-sample-pet">
+          Preview as
+        </label>
+        <select
+          id="tm-sample-pet"
+          value={samplePetId}
+          onChange={(e) => setSamplePetId(e.target.value)}
+          className="t-body min-w-0 flex-1 px-3 py-2 outline-none"
+          style={fieldBox}
+        >
+          {pets.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name} · {p.petCode}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="flex flex-col gap-3">
+        {templates.map((t) => (
+          <TemplateCard
+            key={t.id}
+            t={t}
+            samplePetId={samplePetId}
+            onUse={useTemplate}
+            onUpdated={replaceTemplate}
+            onDeleted={(gone) => setTemplates((prev) => prev.filter((x) => x.id !== gone.id))}
+            onRestored={restoreIntoList}
+            toast={showToast}
+          />
+        ))}
+      </div>
+      <div className="mt-4">
+        <NewTemplateForm onCreated={(t) => setTemplates((prev) => [...prev, t])} />
+      </div>
+
+      <div id="reminder-composer" className="scroll-mt-24">
+        <SectionHeader title="New reminder" />
+      </div>
+      <SoftCard>
+        <div className="flex flex-col gap-3">
+          {template ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Chip label={`Template: ${template.name}`} compact icon="chat" />
+              <button
+                type="button"
+                onClick={() => setTemplateId(null)}
+                className="pressable t-footnote min-h-[44px] font-semibold underline"
+                style={{ color: 'var(--terracotta-text)' }}
+              >
+                Clear
+              </button>
+            </div>
+          ) : null}
+          <div className="flex items-center gap-2">
+            <label className="t-footnote w-20 shrink-0" htmlFor="rem-pet">
+              Pet
+            </label>
+            <select
+              id="rem-pet"
+              value={petId}
+              onChange={(e) => setPetId(e.target.value)}
+              className="t-body min-w-0 flex-1 px-3 py-2 outline-none"
+              style={fieldBox}
+            >
+              {pets.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} · {p.petCode}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <label className="t-footnote w-20 shrink-0" htmlFor="rem-type">
+              Type
+            </label>
+            <select
+              id="rem-type"
+              value={typeId}
+              onChange={(e) => setTypeId(e.target.value as ReminderType)}
+              className="t-body min-w-0 flex-1 px-3 py-2 outline-none"
+              style={fieldBox}
+            >
+              {TYPES.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <label className="t-footnote w-20 shrink-0" htmlFor="rem-due">
+              Due date
+            </label>
+            <input
+              id="rem-due"
+              type="date"
+              value={dueAt}
+              onChange={(e) => setDueAt(e.target.value)}
+              className="t-body min-w-0 flex-1 px-3 py-2 outline-none"
+              style={fieldBox}
+            />
+          </div>
+          <div>
+            <p className="t-footnote pb-1">Preview</p>
+            <p className="t-body px-4 py-3" style={{ background: 'var(--field-bg)', borderRadius: 14 }}>
+              {preview}
+            </p>
+          </div>
+          {error ? (
+            <p className="t-body" role="alert" style={{ color: 'var(--destructive)' }}>
+              {error}
+            </p>
+          ) : null}
+          <PrimaryButton label="Send reminder" icon="send" compact onClick={doSet} disabled={busy || !pet} />
+        </div>
+      </SoftCard>
+
+      {sent.length > 0 ? (
+        <>
+          <SectionHeader title={`Sent (${sent.length})`} />
+          <RowList>
+            {sent.map((r) => (
+              <ReminderRow key={r.id} r={r} onSend={doSend} onDelete={doDelete} />
+            ))}
+          </RowList>
+        </>
+      ) : null}
+
+      {toast ? (
+        <UndoToast
+          message={toast.message}
+          onUndo={() => {
+            toast.undo();
+            setToast(null);
+          }}
+          onDone={() => setToast(null)}
+        />
+      ) : null}
+    </>
+  );
+}
