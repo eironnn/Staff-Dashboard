@@ -399,6 +399,115 @@ async function main(): Promise<void> {
     });
   }
 
+  // Commerce (module 5) mirroring the frontend seed pr1-pr6/sp1/sp3/
+  // po1/po2/o1. Money in integer centavos (pesos x 100).
+  const seedProducts = [
+    { id: 'pr1', name: 'Grass-fed Lamb & Oat Adult Dog Food', priceCentavos: 124000, stock: 18, restricted: false, need: 'Food', category: 'food' },
+    { id: 'pr2', name: 'Salmon & Sweet Potato Kitten Food', priceCentavos: 28500, stock: 40, restricted: false, need: 'Food', category: 'food' },
+    { id: 'pr3', name: 'Freeze-dried Chicken Treats', priceCentavos: 32000, stock: 24, restricted: false, need: 'Food', category: 'food' },
+    { id: 'pr4', name: 'Oatmeal & Honey Pet Shampoo', priceCentavos: 39000, stock: 0, restricted: false, need: 'Grooming', category: 'shampoo & grooming' },
+    { id: 'pr6', name: 'Flea & Tick Spot-On (3 doses)', priceCentavos: 115000, stock: 9, restricted: true, need: 'Medicine', category: 'flea & tick' },
+  ];
+  for (const product of seedProducts) {
+    await prisma.product.upsert({
+      where: { id: product.id },
+      update: {},
+      create: product,
+    });
+  }
+  const seedBatches = [
+    { id: 'b1', productId: 'pr2', batchCode: 'SF-2407', expiry: '2026-10-05', qty: 6 },
+    { id: 'b2', productId: 'pr6', batchCode: 'FT-2410', expiry: '2026-10-30', qty: 9 },
+    { id: 'b3', productId: 'pr2', batchCode: 'SF-2411', expiry: '2026-11-10', qty: 20 },
+    { id: 'b5', productId: 'pr1', batchCode: 'LB-2409', expiry: '2027-03-15', qty: 18 },
+  ];
+  for (const batch of seedBatches) {
+    await prisma.productBatch.upsert({
+      where: { id: batch.id },
+      update: {},
+      create: batch,
+    });
+  }
+  const seedSuppliers = [
+    { id: 'sp1', name: 'Manila Pet Supply Co.', contact: 'Rosa Lim', phone: '+63 917 555 0142', email: 'orders@mpetsupply.ph', productIds: ['pr1', 'pr2', 'pr3'] },
+    { id: 'sp3', name: 'VetCare Pharma', contact: 'Dr. Liza Chua', phone: '+63 919 555 0377', email: 'supply@vetcarepharma.ph', productIds: ['pr6'] },
+  ];
+  for (const { productIds, ...supplier } of seedSuppliers) {
+    await prisma.supplier.upsert({
+      where: { id: supplier.id },
+      update: {},
+      create: supplier,
+    });
+    for (const productId of productIds) {
+      await prisma.supplierProduct.upsert({
+        where: {
+          supplierId_productId: { supplierId: supplier.id, productId },
+        },
+        update: {},
+        create: { supplierId: supplier.id, productId },
+      });
+    }
+  }
+  await prisma.purchaseOrder.upsert({
+    where: { id: 'po1' },
+    update: {},
+    create: {
+      id: 'po1',
+      supplierId: 'sp1',
+      status: 'DRAFT',
+      lines: {
+        create: [
+          { productId: 'pr1', qty: 10, unitPriceCentavos: 112000 },
+          { productId: 'pr3', qty: 12, unitPriceCentavos: 29000 },
+        ],
+      },
+    },
+  });
+  await prisma.purchaseOrder.upsert({
+    where: { id: 'po2' },
+    update: {},
+    create: {
+      id: 'po2',
+      supplierId: 'sp3',
+      status: 'SENT',
+      lines: {
+        create: [{ productId: 'pr6', qty: 10, unitPriceCentavos: 104000 }],
+      },
+    },
+  });
+  await prisma.order.upsert({
+    where: { id: 'o1' },
+    update: {},
+    create: {
+      id: 'o1',
+      status: 'PAID',
+      pickupCode: 'PC-4820',
+      method: 'GCash',
+      lines: {
+        create: [
+          { productId: 'pr3', qty: 2, unitPriceCentavos: 32000 },
+          { productId: 'pr2', qty: 3, unitPriceCentavos: 28500 },
+        ],
+      },
+    },
+  });
+  await prisma.invoice.upsert({
+    where: { id: 'seed-invoice-biscuit' },
+    update: {},
+    create: {
+      id: 'seed-invoice-biscuit',
+      ownerId: maria.id,
+      petName: biscuit.name,
+      ownerName: maria.name,
+      ownerEmail: maria.email,
+      visitDate: new Date().toISOString().slice(0, 10),
+      description: 'Health checkup',
+      amount: 650,
+      status: 'UNPAID',
+      dueAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+    },
+  });
+
   console.log(
     `Seeded admin=${admin.email} doctor=${doctor.email} staff=${staff.email} (exactly one admin).`,
   );

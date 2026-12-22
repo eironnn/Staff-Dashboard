@@ -6,6 +6,7 @@ import { AppointmentsModule } from './appointments/appointments.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { ClientsModule } from './clients/clients.module';
+import { CommerceModule } from './commerce/commerce.module';
 import { InboxModule } from './inbox/inbox.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { RolesGuard } from './auth/guards/roles.guard';
@@ -29,6 +30,7 @@ import { TriageModule } from './triage/triage.module';
     AppointmentsModule,
     TriageModule,
     InboxModule,
+    CommerceModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

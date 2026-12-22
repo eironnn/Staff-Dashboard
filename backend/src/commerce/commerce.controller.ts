@@ -1,0 +1,295 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+} from '@nestjs/common';
+import type { AuthenticatedUser } from '../auth/authenticated-user';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { BillingService } from './billing.service';
+import {
+  AddProductDto,
+  AdjustStockDto,
+  CreatePurchaseOrderDto,
+  MarkInvoicePaidDto,
+  RestorePurchaseOrderDto,
+  SignOffProductDto,
+  UpdateProductDto,
+  VerifyPickupCodeDto,
+} from './dto';
+import { InventoryService } from './inventory.service';
+import { OrdersService } from './orders.service';
+
+/**
+ * Inventory: inventoryManage is all-role; sign-off routes are
+ * Admin/Doctor (inventorySignoff). Literal `batches` before `:id`.
+ */
+@Controller('products')
+export class ProductsController {
+  constructor(private readonly inventory: InventoryService) {}
+
+  @Get()
+  list() {
+    return this.inventory.listProducts();
+  }
+
+  @Get('batches')
+  batches() {
+    return this.inventory.listBatches();
+  }
+
+  @Get(':id')
+  get(@Param('id') id: string) {
+    return this.inventory.getProduct(id);
+  }
+
+  @Post()
+  add(@CurrentUser() actor: AuthenticatedUser, @Body() dto: AddProductDto) {
+    return this.inventory.addProduct(actor, dto);
+  }
+
+  @Patch(':id')
+  update(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateProductDto,
+  ) {
+    return this.inventory.updateProduct(actor, id, dto);
+  }
+
+  @Delete(':id')
+  remove(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string) {
+    return this.inventory.deleteProduct(actor, id);
+  }
+
+  @Roles('ADMIN', 'DOCTOR')
+  @Post(':id/sign-off')
+  signOff(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: SignOffProductDto,
+  ) {
+    return this.inventory.signOffProduct(actor, id, dto);
+  }
+
+  @Roles('ADMIN', 'DOCTOR')
+  @Post(':id/undo-sign-off')
+  undoSignOff(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.inventory.undoSignOffProduct(actor, id);
+  }
+
+  @Post(':id/adjust-stock')
+  adjustStock(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: AdjustStockDto,
+  ) {
+    return this.inventory.adjustStock(actor, id, dto);
+  }
+}
+
+/** Suppliers are read-only: no frontend write actions. */
+@Controller('suppliers')
+export class SuppliersController {
+  constructor(private readonly inventory: InventoryService) {}
+
+  @Get()
+  list() {
+    return this.inventory.listSuppliers();
+  }
+
+  @Get(':id')
+  get(@Param('id') id: string) {
+    return this.inventory.getSupplier(id);
+  }
+}
+
+/** Purchase orders: inventoryManage (all roles). `restore` is literal. */
+@Controller('purchase-orders')
+export class PurchaseOrdersController {
+  constructor(private readonly inventory: InventoryService) {}
+
+  @Get()
+  list() {
+    return this.inventory.listPurchaseOrders();
+  }
+
+  @Get(':id')
+  get(@Param('id') id: string) {
+    return this.inventory.getPurchaseOrder(id);
+  }
+
+  @Post()
+  create(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() dto: CreatePurchaseOrderDto,
+  ) {
+    return this.inventory.createPurchaseOrder(actor, dto);
+  }
+
+  @Post('restore')
+  restore(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() dto: RestorePurchaseOrderDto,
+  ) {
+    return this.inventory.restorePurchaseOrder(actor, dto);
+  }
+
+  @Post(':id/send')
+  send(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string) {
+    return this.inventory.sendPurchaseOrder(actor, id);
+  }
+
+  @Post(':id/unsend')
+  unsend(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string) {
+    return this.inventory.unsendPurchaseOrder(actor, id);
+  }
+
+  @Post(':id/mark-received')
+  markReceived(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.inventory.markPurchaseOrderReceived(actor, id);
+  }
+
+  @Post(':id/unmark-received')
+  unmarkReceived(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.inventory.unmarkPurchaseOrderReceived(actor, id);
+  }
+
+  @Delete(':id')
+  remove(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string) {
+    return this.inventory.deletePurchaseOrder(actor, id);
+  }
+}
+
+/**
+ * Orders: ordersAdvance is all-role; cancel/undo-cancel are Admin only
+ * (ordersCancelRefund). The service re-checks both.
+ */
+@Controller('orders')
+export class OrdersController {
+  constructor(private readonly orders: OrdersService) {}
+
+  @Get()
+  list() {
+    return this.orders.list();
+  }
+
+  @Get(':id')
+  get(@Param('id') id: string) {
+    return this.orders.get(id);
+  }
+
+  @Post(':id/advance')
+  advance(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string) {
+    return this.orders.advance(actor, id);
+  }
+
+  @Post(':id/step-back')
+  stepBack(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string) {
+    return this.orders.stepBack(actor, id);
+  }
+
+  @Post(':id/verify-pickup')
+  verifyPickup(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: VerifyPickupCodeDto,
+  ) {
+    return this.orders.verifyPickup(actor, id, dto.code);
+  }
+
+  @Post(':id/undo-pickup')
+  undoPickup(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.orders.undoPickup(actor, id);
+  }
+
+  @Roles('ADMIN')
+  @Post(':id/cancel')
+  cancel(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string) {
+    return this.orders.cancel(actor, id);
+  }
+
+  @Roles('ADMIN')
+  @Post(':id/undo-cancel')
+  undoCancel(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.orders.undoCancel(actor, id);
+  }
+}
+
+/** Billing: Admin/Doctor only (billing capability). Service re-checks. */
+@Roles('ADMIN', 'DOCTOR')
+@Controller('billing')
+export class BillingController {
+  constructor(private readonly billing: BillingService) {}
+
+  @Get('invoices')
+  invoices(@CurrentUser() actor: AuthenticatedUser) {
+    return this.billing.listInvoices(actor);
+  }
+
+  @Get('invoices/:id')
+  invoice(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string) {
+    return this.billing.getInvoice(actor, id);
+  }
+
+  @Post('invoices/:id/mark-paid')
+  markPaid(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: MarkInvoicePaidDto,
+  ) {
+    return this.billing.markInvoicePaid(actor, id, dto.method);
+  }
+
+  @Post('invoices/:id/unmark-paid')
+  unmarkPaid(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.billing.unmarkInvoicePaid(actor, id);
+  }
+
+  @Get('refunds')
+  refunds(@CurrentUser() actor: AuthenticatedUser) {
+    return this.billing.listRefunds(actor);
+  }
+
+  @Get('summary')
+  summary(@CurrentUser() actor: AuthenticatedUser) {
+    return this.billing.summary(actor);
+  }
+
+  @Get('day-close')
+  dayClose(@CurrentUser() actor: AuthenticatedUser) {
+    return this.billing.getDayClose(actor);
+  }
+
+  @Post('day-close/close')
+  closeDay(@CurrentUser() actor: AuthenticatedUser) {
+    return this.billing.closeDay(actor);
+  }
+
+  @Post('day-close/reopen')
+  reopenDay(@CurrentUser() actor: AuthenticatedUser) {
+    return this.billing.reopenDay(actor);
+  }
+}

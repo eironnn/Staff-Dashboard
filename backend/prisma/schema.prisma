@@ -87,6 +87,7 @@ model User {
   triageVerdicts       TriageCase[]     @relation("TriageVerdictBy")
   assignedThreads      Thread[]         @relation("ThreadAssignee")
   authoredMessages     ThreadMessage[]  @relation("ThreadMessageAuthor")
+  productSignoffs      Product[]        @relation("ProductSignoffBy")
   auditEntries         AuditEntry[]
 
   @@index([role])
@@ -659,4 +660,205 @@ model ThreadMessage {
 
   @@index([threadId, at])
   @@index([petId])
+}
+
+// ---------------------------------------------------------------------------
+// Module 5: commerce (lib/data.ts Product, ProductBatch, Supplier,
+// PurchaseOrder, Order, Refund, DayClose; Invoice above from module 2).
+//
+// MONEY: the frontend prices everything in Philippine pesos (whole-peso
+// integers in the seed, but addProduct accepts any number >= 0). New
+// commerce tables store integer CENTAVOS (*Centavos fields) so no float
+// ever touches money; the API converts at the boundary — requests take
+// peso amounts (validated centavo-exact, max 2 decimal places) and
+// responses carry both the frontend peso field (price, unitPrice,
+// amount, total) and the explicit *Centavos integer. Pre-existing
+// Appointment.price / Invoice.amount / Client.lifetimeSpend stay whole
+// pesos (modules 1-3); billing responses add amountCentavos alongside.
+// ---------------------------------------------------------------------------
+
+/// lib/data.ts OrderStatus.
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAID
+  PREPARING
+  READY_FOR_PICKUP
+  PICKED_UP
+  CANCELLED
+}
+
+/// lib/data.ts PurchaseOrderStatus.
+enum PurchaseOrderStatus {
+  DRAFT
+  SENT
+  RECEIVED
+}
+
+/// Inventory product (lib/data.ts Product). Stock is a plain counter the
+/// order/PO flows adjust transactionally (deduct at pickup, restock on
+/// return-cancel, add on PO receipt); batches track expiry separately and
+/// their quantities are NOT reconciled against stock (frontend parity).
+/// signoff releases a restricted product (vet sign-off, inventorySignoff).
+model Product {
+  id            String              @id @default(cuid())
+  name          String
+  priceCentavos Int
+  stock         Int                 @default(0)
+  restricted    Boolean             @default(false)
+  /// Legacy need label (kept for compat; the UI shows category).
+  need          String
+  /// Phase L taxonomy: one of PRODUCT_CATEGORIES (lib/data.ts).
+  category      String
+  photoUrl      String?
+  signoffById   String?
+  signoffBy     User?               @relation("ProductSignoffBy", fields: [signoffById], references: [id], onDelete: SetNull)
+  signoffAt     DateTime?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  batches       ProductBatch[]
+  orderLines    OrderLine[]
+  poLines       PurchaseOrderLine[]
+  suppliers     SupplierProduct[]
+
+  @@index([category])
+  @@index([stock])
+}
+
+/// One physical batch of a product, tracked for expiry (lib/data.ts
+/// ProductBatch). Expired batches are flagged, never auto-deleted.
+model ProductBatch {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  batchCode String
+  /// YYYY-MM-DD expiry date.
+  expiry    String
+  qty       Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([expiry])
+  @@index([productId])
+}
+
+/// A supplier of one or more inventory products (lib/data.ts Supplier).
+/// Read/model only: the frontend has no supplier write actions.
+model Supplier {
+  id             String            @id @default(cuid())
+  name           String
+  contact        String
+  phone          String
+  email          String
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  products       SupplierProduct[]
+  purchaseOrders PurchaseOrder[]
+}
+
+/// Supplier <-> product link (lib/data.ts Supplier.productIds).
+model SupplierProduct {
+  supplierId String
+  supplier   Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([supplierId, productId])
+  @@index([productId])
+}
+
+/// Purchase order to a supplier (lib/data.ts PurchaseOrder). Marking a
+/// sent order received adds line quantities to product stock; unmarking
+/// subtracts them again (floored at 0) — both transactional.
+model PurchaseOrder {
+  id         String              @id @default(cuid())
+  supplierId String
+  supplier   Supplier            @relation(fields: [supplierId], references: [id])
+  status     PurchaseOrderStatus @default(DRAFT)
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+  lines      PurchaseOrderLine[]
+
+  @@index([status])
+  @@index([supplierId])
+}
+
+/// One PO line; unitPriceCentavos is locked at order time.
+model PurchaseOrderLine {
+  id                 String        @id @default(cuid())
+  purchaseOrderId    String
+  purchaseOrder      PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  productId          String
+  product            Product       @relation(fields: [productId], references: [id])
+  qty                Int
+  unitPriceCentavos  Int
+
+  @@index([productId])
+}
+
+/// Customer pickup order (lib/data.ts Order). Flow: PAID -> PREPARING ->
+/// READY_FOR_PICKUP -> PICKED_UP (stock deducts at pickup, by advance or
+/// pickup-code verification). previousStatus snapshots the pre-pickup
+/// status for undo; cancelPreviousStatus/cancelRestocked/cancelRefundId
+/// snapshot a cancel so undo-cancel can reverse it exactly (the frontend
+/// keeps these in in-memory maps; the API persists them).
+model Order {
+  id                   String      @id @default(cuid())
+  placedAt             DateTime    @default(now())
+  status               OrderStatus @default(PAID)
+  pickupCode           String
+  /// Payment method label as placed (e.g. "GCash"); free text in frontend.
+  method               String
+  previousStatus       OrderStatus?
+  cancelPreviousStatus OrderStatus?
+  cancelRestocked      Boolean     @default(false)
+  cancelRefundId       String?
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+  lines                OrderLine[]
+  refunds              Refund[]
+
+  @@index([status])
+  @@index([placedAt])
+}
+
+/// One order line; unitPriceCentavos locked at placement.
+model OrderLine {
+  id                String  @id @default(cuid())
+  orderId           String
+  order             Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId         String
+  product           Product @relation(fields: [productId], references: [id])
+  qty               Int
+  unitPriceCentavos Int
+
+  @@index([productId])
+}
+
+/// Refund from a cancelled order (lib/data.ts Refund). Cancel/refund is
+/// Admin only (ordersCancelRefund capability). Undo-cancel deletes the
+/// refund it created; seed/historical refunds stay.
+model Refund {
+  id             String   @id @default(cuid())
+  orderId        String
+  order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  amountCentavos Int
+  reason         String
+  at             DateTime @default(now())
+  /// Display name of who posted the refund (frontend Refund.by).
+  by             String
+  createdAt      DateTime @default(now())
+
+  @@index([orderId])
+  @@index([at])
+}
+
+/// End-of-day close marker (lib/data.ts DayClose). Singleton row
+/// (id "current"): present = day closed, absent = open. Frontend
+/// semantics lock nothing — it is a reconciliation marker with derived
+/// billing totals; reopen deletes it.
+model DayClose {
+  id        String   @id @default("current")
+  at        DateTime @default(now())
+  by        String
+  createdAt DateTime @default(now())
 }

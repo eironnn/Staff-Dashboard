@@ -114,7 +114,22 @@ Endpoints:
    role, delete/restore and assign/unassign/restore-assignment keep
    undo parity, assigned-threads read is Admin-only.
 5. Commerce: products/batches, purchase orders, orders (cancel/refund
-   admin-only), invoices/billing, day close.
+   admin-only), invoices/billing, day close. ✅ done — models added:
+   `Product` (vet sign-off fields), `ProductBatch`, `Supplier` +
+   `SupplierProduct`, `PurchaseOrder`/`PurchaseOrderLine`, `Order`/
+   `OrderLine` (pre-pickup and pre-cancel snapshots persisted for undo),
+   `Refund`, `DayClose` (singleton marker). Money: commerce tables store
+   integer centavos; the API converts peso amounts at the boundary
+   (centavo-exact validation, responses carry peso + `*Centavos` fields);
+   earlier whole-peso fields (`Invoice.amount`, `Appointment.price`)
+   unchanged. Stock deducts only at pickup (advance or pickup code,
+   floored at 0, unknown products skipped); undo-pickup / picked-up
+   cancel restock in full; PO receipt adds stock and un-receipt
+   subtracts — all transactional with audit. Cancel/refund Admin only;
+   billing Admin/Doctor only; sign-off Admin/Doctor with a vet signer;
+   inventory/orders-advance all-role. Invoice `effectiveStatus` derives
+   OVERDUE past `dueAt`; day close locks nothing (frontend parity) and
+   returns derived outstanding/collected/payment-split totals.
 6. Comms/admin: announcements, notifications, templates, leave requests,
    permission overrides editor, clinic settings, audit-log read API.
 7. Frontend swap: replace `lib/session.ts` demo cookie + `lib/data.ts` /

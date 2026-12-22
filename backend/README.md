@@ -4,7 +4,9 @@ Phase 1: auth + staff + appointments full lifecycle (booking
 create/reschedule/undo, check-in/queue, waitlist, recurring, availability)
 + patients/clients (register/undo, patient record aggregate, visit notes,
 reminders) + triage (verdict/override/escalate/undo, agreement) and inbox
-threads (reply/delete/restore, assign/unassign/restore).
+threads (reply/delete/restore, assign/unassign/restore) + commerce
+(products/batches/suppliers, purchase orders, orders with pickup-code
+handoff and admin-only cancel/refund, billing invoices/refunds/day close).
 Plan and security
 rules: [`../docs/backend-phase-1-plan.md`](../docs/backend-phase-1-plan.md).
 
@@ -86,6 +88,18 @@ DIRECT_URL=postgresql://u:p@localhost:5432/db \
 | GET | `/inbox/assigned/:staffId` | Admin only |
 | POST | `/inbox/:id/replies`, DELETE `/inbox/:id/replies/:messageId`, POST `/inbox/:id/replies/restore` | authenticated; author derived from caller's clinical role |
 | POST | `/inbox/:id/assign` · `/unassign` · `/restore-assignment` | authenticated; assignee must be active clinical staff |
+| GET | `/products`, `/products/:id`, `/products/batches` | authenticated (inventoryManage, all roles); low-stock/out-of-stock + batch expiry derived |
+| POST | `/products`, PATCH/DELETE `/products/:id`, POST `/products/:id/adjust-stock` | authenticated; optional expiry creates first batch; delete refused while on orders |
+| POST | `/products/:id/sign-off` · `/undo-sign-off` | Admin/Doctor only; signer must be a vet |
+| GET | `/suppliers`, `/suppliers/:id` | authenticated; read-only (no frontend writes) |
+| GET/POST | `/purchase-orders`, GET `/purchase-orders/:id`, POST `/purchase-orders/restore` | authenticated; create starts DRAFT |
+| POST | `/purchase-orders/:id/send` · `/unsend` · `/mark-received` · `/unmark-received`, DELETE `/purchase-orders/:id` | authenticated; receipt adds stock, un-receipt subtracts (floor 0), delete draft-only |
+| GET | `/orders`, `/orders/:id` | authenticated (ordersAdvance, all roles) |
+| POST | `/orders/:id/advance` · `/step-back` · `/verify-pickup` · `/undo-pickup` | authenticated; stock deducts at pickup, restocks on undo |
+| POST | `/orders/:id/cancel` · `/undo-cancel` | **Admin only**; refund posted, picked-up orders restock |
+| GET | `/billing/invoices`, `/billing/invoices/:id`, `/billing/refunds`, `/billing/summary`, `/billing/day-close` | Admin/Doctor only (billing) |
+| POST | `/billing/invoices/:id/mark-paid` · `/unmark-paid` | Admin/Doctor only |
+| POST | `/billing/day-close/close` · `/reopen` | Admin/Doctor only; marker + derived totals, locks nothing |
 
 No cancel/no-show/complete endpoint exists — the frontend lifecycle has
 none (decline is the cancel path; queue Done completes a visit).
@@ -99,6 +113,20 @@ assignment is a work-routing label, not an access boundary (frontend
 parity); reply authorship is derived from the caller's clinical role,
 with the admin replying as the clinic-team voice (VET_ASSISTANT) while
 `authorUserId` records the actual account.
+Commerce money: new tables store integer centavos (`*Centavos` fields);
+requests take peso amounts (validated centavo-exact, max 2 decimals) and
+responses carry both the frontend peso field (`price`, `unitPrice`,
+`amount`, `total`) and the explicit centavo integer — totals/refunds are
+computed on centavos, never floats. `Invoice.amount` /
+`Appointment.price` remain whole pesos from earlier modules; billing
+adds `amountCentavos` alongside. Stock deducts only at order pickup
+(floored at 0, unknown products skipped/reported); undo-pickup and
+picked-up cancel restock full quantities (frontend asymmetry kept).
+Multi-row changes (pickup, cancel, PO receipt, day close) run in one
+Prisma transaction with their audit entry. Invoice `effectiveStatus`
+derives OVERDUE at read time past `dueAt`; batch expiry derives against
+the real Asia/Manila today. Day close is a reconciliation marker that
+locks nothing, exactly as in the frontend.
 
 The frontend still runs in seed mode until module parity; do not deploy
 publicly before real auth is verified against the live database.
