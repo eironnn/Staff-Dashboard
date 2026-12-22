@@ -508,6 +508,131 @@ async function main(): Promise<void> {
     },
   });
 
+
+  // Comms/admin (module 6): settings singleton, announcements,
+  // notifications, templates, leave, feedback, branches — frontend seed.
+  await prisma.clinicSettings.upsert({
+    where: { id: 'current' },
+    update: {},
+    create: {
+      id: 'current',
+      clinicName: 'CarePaws Veterinary Clinic',
+      clinicPhone: '+63 2 8712 4409',
+      clinicAddress: 'Unit 12, Greenhills Shopping Centre, Shaw Blvd',
+      clinicHours: 'Mon–Sat, 9:00 AM – 6:00 PM',
+      slotMinutes: 30,
+      reminderLeadHours: 24,
+    },
+  });
+  await prisma.announcement.upsert({
+    where: { id: 'an1' },
+    update: {},
+    create: {
+      id: 'an1', title: 'Holiday hours for next week',
+      body: 'The clinic will close early at 3:00 PM on Friday for the long weekend. Grooming slots that day move to Thursday — reply here and we will rebook you.',
+      audience: 'ALL', status: 'DRAFT',
+    },
+  });
+  await prisma.announcement.upsert({
+    where: { id: 'an3' },
+    update: {},
+    create: {
+      id: 'an3', title: 'Flu-season reminder',
+      body: 'Flu season is here — keep vaccinations up to date, especially for senior pets and puppies. Ask us about boosters at your next visit.',
+      audience: 'ALL', status: 'SENT', sentAt: new Date(),
+      audienceCount: 1284,
+    },
+  });
+  await prisma.clinicNotification.upsert({
+    where: { id: 'n1' },
+    update: {},
+    create: {
+      id: 'n1', kind: 'BOOKING',
+      title: 'Booking request needs a decision',
+      body: 'Biscuit — Vet Consultation, tomorrow 9:30 AM. The owner noted limping on the front-left paw.',
+      href: '/bookings',
+    },
+  });
+  await prisma.clinicNotification.upsert({
+    where: { id: 'n2' },
+    update: {},
+    create: {
+      id: 'n2', kind: 'TRIAGE', urgent: true,
+      title: 'Urgent triage case awaiting review',
+      body: 'Biscuit — limping on the front-left paw since yesterday, high urgency.',
+      href: '/triage',
+    },
+  });
+  await prisma.clinicNotification.upsert({
+    where: { id: 'n5' },
+    update: {},
+    create: {
+      id: 'n5', kind: 'ORDER', read: true,
+      title: 'Order PC-9102 paid, needs preparation',
+      body: 'Grass-fed Lamb & Oat Adult Dog Food × 1 — paid, waiting to be prepared.',
+      href: '/orders',
+    },
+  });
+  await prisma.messageTemplate.upsert({
+    where: { id: 'mt1' },
+    update: {},
+    create: {
+      id: 'mt1', name: 'Appointment reminder', channel: 'BOTH',
+      category: 'Appointments',
+      body: 'Hi {{ownerName}}! Just a friendly reminder: {{petName}}’s appointment is on {{date}}. Reply YES to confirm.',
+    },
+  });
+  await prisma.messageTemplate.upsert({
+    where: { id: 'mt4' },
+    update: {},
+    create: {
+      id: 'mt4', name: 'Grooming reminder', channel: 'SMS',
+      category: 'Grooming',
+      body: 'Hi {{ownerName}}! It’s been a while — {{petName}} is due for a grooming session. Shall we book one in?',
+    },
+  });
+  await prisma.leaveRequest.upsert({
+    where: { id: 'lr1' },
+    update: {},
+    create: {
+      id: 'lr1', memberId: staff.id, memberName: staff.name,
+      kind: 'LEAVE', startDate: '2026-11-02', endDate: '2026-11-04',
+      reason: 'Family trip to Baguio — flights already booked.',
+      status: 'PENDING',
+    },
+  });
+  await prisma.feedback.upsert({
+    where: { id: 'fb1' },
+    update: {},
+    create: {
+      id: 'fb1', ownerId: maria.id, petName: 'Biscuit', rating: 5,
+      comment: 'Dr. Alvarez was thorough and explained everything before doing it. Biscuit barely noticed the shots.',
+      serviceId: 'sv1',
+    },
+  });
+  await prisma.branch.upsert({
+    where: { id: 'br-main' },
+    update: {},
+    create: {
+      id: 'br-main', name: 'CarePaws Greenhills (Main)',
+      address: '148 Ortigas Ave, Greenhills, San Juan City',
+      phone: '+63 2 8724 0101',
+      hours: 'Mon–Sat 9:00 AM–7:00 PM · Sun 10:00 AM–4:00 PM',
+      sortOrder: 0,
+    },
+  });
+  await prisma.branch.upsert({
+    where: { id: 'br-bgc' },
+    update: {},
+    create: {
+      id: 'br-bgc', name: 'CarePaws BGC Satellite',
+      address: 'Unit 3F, High Street South Corporate Plaza, BGC, Taguig City',
+      phone: '+63 2 8845 0202',
+      hours: 'Tue–Sat 10:00 AM–6:00 PM',
+      sortOrder: 1,
+    },
+  });
+
   console.log(
     `Seeded admin=${admin.email} doctor=${doctor.email} staff=${staff.email} (exactly one admin).`,
   );

@@ -6,7 +6,11 @@ create/reschedule/undo, check-in/queue, waitlist, recurring, availability)
 reminders) + triage (verdict/override/escalate/undo, agreement) and inbox
 threads (reply/delete/restore, assign/unassign/restore) + commerce
 (products/batches/suppliers, purchase orders, orders with pickup-code
-handoff and admin-only cancel/refund, billing invoices/refunds/day close).
+handoff and admin-only cancel/refund, billing invoices/refunds/day close)
++ comms/admin (announcements, notifications + prefs, message templates,
+team invite/clinical role, roles-editor permission overrides enforced
+live by the capability guard, leave decisions, audit-log read,
+feedback, branches, clinic settings, change password).
 Plan and security
 rules: [`../docs/backend-phase-1-plan.md`](../docs/backend-phase-1-plan.md).
 
@@ -57,6 +61,7 @@ DIRECT_URL=postgresql://u:p@localhost:5432/db \
 | POST | `/auth/login` | public, rate-limited 10/min/IP |
 | POST | `/auth/refresh` | public; rotates, reuse revokes the family |
 | POST | `/auth/logout` | authenticated; optional `{ refreshToken }` |
+| POST | `/auth/change-password` | authenticated; verifies current, revokes all sessions |
 | GET | `/auth/me` | authenticated |
 | GET | `/pets`, `/pets/:id` | authenticated |
 | GET | `/pets/:id/record` | authenticated; full aggregate (owner, visits, vaccinations, labs, prescriptions, weight, allergies, timeline, reminders) |
@@ -78,7 +83,7 @@ DIRECT_URL=postgresql://u:p@localhost:5432/db \
 | POST | `/appointments/waitlist/:id/notify` · `/unnotify`, DELETE `/waitlist/:id`, POST `/waitlist/restore` | authenticated |
 | GET | `/appointments/recurring-rules` | authenticated |
 | POST | `/appointments/recurring-rules/:id/pause` · `/resume` | Staff & Groomer grooming schedules only |
-| GET | `/staff` | Admin, Doctor |
+| GET | `/staff` | teamView capability (all roles; override-aware) |
 | GET | `/staff/:id/availability` | authenticated |
 | PUT | `/staff/:id/availability`, POST `/staff/:id/availability/restore` | own hours: Doctor/Staff; others': Admin only |
 | POST | `/staff/:id/deactivate` · `/reactivate` | Admin only; admin cannot be deactivated |
@@ -100,6 +105,24 @@ DIRECT_URL=postgresql://u:p@localhost:5432/db \
 | GET | `/billing/invoices`, `/billing/invoices/:id`, `/billing/refunds`, `/billing/summary`, `/billing/day-close` | Admin/Doctor only (billing) |
 | POST | `/billing/invoices/:id/mark-paid` · `/unmark-paid` | Admin/Doctor only |
 | POST | `/billing/day-close/close` · `/reopen` | Admin/Doctor only; marker + derived totals, locks nothing |
+| GET/POST | `/announcements`, GET `/announcements/:id`, POST `/announcements/restore` | announcements capability (all roles, full composer) |
+| POST | `/announcements/:id/schedule` · `/unschedule` · `/send` · `/undo-send`, DELETE `/announcements/:id` | all roles; sent cannot delete, send is in-app state |
+| GET | `/notifications`, `/notifications/unread-count` | role-scoped visibility + own prefs filter, newest first |
+| POST | `/notifications/:id/read` · `/:id/unread`, `/notifications/mark-all-read`, `/notifications/restore-unread` | visible-to-role only |
+| GET/PATCH | `/notifications/prefs`, POST `/notifications/prefs/reset` · `/prefs/restore` | own per-user prefs (settingsSelf) |
+| GET/POST | `/message-templates`, PATCH/DELETE `/message-templates/:id`, POST `/message-templates/restore` | reminders capability (all roles); `{{petName}}` required, `{ok:false}` contract |
+| POST | `/admin/staff/invite`, `/admin/staff/:id/revoke-invite` | Admin only (teamManage); Doctor/Staff & Groomer only, never admin |
+| PATCH | `/admin/staff/:id/clinical-role` | Admin only; single admin target refused |
+| GET/PUT | `/admin/permissions` | Admin only (rolesEditor); editable cells only, last-holder guard, returns previous for undo |
+| GET | `/admin/leave-requests` | Admin only; pending first |
+| POST | `/admin/leave-requests/:id/decide` · `/restore` | Admin only; no create action in frontend |
+| GET | `/admin/audit-log?limit&offset&actorId&action&target` | Admin only (auditLog); newest first, paginated |
+| GET | `/admin/feedback` | analytics capability; list + summary |
+| GET | `/admin/branches` | authenticated |
+| PATCH | `/admin/branches/:id`, POST `/admin/branches/:id/restore` | Admin only (settingsClinic) |
+| GET | `/admin/settings` | authenticated; clinic + booking + legacy notification toggles |
+| PATCH | `/admin/settings/clinic` · `/settings/booking` · `/settings/notifications` | Admin only (settingsClinic) |
+| GET/PATCH | `/admin/settings/profile` | own profile only (settingsSelf) |
 
 No cancel/no-show/complete endpoint exists — the frontend lifecycle has
 none (decline is the cancel path; queue Done completes a visit).
@@ -128,5 +151,19 @@ derives OVERDUE at read time past `dueAt`; batch expiry derives against
 the real Asia/Manila today. Day close is a reconciliation marker that
 locks nothing, exactly as in the frontend.
 
-The frontend still runs in seed mode until module parity; do not deploy
-publicly before real auth is verified against the live database.
+Permission overrides (roles editor) enforce live: the capability guard
+and capability-aware service asserts read the ClinicSettings singleton on
+every guarded request, applying frontend `can()` semantics — admin row
+fixed, locked cells (admin-only / vet-only) ignore stored overrides.
+Guarded capabilities wired so far: triageConfirm/triageOverride,
+billing, inventorySignoff, ordersCancelRefund, patientsMedicalEdit,
+teamView/teamManage, announcements, notifications, reminders
+(templates), settingsSelf/settingsClinic, rolesEditor, auditLog,
+analytics. Invited accounts are INVITED with an unusable random
+password and cannot sign in until an accept-invite flow exists.
+Notification `read` is the shared frontend flag; visibility is
+role-scoped and kind prefs are per-user.
+
+The frontend still runs in seed mode until module parity (module 7,
+the frontend swap, needs the live database); do not deploy publicly
+before real auth is verified against the live database.

@@ -10,7 +10,7 @@ import {
 import type { Pet, VisitNote } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { Roles } from '../auth/decorators/roles.decorator';
+import { RequireCapability } from '../auth/decorators/capability.decorator';
 import { VisitNoteDto } from './dto';
 import { PetsService } from './pets.service';
 
@@ -38,7 +38,7 @@ export class PetsController {
     return this.pets.record(id);
   }
 
-  @Roles('ADMIN', 'DOCTOR')
+  @RequireCapability('patientsMedicalEdit')
   @Post(':id/visit-notes')
   addVisitNote(
     @CurrentUser() actor: AuthenticatedUser,
@@ -48,7 +48,7 @@ export class PetsController {
     return this.pets.addVisitNote(actor, id, dto);
   }
 
-  @Roles('ADMIN', 'DOCTOR')
+  @RequireCapability('patientsMedicalEdit')
   @Patch(':id/visit-notes/:noteId')
   updateVisitNote(
     @CurrentUser() actor: AuthenticatedUser,
@@ -59,7 +59,7 @@ export class PetsController {
     return this.pets.updateVisitNote(actor, id, noteId, dto);
   }
 
-  @Roles('ADMIN', 'DOCTOR')
+  @RequireCapability('patientsMedicalEdit')
   @Delete(':id/visit-notes/:noteId')
   deleteVisitNote(
     @CurrentUser() actor: AuthenticatedUser,

@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
 import type { Thread, ThreadMessage } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { Roles } from '../auth/decorators/roles.decorator';
+import { RequireCapability } from '../auth/decorators/capability.decorator';
 import {
   AssignThreadDto,
   RestoreAssignmentDto,
@@ -25,7 +25,7 @@ export class InboxController {
     return this.inbox.list();
   }
 
-  @Roles('ADMIN')
+  @RequireCapability('teamManage')
   @Get('assigned/:staffId')
   assignedTo(
     @CurrentUser() actor: AuthenticatedUser,

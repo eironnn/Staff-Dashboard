@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   UnauthorizedException,
@@ -144,6 +145,44 @@ export class AuthService {
       target: 'Auth',
       detail: `${user.name} signed out.`,
     });
+  }
+
+  /**
+   * Change own password: verify current (bcrypt), enforce the Settings
+   * 8-character rule, revoke every refresh family so other sessions die.
+   */
+  async changePassword(
+    user: AuthenticatedUser,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<{ ok: true }> {
+    if (!newPassword || newPassword.length < 8) {
+      throw new BadRequestException('Use at least 8 characters.');
+    }
+    const stored = await this.prisma.user.findUnique({
+      where: { id: user.id },
+    });
+    if (!stored) throw new UnauthorizedException('Session is no longer valid.');
+    if (!(await bcrypt.compare(currentPassword, stored.passwordHash))) {
+      throw new BadRequestException('Current password is incorrect.');
+    }
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash },
+    });
+    await this.prisma.refreshToken.updateMany({
+      where: { userId: user.id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    await this.audit.record({
+      actorId: user.id,
+      actorName: user.name,
+      action: 'Changed password',
+      target: 'Auth',
+      detail: `${user.name} changed their password; sessions revoked.`,
+    });
+    return { ok: true };
   }
 
   async me(userId: string): Promise<PublicUser> {

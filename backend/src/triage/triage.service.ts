@@ -1,10 +1,10 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { assertCapability } from '../access/capabilities';
 import type { TriageCase, TriageUrgency } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
@@ -75,7 +75,7 @@ export class TriageService {
     actor: AuthenticatedUser,
     reviewStatus?: string,
   ): Promise<TriageCase[]> {
-    this.assertTriage(actor);
+    await this.assertTriage(actor);
     if (
       reviewStatus !== undefined &&
       reviewStatus !== 'NEW' &&
@@ -96,7 +96,7 @@ export class TriageService {
   }
 
   async get(actor: AuthenticatedUser, id: string): Promise<TriageCase> {
-    this.assertTriage(actor);
+    await this.assertTriage(actor);
     const triageCase = await this.prisma.triageCase.findUnique({
       where: { id },
       include: PET_INCLUDE,
@@ -111,7 +111,7 @@ export class TriageService {
     confirmed: number;
     rate: number;
   }> {
-    this.assertTriage(actor);
+    await this.assertTriage(actor);
     const reviewed = await this.prisma.triageCase.findMany({
       where: { reviewStatus: 'REVIEWED' },
       select: { verdict: true },
@@ -133,7 +133,7 @@ export class TriageService {
     id: string,
     dto: RecordVerdictDto,
   ): Promise<TriageCase> {
-    this.assertTriage(actor);
+    await this.assertTriage(actor);
     const triageCase = await this.mustFind(id);
     this.assertUnreviewed(triageCase);
     const updated = await this.prisma.triageCase.update({
@@ -164,7 +164,7 @@ export class TriageService {
     id: string,
     dto: OverrideUrgencyDto,
   ): Promise<TriageCase> {
-    this.assertTriage(actor);
+    await this.assertTriage(actor, 'triageOverride');
     const triageCase = await this.mustFind(id);
     this.assertUnreviewed(triageCase);
     const note = (dto.note ?? '').trim();
@@ -207,7 +207,7 @@ export class TriageService {
     id: string,
     dto: EscalateTriageDto,
   ): Promise<TriageCase> {
-    this.assertTriage(actor);
+    await this.assertTriage(actor, 'triageOverride');
     const triageCase = await this.mustFind(id);
     this.assertUnreviewed(triageCase);
     const note = (dto.note ?? '').trim();
@@ -287,7 +287,7 @@ export class TriageService {
     actor: AuthenticatedUser,
     id: string,
   ): Promise<TriageCase> {
-    this.assertTriage(actor);
+    await this.assertTriage(actor);
     const triageCase = await this.mustFind(id);
     if (triageCase.reviewStatus !== 'REVIEWED') {
       throw new ConflictException(`Nothing to undo for triage case ${id}`);
@@ -340,12 +340,11 @@ export class TriageService {
     return [...open, ...done];
   }
 
-  private assertTriage(actor: AuthenticatedUser): void {
-    if (actor.role !== 'ADMIN' && actor.role !== 'DOCTOR') {
-      throw new ForbiddenException(
-        'Not permitted: Triage: confirm assessment / Triage: override urgency is not available for the Staff & Groomer role.',
-      );
-    }
+  private async assertTriage(
+    actor: AuthenticatedUser,
+    capability: 'triageConfirm' | 'triageOverride' = 'triageConfirm',
+  ): Promise<void> {
+    await assertCapability(this.prisma, actor, capability, 'Not permitted: Triage: confirm assessment / Triage: override urgency is not available for the Staff & Groomer role.');
   }
 
   private assertUnreviewed(triageCase: TriageCase): void {

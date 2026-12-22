@@ -1,9 +1,9 @@
 import {
   BadRequestException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { assertCapability } from '../access/capabilities';
 import type { Invoice, PaymentMethod } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
@@ -42,13 +42,13 @@ export class BillingService {
 
   /** Invoices: open (unpaid/overdue) by due date, then paid newest. */
   async listInvoices(actor: AuthenticatedUser) {
-    this.assertBilling(actor);
+    await this.assertBilling(actor);
     const invoices = await this.prisma.invoice.findMany();
     return this.sortInvoices(invoices).map((i) => this.mapInvoice(i));
   }
 
   async getInvoice(actor: AuthenticatedUser, id: string) {
-    this.assertBilling(actor);
+    await this.assertBilling(actor);
     return this.mapInvoice(await this.mustFindInvoice(id));
   }
 
@@ -58,7 +58,7 @@ export class BillingService {
     id: string,
     methodInput?: string,
   ) {
-    this.assertBilling(actor);
+    await this.assertBilling(actor);
     const method = PAYMENT_METHODS[methodInput ?? 'cash'];
     if (!method) return { ok: false as const, error: 'Pick a payment method.' };
     const invoice = await this.mustFindInvoice(id);
@@ -82,7 +82,7 @@ export class BillingService {
   /** unmarkInvoicePaid: back to UNPAID (effectiveStatus may re-derive
    *  OVERDUE at read time if the due date has passed). */
   async unmarkInvoicePaid(actor: AuthenticatedUser, id: string) {
-    this.assertBilling(actor);
+    await this.assertBilling(actor);
     const invoice = await this.mustFindInvoice(id);
     if (invoice.status !== 'PAID') {
       throw new BadRequestException('That invoice is not paid.');
@@ -103,7 +103,7 @@ export class BillingService {
 
   /** Refund history, newest first (frontend getRefunds). */
   async listRefunds(actor: AuthenticatedUser) {
-    this.assertBilling(actor);
+    await this.assertBilling(actor);
     const refunds = await this.prisma.refund.findMany({
       orderBy: { at: 'desc' },
     });
@@ -119,7 +119,7 @@ export class BillingService {
    * total and the day-close marker.
    */
   async summary(actor: AuthenticatedUser) {
-    this.assertBilling(actor);
+    await this.assertBilling(actor);
     const [invoices, refunds, dayClose] = await Promise.all([
       this.prisma.invoice.findMany(),
       this.prisma.refund.findMany(),
@@ -162,13 +162,13 @@ export class BillingService {
   }
 
   async getDayClose(actor: AuthenticatedUser) {
-    this.assertBilling(actor);
+    await this.assertBilling(actor);
     return this.prisma.dayClose.findUnique({ where: { id: 'current' } });
   }
 
   /** closeDay: singleton marker; already-closed returns { ok: false }. */
   async closeDay(actor: AuthenticatedUser) {
-    this.assertBilling(actor);
+    await this.assertBilling(actor);
     const existing = await this.prisma.dayClose.findUnique({
       where: { id: 'current' },
     });
@@ -200,7 +200,7 @@ export class BillingService {
 
   /** reopenDay: the undo of closeDay. */
   async reopenDay(actor: AuthenticatedUser) {
-    this.assertBilling(actor);
+    await this.assertBilling(actor);
     const existing = await this.prisma.dayClose.findUnique({
       where: { id: 'current' },
     });
@@ -225,12 +225,8 @@ export class BillingService {
 
   // ---------------------------------------------------------------- helpers
 
-  private assertBilling(actor: AuthenticatedUser): void {
-    if (actor.role !== 'ADMIN' && actor.role !== 'DOCTOR') {
-      throw new ForbiddenException(
-        'Billing is for the admin and doctor roles.',
-      );
-    }
+  private async assertBilling(actor: AuthenticatedUser): Promise<void> {
+    await assertCapability(this.prisma, actor, 'billing', 'Billing is for the admin and doctor roles.');
   }
 
   private async mustFindInvoice(id: string): Promise<Invoice> {

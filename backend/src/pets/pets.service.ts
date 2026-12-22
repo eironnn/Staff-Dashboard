@@ -1,9 +1,9 @@
 import {
   BadRequestException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { assertCapability } from '../access/capabilities';
 import type { Pet, VisitNote } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
@@ -68,7 +68,7 @@ export class PetsService {
     petId: string,
     dto: VisitNoteDto,
   ): Promise<VisitNote> {
-    this.assertMedicalEdit(actor);
+    await await this.assertMedicalEdit(actor);
     const pet = await this.mustFindPet(petId);
     const data = this.visitNoteData(actor, dto);
     const note = await this.prisma.visitNote.create({
@@ -94,7 +94,7 @@ export class PetsService {
     noteId: string,
     dto: VisitNoteDto,
   ): Promise<VisitNote> {
-    this.assertMedicalEdit(actor);
+    await await this.assertMedicalEdit(actor);
     const pet = await this.mustFindPet(petId);
     await this.mustFindNote(petId, noteId);
     const data = this.visitNoteData(actor, dto);
@@ -121,7 +121,7 @@ export class PetsService {
     petId: string,
     noteId: string,
   ): Promise<{ ok: true; note: VisitNote }> {
-    this.assertMedicalEdit(actor);
+    await await this.assertMedicalEdit(actor);
     const pet = await this.mustFindPet(petId);
     const existing = await this.mustFindNote(petId, noteId);
     await this.prisma.visitNote.delete({ where: { id: noteId } });
@@ -135,12 +135,8 @@ export class PetsService {
     return { ok: true, note: existing };
   }
 
-  private assertMedicalEdit(actor: AuthenticatedUser): void {
-    if (actor.role !== 'ADMIN' && actor.role !== 'DOCTOR') {
-      throw new ForbiddenException(
-        'Only the vet or admin can edit medical notes.',
-      );
-    }
+  private async assertMedicalEdit(actor: AuthenticatedUser): Promise<void> {
+    await assertCapability(this.prisma, actor, 'patientsMedicalEdit', 'Only the vet or admin can edit medical notes.');
   }
 
   private async mustFindPet(petId: string): Promise<Pet> {

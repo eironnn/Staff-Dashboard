@@ -1,0 +1,341 @@
+import { ForbiddenException } from '@nestjs/common';
+import * as bcrypt from 'bcryptjs';
+import { AuthService } from '../auth/auth.service';
+import type { AuthenticatedUser } from '../auth/authenticated-user';
+import { BillingService } from '../commerce/billing.service';
+import { AdminService } from './admin.service';
+import { SettingsService } from './settings.service';
+
+const admin: AuthenticatedUser = {
+  id: 'admin1', email: 'joanne@carepaws.test', name: 'Joanne',
+  role: 'ADMIN', clinicalRole: null, status: 'ACTIVE',
+};
+const doctor: AuthenticatedUser = {
+  id: 'doc1', email: 'rafael@carepaws.test', name: 'Dr. Rafael Alvarez',
+  role: 'DOCTOR', clinicalRole: 'VET', status: 'ACTIVE',
+};
+
+const audit = () => ({ record: jest.fn().mockResolvedValue(undefined) });
+
+function userRow(over: Record<string, unknown> = {}) {
+  return {
+    id: 'u1', email: 'new@carepaws.test', passwordHash: 'x',
+    name: 'New Person', role: 'STAFF_GROOMER',
+    clinicalRole: 'VET_ASSISTANT', status: 'INVITED', initials: 'NP',
+    photoUrl: null, focus: 'Clinic staff', years: 0, bio: '',
+    contact: 'new@carepaws.test', notificationPrefs: null,
+    invitedAt: new Date(), deactivatedAt: null,
+    createdAt: new Date(), updatedAt: new Date(),
+    ...over,
+  };
+}
+
+function makeAdmin() {
+  const prisma = {
+    user: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockImplementation(({ data }) =>
+        Promise.resolve(userRow(data))),
+      update: jest.fn().mockImplementation(({ where, data }) =>
+        Promise.resolve(userRow({ id: where.id, ...data }))),
+      delete: jest.fn().mockResolvedValue(userRow()),
+    },
+    clinicSettings: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      upsert: jest.fn().mockImplementation(({ create, update }) =>
+        Promise.resolve({ ...create, ...update })),
+      update: jest.fn().mockImplementation(({ data }) =>
+        Promise.resolve({
+          id: 'current', clinicName: 'CarePaws Veterinary Clinic',
+          clinicPhone: '', clinicAddress: '', clinicHours: '',
+          slotMinutes: 30, reminderLeadHours: 24,
+          notifBookingRequests: true, notifTriageAlerts: true,
+          notifPickupReady: true, appearance: 'system',
+          permissionOverrides: null, ...data,
+        })),
+    },
+    leaveRequest: {
+      findMany: jest.fn().mockResolvedValue([]),
+      findUnique: jest.fn(),
+      update: jest.fn().mockImplementation(({ where, data }) =>
+        Promise.resolve({
+          id: where.id, memberId: 's3', memberName: 'Ana Reyes',
+          kind: 'LEAVE', startDate: '2026-11-02', endDate: '2026-11-04',
+          reason: 'Family trip', status: 'PENDING', decidedBy: null,
+          decidedAt: null, ...data,
+        })),
+    },
+    auditEntry: {
+      count: jest.fn().mockResolvedValue(2),
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: 'au2', at: new Date(), actorId: 'admin1', actorName: 'Joanne',
+          action: 'Invited team member', target: 'New Person', detail: 'x',
+        },
+      ]),
+    },
+    feedback: {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: 'fb1', ownerId: 'o1', petName: 'Biscuit', rating: 5,
+          comment: 'Great', serviceId: 'sv1', createdAt: new Date(),
+        },
+        {
+          id: 'fb7', ownerId: 'o2', petName: 'Mochi', rating: 2,
+          comment: 'Rushed', serviceId: null, createdAt: new Date(),
+        },
+      ]),
+    },
+    branch: {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: 'br-main', name: 'Main', address: 'A', phone: '1',
+          hours: '9-6', sortOrder: 0,
+        },
+      ]),
+      findUnique: jest.fn().mockResolvedValue({
+        id: 'br-main', name: 'Main', address: 'A', phone: '1',
+        hours: '9-6', sortOrder: 0,
+      }),
+      update: jest.fn().mockImplementation(({ where, data }) =>
+        Promise.resolve({
+          id: where.id, name: 'Main', address: 'A', ...data,
+        })),
+    },
+  };
+  return {
+    service: new AdminService(prisma as never, audit() as never),
+    prisma,
+  };
+}
+
+describe('team invite / revoke / clinical role', () => {
+  it('invite creates INVITED doctor/staff, never admin', async () => {
+    const { service, prisma } = makeAdmin();
+    const invited = await service.invite(admin, {
+      name: 'Ana Reyes', email: 'ana@carepaws.test',
+      accessRole: 'staffGroomer',
+    });
+    expect(invited.status).toBe('INVITED');
+    expect(invited.role).toBe('STAFF_GROOMER');
+    expect(prisma.user.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ clinicalRole: 'VET_ASSISTANT' }),
+    }));
+    await expect(service.invite(admin, {
+      name: 'X', email: 'x@carepaws.test', accessRole: 'admin',
+    })).rejects.toThrow('admin role cannot be granted');
+    await expect(service.invite(admin, {
+      name: 'X', email: 'not-an-email', accessRole: 'vet',
+    })).rejects.toThrow('valid email');
+  });
+
+  it('duplicate email refused; revoke only pending invites', async () => {
+    const { service, prisma } = makeAdmin();
+    prisma.user.findUnique.mockResolvedValue(userRow());
+    await expect(service.invite(admin, {
+      name: 'Ana', email: 'new@carepaws.test', accessRole: 'vet',
+    })).rejects.toThrow('already has an account');
+
+    await expect(service.revokeInvite(admin, 'u1'))
+      .resolves.toEqual({ ok: true });
+    prisma.user.findUnique.mockResolvedValue(userRow({ status: 'ACTIVE' }));
+    await expect(service.revokeInvite(admin, 'u1'))
+      .rejects.toThrow('Only pending invites can be revoked.');
+  });
+
+  it('clinical role change refuses the single admin target', async () => {
+    const { service, prisma } = makeAdmin();
+    prisma.user.findUnique.mockResolvedValue(
+      userRow({ id: 'admin1', role: 'ADMIN', clinicalRole: null }),
+    );
+    await expect(service.updateClinicalRole(admin, 'admin1', 'vet'))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    prisma.user.findUnique.mockResolvedValue(userRow({ status: 'ACTIVE' }));
+    const updated = await service.updateClinicalRole(admin, 'u1', 'groomer');
+    expect(updated.clinicalRole).toBe('GROOMER');
+    expect(updated.previousClinicalRole).toBe('VET_ASSISTANT');
+  });
+});
+
+describe('savePermissions (roles editor)', () => {
+  it('saves editable overrides and returns previous for undo', async () => {
+    const { service, prisma } = makeAdmin();
+    const result = await service.savePermissions(admin, {
+      overrides: { billing: { staffGroomer: true } },
+    });
+    expect(result.overrides).toEqual({
+      billing: { STAFF_GROOMER: true },
+    });
+    expect(result.previous).toEqual({});
+    expect(prisma.clinicSettings.upsert).toHaveBeenCalled();
+  });
+
+  it('locked cells and unknown capabilities throw', async () => {
+    const { service } = makeAdmin();
+    await expect(service.savePermissions(admin, {
+      overrides: { auditLog: { vet: true } },
+    })).rejects.toThrow('not editable for Doctor');
+    await expect(service.savePermissions(admin, {
+      overrides: { triageConfirm: { staffGroomer: true } },
+    })).rejects.toThrow('not editable for Staff & Groomer');
+    await expect(service.savePermissions(admin, {
+      overrides: { nope: { vet: true } },
+    })).rejects.toThrow('Unknown capability nope');
+  });
+
+  it('last clinical holder of a critical permission is protected', async () => {
+    const { service, prisma } = makeAdmin();
+    // Doctor currently holds triageOverride via base matrix; removing it
+    // (staffGroomer never holds it) must be refused.
+    await expect(service.savePermissions(admin, {
+      overrides: { triageOverride: { vet: false } },
+    })).rejects.toThrow('no role would keep');
+    expect(prisma.clinicSettings.upsert).not.toHaveBeenCalled();
+  });
+
+  it('saved override actually grants a guarded service capability', async () => {
+    // Billing service assert reads the same ClinicSettings overrides.
+    const prisma = {
+      clinicSettings: {
+        findUnique: jest.fn().mockResolvedValue({
+          permissionOverrides: { billing: { staffGroomer: true } },
+        }),
+      },
+      invoice: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const billing = new BillingService(prisma as never, audit() as never);
+    const staff: AuthenticatedUser = {
+      id: 'staff1', email: 'miguel@carepaws.test', name: 'Miguel Cruz',
+      role: 'STAFF_GROOMER', clinicalRole: 'VET_ASSISTANT',
+      status: 'ACTIVE',
+    };
+    await expect(billing.listInvoices(staff)).resolves.toEqual([]);
+    // And a deny override blocks the doctor.
+    prisma.clinicSettings.findUnique.mockResolvedValue({
+      permissionOverrides: { billing: { vet: false } },
+    });
+    await expect(billing.listInvoices(doctor))
+      .rejects.toBeInstanceOf(ForbiddenException);
+  });
+});
+
+describe('leave decide/restore', () => {
+  it('decide then restore, with already-decided guards', async () => {
+    const { service, prisma } = makeAdmin();
+    prisma.leaveRequest.findUnique.mockResolvedValue({
+      id: 'lr1', memberId: 's3', memberName: 'Ana Reyes', kind: 'LEAVE',
+      startDate: '2026-11-02', endDate: '2026-11-04', reason: 'Trip',
+      status: 'PENDING', decidedBy: null, decidedAt: null,
+    });
+    const decided = await service.decideLeave(admin, 'lr1', 'approved');
+    expect(decided.ok && decided.request.status).toBe('approved');
+    expect(decided.ok && decided.request.decidedBy).toBe('Joanne');
+
+    prisma.leaveRequest.findUnique.mockResolvedValue({
+      id: 'lr1', memberId: 's3', memberName: 'Ana Reyes', kind: 'LEAVE',
+      startDate: '2026-11-02', endDate: '2026-11-04', reason: 'Trip',
+      status: 'APPROVED', decidedBy: 'Joanne', decidedAt: new Date(),
+    });
+    await expect(service.decideLeave(admin, 'lr1', 'declined'))
+      .resolves.toEqual({
+        ok: false, error: 'That request was already decided.',
+      });
+    const restored = await service.restoreLeave(admin, 'lr1');
+    expect(restored.ok && restored.request.status).toBe('pending');
+  });
+});
+
+describe('audit read / feedback / branches', () => {
+  it('audit list paginates and maps actor', async () => {
+    const { service } = makeAdmin();
+    const page = await service.listAudit({ limit: 500, offset: 0 });
+    expect(page.limit).toBe(200);
+    expect(page.total).toBe(2);
+    expect(page.entries[0].actor).toBe('Joanne');
+  });
+
+  it('feedback summary averages and distributes', async () => {
+    const { service } = makeAdmin();
+    const { summary } = await service.listFeedback();
+    expect(summary).toEqual({
+      total: 2, average: 3.5,
+      distribution: { 1: 0, 2: 1, 3: 0, 4: 0, 5: 1 },
+    });
+  });
+
+  it('branch update validates and restores', async () => {
+    const { service } = makeAdmin();
+    await expect(service.updateBranch(admin, 'br-main', {
+      phone: ' ', hours: '9-6',
+    })).resolves.toEqual({
+      ok: false, error: 'Enter the branch phone number.',
+    });
+    const updated = await service.updateBranch(admin, 'br-main', {
+      phone: '2', hours: '10-7',
+    });
+    expect(updated.ok && updated.branch.phone).toBe('2');
+  });
+});
+
+describe('clinic settings + own profile', () => {
+  it('defaults when no singleton row; admin edits persist', async () => {
+    const { prisma } = makeAdmin();
+    const settings = new SettingsService(prisma as never, audit() as never);
+    const current = await settings.get();
+    expect(current.clinic.name).toBe('CarePaws Veterinary Clinic');
+    expect(current.booking.slotMinutes).toBe(30);
+    const updated = await settings.updateBookingPrefs(admin, {
+      slotMinutes: 45,
+    });
+    expect(updated.booking.slotMinutes).toBe(45);
+  });
+
+  it('own profile validates name/email/phone', async () => {
+    const { prisma } = makeAdmin();
+    prisma.user.findUnique.mockResolvedValue(userRow({
+      id: 'doc1', name: 'Dr. Rafael Alvarez',
+      email: 'rafael@carepaws.test', contact: '+63 917 555 0142',
+      role: 'DOCTOR', clinicalRole: 'VET', status: 'ACTIVE',
+    }));
+    const settings = new SettingsService(prisma as never, audit() as never);
+    await expect(settings.updateOwnProfile(doctor, { email: 'bad' }))
+      .rejects.toThrow('valid email');
+    const updated = await settings.updateOwnProfile(doctor, {
+      phone: '+63 900 000 0000',
+    });
+    expect(updated.phone).toBe('+63 900 000 0000');
+  });
+});
+
+describe('change password', () => {
+  it('verifies current, enforces length, revokes sessions', async () => {
+    const hash = await bcrypt.hash('old-password', 4);
+    const prisma = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue(userRow({
+          id: 'doc1', passwordHash: hash, role: 'DOCTOR',
+          clinicalRole: 'VET', status: 'ACTIVE',
+        })),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      refreshToken: { updateMany: jest.fn().mockResolvedValue({}) },
+    };
+    const auth = new AuthService(
+      prisma as never,
+      { signAsync: jest.fn() } as never,
+      { get: jest.fn() } as never,
+      audit() as never,
+    );
+    await expect(auth.changePassword(doctor, 'old-password', 'short'))
+      .rejects.toThrow('at least 8 characters');
+    await expect(auth.changePassword(doctor, 'wrong', 'new-password-1'))
+      .rejects.toThrow('Current password is incorrect.');
+    await expect(auth.changePassword(doctor, 'old-password', 'new-password-1'))
+      .resolves.toEqual({ ok: true });
+    expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: 'doc1', revokedAt: null },
+      }),
+    );
+  });
+});

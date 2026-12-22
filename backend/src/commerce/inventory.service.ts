@@ -1,9 +1,9 @@
 import {
   BadRequestException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { assertCapability } from '../access/capabilities';
 import type { Product, ProductBatch, PurchaseOrder, Supplier } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
@@ -321,7 +321,7 @@ export class InventoryService {
     id: string,
     dto: SignOffProductDto,
   ) {
-    this.assertSignoff(actor);
+    await this.assertSignoff(actor);
     const signer = await this.prisma.user.findUnique({
       where: { id: dto.staffId },
     });
@@ -350,7 +350,7 @@ export class InventoryService {
 
   /** undoSignOffProduct: stale state returns { ok: false }. */
   async undoSignOffProduct(actor: AuthenticatedUser, id: string) {
-    this.assertSignoff(actor);
+    await this.assertSignoff(actor);
     const product = await this.prisma.product.findUnique({ where: { id } });
     if (!product) {
       return { ok: false as const, error: `Unknown product ${id}.` };
@@ -647,12 +647,8 @@ export class InventoryService {
 
   // ---------------------------------------------------------------- helpers
 
-  private assertSignoff(actor: AuthenticatedUser): void {
-    if (actor.role !== 'ADMIN' && actor.role !== 'DOCTOR') {
-      throw new ForbiddenException(
-        'Only a vet or admin can sign off a restricted product.',
-      );
-    }
+  private async assertSignoff(actor: AuthenticatedUser): Promise<void> {
+    await assertCapability(this.prisma, actor, 'inventorySignoff', 'Only a vet or admin can sign off a restricted product.');
   }
 
   private async findPurchaseOrder(id: string) {

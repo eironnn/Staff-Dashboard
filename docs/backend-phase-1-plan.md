@@ -132,7 +132,21 @@ Endpoints:
    returns derived outstanding/collected/payment-split totals.
 6. Comms/admin: announcements, notifications, templates, leave requests,
    permission overrides editor, clinic settings, audit-log read API.
-7. Frontend swap: replace `lib/session.ts` demo cookie + `lib/data.ts` /
+   ✅ done — models added: `Announcement`, `ClinicNotification`,
+   `MessageTemplate`, `LeaveRequest`, `Feedback`, `Branch`,
+   `ClinicSettings` (singleton: clinic profile, booking prefs, legacy
+   notification toggles, permission overrides JSON); per-user
+   `User.notificationPrefs`. Permission overrides now enforce live:
+   `CapabilityGuard` + capability-aware service asserts read the
+   singleton per request with frontend `can()` semantics (admin row
+   fixed; locked admin-only/vet-only cells ignore overrides), wired
+   into triage, billing, sign-off, cancel/refund, visit notes, team,
+   announcements, notifications, templates, settings, roles editor,
+   audit log, analytics. Invite creates INVITED Doctor/Staff & Groomer
+   only (never admin, unusable random password until accept-invite);
+   change-password verifies current and revokes all refresh families.
+   No leave-create or feedback-write endpoint: the frontend has none.
+7. Frontend swap (needs the live Supabase DB first): replace `lib/session.ts` demo cookie + `lib/data.ts` /
    `lib/actions.ts` bodies module by module behind the same signatures;
    remove seed mode only at parity. Then mobile/Flutter clients.
 

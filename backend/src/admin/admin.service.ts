@@ -1,0 +1,412 @@
+import {
+  BadRequestException, ForbiddenException, Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import type {
+  Branch, ClinicalRole, Feedback, LeaveRequest, User,
+} from '@prisma/client';
+import * as bcrypt from 'bcryptjs';
+import { randomBytes } from 'crypto';
+import {
+  can, CAPABILITIES, CAPABILITY_LABEL, CRITICAL_CAPABILITIES,
+  isPermissionEditable, normalizeOverrides,
+  type Capability, type PermissionOverrides,
+} from '../access/capabilities';
+import { AuditService } from '../audit/audit.service';
+import { toPublicUser } from '../auth/auth.service';
+import type { AuthenticatedUser } from '../auth/authenticated-user';
+import { PrismaService } from '../prisma/prisma.service';
+import { DEFAULT_SETTINGS } from './settings.service';
+import type {
+  InviteStaffDto, SavePermissionsDto, UpdateBranchDto,
+} from './dto';
+
+const ROLE_LABEL: Record<string, string> = {
+  ADMIN: 'Admin', DOCTOR: 'Doctor', STAFF_GROOMER: 'Staff & Groomer',
+};
+const CLINICAL_LABEL: Record<ClinicalRole, string> = {
+  VET: 'Veterinarian', VET_ASSISTANT: 'Vet Assistant', GROOMER: 'Groomer',
+};
+const LEAVE_KIND_LABEL: Record<string, string> = {
+  LEAVE: 'Leave', SHIFT_SWAP: 'Shift swap',
+};
+
+function initialsFor(name: string): string {
+  return name.trim().split(/\s+/).map((w) => w[0] ?? '')
+    .join('').slice(0, 2).toUpperCase();
+}
+
+export function mapLeave(r: LeaveRequest) {
+  return {
+    id: r.id, memberId: r.memberId, memberName: r.memberName,
+    kind: r.kind === 'LEAVE' ? 'leave' : 'shiftSwap',
+    startDate: r.startDate, endDate: r.endDate, reason: r.reason,
+    status: r.status.toLowerCase(),
+    decidedBy: r.decidedBy ?? undefined,
+    decidedAt: r.decidedAt ?? undefined,
+  };
+}
+
+export function mapBranch(b: Branch) {
+  return {
+    id: b.id, name: b.name, address: b.address,
+    phone: b.phone, hours: b.hours,
+  };
+}
+
+export function mapFeedback(f: Feedback) {
+  return {
+    id: f.id, ownerId: f.ownerId, petName: f.petName, rating: f.rating,
+    comment: f.comment, createdAt: f.createdAt,
+    serviceId: f.serviceId ?? undefined,
+  };
+}
+
+/**
+ * Admin workspace: team invite/clinical role, roles-editor permissions,
+ * leave decisions, audit-log read, feedback, branches. Every route is
+ * capability-gated to locked admin-only cells (teamManage / rolesEditor /
+ * auditLog) except feedback (analytics) and branch list.
+ */
+@Injectable()
+export class AdminService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
+
+  // ------------------------------------------------------------ team admin
+
+  async invite(actor: AuthenticatedUser, dto: InviteStaffDto) {
+    const name = dto.name.trim();
+    const email = dto.email.trim().toLowerCase();
+    if (!name) {
+      throw new BadRequestException('Enter the team member’s name.');
+    }
+    if (!/^\S+@\S+\.\S+$/.test(email)) {
+      throw new BadRequestException('Enter a valid email address.');
+    }
+    if (dto.accessRole !== 'vet' && dto.accessRole !== 'staffGroomer') {
+      throw new BadRequestException(
+        'Role must be Doctor or Staff & Groomer — the admin role cannot be granted.',
+      );
+    }
+    const existing = await this.prisma.user.findUnique({ where: { email } });
+    if (existing) {
+      throw new BadRequestException('That email already has an account.');
+    }
+    const isVet = dto.accessRole === 'vet';
+    // Invited accounts get an unusable random password; they cannot sign
+    // in until an accept-invite flow sets one (status INVITED blocks login).
+    const passwordHash = await bcrypt.hash(randomBytes(32).toString('hex'), 12);
+    const created = await this.prisma.user.create({
+      data: {
+        name, email, passwordHash,
+        role: isVet ? 'DOCTOR' : 'STAFF_GROOMER',
+        clinicalRole: isVet ? 'VET' : 'VET_ASSISTANT',
+        initials: initialsFor(name),
+        focus: isVet ? 'Veterinarian' : 'Clinic staff',
+        years: 0, bio: '', contact: email,
+        status: 'INVITED', invitedAt: new Date(),
+      },
+    });
+    await this.audit.record({
+      actorId: actor.id, actorName: actor.name,
+      action: 'Invited team member', target: name,
+      detail: `Invited as ${isVet ? 'Doctor' : 'Staff & Groomer'} (${email}).`,
+    });
+    return {
+      ...toPublicUser(created),
+      focus: created.focus, years: created.years, bio: created.bio,
+      contact: created.contact, invitedAt: created.invitedAt,
+    };
+  }
+
+  async revokeInvite(actor: AuthenticatedUser, id: string) {
+    const target = await this.mustFindUser(id);
+    if (target.status !== 'INVITED') {
+      throw new BadRequestException('Only pending invites can be revoked.');
+    }
+    await this.prisma.user.delete({ where: { id } });
+    await this.audit.record({
+      actorId: actor.id, actorName: actor.name,
+      action: 'Revoked invite (undo)', target: target.name,
+      detail: `Invite to ${target.email} revoked.`,
+    });
+    return { ok: true as const };
+  }
+
+  async updateClinicalRole(
+    actor: AuthenticatedUser, id: string, roleInput: string,
+  ) {
+    const map: Record<string, ClinicalRole> = {
+      vet: 'VET', vetAssistant: 'VET_ASSISTANT', groomer: 'GROOMER',
+      VET: 'VET', VET_ASSISTANT: 'VET_ASSISTANT', GROOMER: 'GROOMER',
+    };
+    const role = map[roleInput];
+    if (!role) {
+      throw new BadRequestException(
+        'Clinical role must be Veterinarian, Vet Assistant, or Groomer — never admin.',
+      );
+    }
+    const target = await this.mustFindUser(id);
+    if (target.role === 'ADMIN') {
+      throw new ForbiddenException(
+        'The single admin account cannot be changed here.',
+      );
+    }
+    const prev = target.clinicalRole;
+    const updated = await this.prisma.user.update({
+      where: { id }, data: { clinicalRole: role },
+    });
+    await this.audit.record({
+      actorId: actor.id, actorName: actor.name,
+      action: 'Updated clinical role', target: target.name,
+      detail: `${prev ? CLINICAL_LABEL[prev] : '—'} → ${CLINICAL_LABEL[role]}.`,
+    });
+    return {
+      ...toPublicUser(updated),
+      previousClinicalRole: prev,
+    };
+  }
+
+  // ------------------------------------------------------------ permissions
+
+  async getPermissions() {
+    const row = await this.prisma.clinicSettings.findUnique({
+      where: { id: 'current' },
+    });
+    return { overrides: normalizeOverrides(row?.permissionOverrides) };
+  }
+
+  /** Frontend savePermissions: editable cells only, last-holder guard. */
+  async savePermissions(actor: AuthenticatedUser, dto: SavePermissionsDto) {
+    const input = dto.overrides ?? {};
+    const next: PermissionOverrides = {};
+    for (const [key, val] of Object.entries(input)) {
+      if (!CAPABILITIES.includes(key as Capability)) {
+        throw new BadRequestException(`Unknown capability ${key}`);
+      }
+      const cap = key as Capability;
+      const cell: PermissionOverrides[Capability] = {};
+      const pairs: Array<['DOCTOR' | 'STAFF_GROOMER', unknown]> = [
+        ['DOCTOR', val?.DOCTOR ?? val?.vet],
+        ['STAFF_GROOMER', val?.STAFF_GROOMER ?? val?.staffGroomer],
+      ];
+      for (const [role, v] of pairs) {
+        if (v === undefined) continue;
+        if (typeof v !== 'boolean') {
+          throw new BadRequestException(
+            `Invalid value for ${key}/${role === 'DOCTOR' ? 'vet' : 'staffGroomer'}`,
+          );
+        }
+        if (!isPermissionEditable(cap, role)) {
+          throw new BadRequestException(
+            `${CAPABILITY_LABEL[cap]} is not editable for ${ROLE_LABEL[role]}.`,
+          );
+        }
+        cell[role] = v;
+      }
+      if (cell.DOCTOR !== undefined || cell.STAFF_GROOMER !== undefined) {
+        next[cap] = cell;
+      }
+    }
+    const { overrides: current } = await this.getPermissions();
+    const proposed = (cap: Capability, role: 'DOCTOR' | 'STAFF_GROOMER') => {
+      const o = next[cap]?.[role];
+      return o !== undefined ? o : can(role, cap, current);
+    };
+    for (const cap of CRITICAL_CAPABILITIES) {
+      const roles = ['DOCTOR', 'STAFF_GROOMER'] as const;
+      const before = roles.filter((r) => can(r, cap, current));
+      const after = roles.filter((r) => proposed(cap, r));
+      if (before.length > 0 && after.length === 0) {
+        throw new BadRequestException(
+          `Cannot save: no role would keep “${CAPABILITY_LABEL[cap]}”. At least one of Doctor or Staff & Groomer must hold it.`,
+        );
+      }
+    }
+    await this.prisma.clinicSettings.upsert({
+      where: { id: 'current' },
+      update: { permissionOverrides: next as never },
+      create: {
+        id: 'current', ...DEFAULT_SETTINGS,
+        permissionOverrides: next as never,
+      },
+    });
+    await this.audit.record({
+      actorId: actor.id, actorName: actor.name,
+      action: dto.undo ? 'Undid permission change' : 'Updated role permissions',
+      target: 'Roles & permissions',
+      detail: dto.undo
+        ? 'Restored the previous permission set.'
+        : 'Saved permission changes for Doctor and Staff & Groomer.',
+    });
+    return { overrides: next, previous: current };
+  }
+
+  // ------------------------------------------------------------ leave
+
+  async listLeave() {
+    const rows = await this.prisma.leaveRequest.findMany();
+    return rows
+      .sort((a, b) => {
+        if (a.status === 'PENDING' && b.status !== 'PENDING') return -1;
+        if (b.status === 'PENDING' && a.status !== 'PENDING') return 1;
+        return b.startDate.localeCompare(a.startDate);
+      })
+      .map(mapLeave);
+  }
+
+  async decideLeave(
+    actor: AuthenticatedUser, id: string, decision: string,
+  ) {
+    const r = await this.prisma.leaveRequest.findUnique({ where: { id } });
+    if (!r) return { ok: false as const, error: `Unknown request ${id}.` };
+    if (r.status !== 'PENDING') {
+      return { ok: false as const, error: 'That request was already decided.' };
+    }
+    if (decision !== 'approved' && decision !== 'declined') {
+      return {
+        ok: false as const,
+        error: 'The decision must be approved or declined.',
+      };
+    }
+    const updated = await this.prisma.leaveRequest.update({
+      where: { id },
+      data: {
+        status: decision === 'approved' ? 'APPROVED' : 'DECLINED',
+        decidedBy: actor.name, decidedAt: new Date(),
+      },
+    });
+    const span = r.endDate === r.startDate
+      ? r.startDate : `${r.startDate} to ${r.endDate}`;
+    await this.audit.record({
+      actorId: actor.id, actorName: actor.name,
+      action: decision === 'approved'
+        ? 'Leave request approved' : 'Leave request declined',
+      target: r.memberName,
+      detail: `${LEAVE_KIND_LABEL[r.kind]} · ${span} · ${r.reason}`,
+    });
+    return { ok: true as const, request: mapLeave(updated) };
+  }
+
+  async restoreLeave(actor: AuthenticatedUser, id: string) {
+    const r = await this.prisma.leaveRequest.findUnique({ where: { id } });
+    if (!r) return { ok: false as const, error: `Unknown request ${id}.` };
+    if (r.status === 'PENDING') {
+      return { ok: false as const, error: 'That request is already pending.' };
+    }
+    const updated = await this.prisma.leaveRequest.update({
+      where: { id },
+      data: { status: 'PENDING', decidedBy: null, decidedAt: null },
+    });
+    await this.audit.record({
+      actorId: actor.id, actorName: actor.name,
+      action: 'Leave request reopened', target: r.memberName,
+      detail: `${LEAVE_KIND_LABEL[r.kind]} · ${r.startDate} — decision reverted to pending.`,
+    });
+    return { ok: true as const, request: mapLeave(updated) };
+  }
+
+  // ------------------------------------------------------------ audit read
+
+  async listAudit(query: {
+    limit?: number; offset?: number; actorId?: string;
+    action?: string; target?: string;
+  }) {
+    const limit = Math.min(Math.max(query.limit ?? 50, 1), 200);
+    const offset = Math.max(query.offset ?? 0, 0);
+    const where = {
+      ...(query.actorId ? { actorId: query.actorId } : {}),
+      ...(query.action
+        ? { action: { contains: query.action, mode: 'insensitive' as const } }
+        : {}),
+      ...(query.target
+        ? { target: { contains: query.target, mode: 'insensitive' as const } }
+        : {}),
+    };
+    const [total, rows] = await Promise.all([
+      this.prisma.auditEntry.count({ where }),
+      this.prisma.auditEntry.findMany({
+        where, orderBy: { at: 'desc' }, take: limit, skip: offset,
+      }),
+    ]);
+    return {
+      total, limit, offset,
+      entries: rows.map((e) => ({
+        id: e.id, at: e.at, actorId: e.actorId, actor: e.actorName,
+        action: e.action, target: e.target, detail: e.detail,
+      })),
+    };
+  }
+
+  // ------------------------------------------------------------ feedback
+
+  async listFeedback() {
+    const rows = await this.prisma.feedback.findMany({
+      orderBy: { createdAt: 'desc' },
+    });
+    const distribution: Record<number, number> = {
+      1: 0, 2: 0, 3: 0, 4: 0, 5: 0,
+    };
+    let sum = 0;
+    for (const f of rows) {
+      distribution[f.rating] = (distribution[f.rating] ?? 0) + 1;
+      sum += f.rating;
+    }
+    return {
+      feedback: rows.map(mapFeedback),
+      summary: {
+        total: rows.length,
+        average: rows.length
+          ? Math.round((sum / rows.length) * 10) / 10 : 0,
+        distribution,
+      },
+    };
+  }
+
+  // ------------------------------------------------------------ branches
+
+  async listBranches() {
+    const rows = await this.prisma.branch.findMany({
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+    });
+    return rows.map(mapBranch);
+  }
+
+  async updateBranch(
+    actor: AuthenticatedUser, id: string, dto: UpdateBranchDto,
+    restore = false,
+  ) {
+    const b = await this.prisma.branch.findUnique({ where: { id } });
+    if (!b) return { ok: false as const, error: `Unknown branch ${id}.` };
+    const phone = dto.phone.trim();
+    const hours = dto.hours.trim();
+    if (!phone) {
+      return { ok: false as const, error: 'Enter the branch phone number.' };
+    }
+    if (!hours) {
+      return { ok: false as const, error: 'Enter the branch hours.' };
+    }
+    const before = `${b.phone} / ${b.hours}`;
+    const updated = await this.prisma.branch.update({
+      where: { id }, data: { phone, hours },
+    });
+    await this.audit.record({
+      actorId: actor.id, actorName: actor.name,
+      action: restore ? 'Branch edit reverted' : 'Updated branch',
+      target: b.name,
+      detail: restore
+        ? `Restored ${phone} / ${hours}.`
+        : `${before} → ${phone} / ${hours}`,
+    });
+    return { ok: true as const, branch: mapBranch(updated) };
+  }
+
+  private async mustFindUser(id: string): Promise<User> {
+    const user = await this.prisma.user.findUnique({ where: { id } });
+    if (!user) throw new NotFoundException(`Unknown team member ${id}`);
+    return user;
+  }
+}

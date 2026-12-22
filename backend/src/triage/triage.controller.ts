@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import type { TriageCase } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { Roles } from '../auth/decorators/roles.decorator';
+import { RequireCapability } from '../auth/decorators/capability.decorator';
 import {
   EscalateTriageDto,
   OverrideUrgencyDto,
@@ -15,7 +15,7 @@ import { TriageService } from './triage.service';
  * (triageConfirm/triageOverride, lib/access.ts). The service re-checks.
  * Literal `agreement` is declared before `:id`.
  */
-@Roles('ADMIN', 'DOCTOR')
+@RequireCapability('triageConfirm')
 @Controller('triage')
 export class TriageController {
   constructor(private readonly triage: TriageService) {}
@@ -50,6 +50,7 @@ export class TriageController {
     return this.triage.recordVerdict(actor, id, dto);
   }
 
+  @RequireCapability('triageOverride')
   @Post(':id/override-urgency')
   overrideUrgency(
     @CurrentUser() actor: AuthenticatedUser,
@@ -59,6 +60,7 @@ export class TriageController {
     return this.triage.overrideUrgency(actor, id, dto);
   }
 
+  @RequireCapability('triageOverride')
   @Post(':id/escalate')
   escalate(
     @CurrentUser() actor: AuthenticatedUser,

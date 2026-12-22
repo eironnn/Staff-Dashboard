@@ -2,12 +2,15 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { AdminModule } from './admin/admin.module';
 import { AppointmentsModule } from './appointments/appointments.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { ClientsModule } from './clients/clients.module';
+import { CommsModule } from './comms/comms.module';
 import { CommerceModule } from './commerce/commerce.module';
 import { InboxModule } from './inbox/inbox.module';
+import { CapabilityGuard } from './auth/guards/capability.guard';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { RolesGuard } from './auth/guards/roles.guard';
 import { PetsModule } from './pets/pets.module';
@@ -31,11 +34,14 @@ import { TriageModule } from './triage/triage.module';
     TriageModule,
     InboxModule,
     CommerceModule,
+    CommsModule,
+    AdminModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
+    { provide: APP_GUARD, useClass: CapabilityGuard },
   ],
 })
 export class AppModule {}

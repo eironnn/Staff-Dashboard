@@ -4,6 +4,7 @@ import { AuthService, type AuthSession, type PublicUser } from './auth.service';
 import type { AuthenticatedUser } from './authenticated-user';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { Public } from './decorators/public.decorator';
+import { ChangePasswordDto } from '../admin/dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshDto } from './dto/refresh.dto';
 
@@ -33,6 +34,15 @@ export class AuthController {
     @Body() dto: Partial<RefreshDto>,
   ): Promise<void> {
     await this.auth.logout(user, dto?.refreshToken);
+  }
+
+  @Post('change-password')
+  @HttpCode(200)
+  changePassword(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ChangePasswordDto,
+  ): Promise<{ ok: true }> {
+    return this.auth.changePassword(user, dto.currentPassword, dto.newPassword);
   }
 
   @Get('me')

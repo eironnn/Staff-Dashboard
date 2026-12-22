@@ -1,9 +1,9 @@
 import {
   BadRequestException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { assertCapability } from '../access/capabilities';
 import type { Order, OrderLine, OrderStatus } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
@@ -181,7 +181,7 @@ export class OrdersService {
    * order was never deducted, so only the refund record is created.
    */
   async cancel(actor: AuthenticatedUser, id: string) {
-    this.assertCancelRefund(actor);
+    await this.assertCancelRefund(actor);
     const order = await this.mustFind(id);
     if (order.status === 'CANCELLED') {
       throw new BadRequestException(
@@ -242,7 +242,7 @@ export class OrdersService {
    * e.g. a historical seed refund) returns { ok: false }, never throws.
    */
   async undoCancel(actor: AuthenticatedUser, id: string) {
-    this.assertCancelRefund(actor);
+    await this.assertCancelRefund(actor);
     const order = await this.prisma.order.findUnique({
       where: { id },
       include: ORDER_INCLUDE,
@@ -298,12 +298,8 @@ export class OrdersService {
 
   // ---------------------------------------------------------------- helpers
 
-  private assertCancelRefund(actor: AuthenticatedUser): void {
-    if (actor.role !== 'ADMIN') {
-      throw new ForbiddenException(
-        'Only the admin can cancel or refund an order.',
-      );
-    }
+  private async assertCancelRefund(actor: AuthenticatedUser): Promise<void> {
+    await assertCapability(this.prisma, actor, 'ordersCancelRefund', 'Only the admin can cancel or refund an order.');
   }
 
   private async mustFind(id: string): Promise<OrderRow> {

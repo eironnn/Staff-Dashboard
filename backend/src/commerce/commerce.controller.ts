@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { Roles } from '../auth/decorators/roles.decorator';
+import { RequireCapability } from '../auth/decorators/capability.decorator';
 import { BillingService } from './billing.service';
 import {
   AddProductDto,
@@ -66,7 +66,7 @@ export class ProductsController {
     return this.inventory.deleteProduct(actor, id);
   }
 
-  @Roles('ADMIN', 'DOCTOR')
+  @RequireCapability('inventorySignoff')
   @Post(':id/sign-off')
   signOff(
     @CurrentUser() actor: AuthenticatedUser,
@@ -76,7 +76,7 @@ export class ProductsController {
     return this.inventory.signOffProduct(actor, id, dto);
   }
 
-  @Roles('ADMIN', 'DOCTOR')
+  @RequireCapability('inventorySignoff')
   @Post(':id/undo-sign-off')
   undoSignOff(
     @CurrentUser() actor: AuthenticatedUser,
@@ -219,13 +219,13 @@ export class OrdersController {
     return this.orders.undoPickup(actor, id);
   }
 
-  @Roles('ADMIN')
+  @RequireCapability('ordersCancelRefund')
   @Post(':id/cancel')
   cancel(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string) {
     return this.orders.cancel(actor, id);
   }
 
-  @Roles('ADMIN')
+  @RequireCapability('ordersCancelRefund')
   @Post(':id/undo-cancel')
   undoCancel(
     @CurrentUser() actor: AuthenticatedUser,
@@ -236,7 +236,7 @@ export class OrdersController {
 }
 
 /** Billing: Admin/Doctor only (billing capability). Service re-checks. */
-@Roles('ADMIN', 'DOCTOR')
+@RequireCapability('billing')
 @Controller('billing')
 export class BillingController {
   constructor(private readonly billing: BillingService) {}
