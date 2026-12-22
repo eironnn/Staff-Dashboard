@@ -1,6 +1,8 @@
 # CarePaws backend (NestJS API)
 
-Phase 1 thin slice: auth + staff + pets + appointments. Plan and security
+Phase 1: auth + staff + pets + appointments full lifecycle (booking
+create/reschedule/undo, check-in/queue, waitlist, recurring, availability).
+Plan and security
 rules: [`../docs/backend-phase-1-plan.md`](../docs/backend-phase-1-plan.md).
 
 Stack: NestJS 11 · Prisma 6 · Supabase Postgres · bcrypt + JWT
@@ -52,10 +54,24 @@ DIRECT_URL=postgresql://u:p@localhost:5432/db \
 | POST | `/auth/logout` | authenticated; optional `{ refreshToken }` |
 | GET | `/auth/me` | authenticated |
 | GET | `/pets`, `/pets/:id` | authenticated |
-| GET | `/appointments` | authenticated |
-| POST | `/appointments/:id/confirm` · `/decline` | Admin/Doctor any; Staff & Groomer own grooming only |
+| GET | `/appointments`, `/appointments/:id` | authenticated |
+| POST | `/appointments` | authenticated; creates REQUEST_PENDING, overlap-checked |
+| POST | `/appointments/:id/confirm` · `/decline` · `/undo-decision` | Admin/Doctor any; Staff & Groomer own grooming only |
+| POST | `/appointments/:id/reschedule` · `/undo-reschedule` | same decision rights; request-pending only |
+| POST | `/appointments/:id/check-in` · `/undo-check-in` | authenticated (checkin capability, all roles) |
+| GET | `/appointments/queue` | authenticated |
+| POST | `/appointments/queue/:entryId/advance` · `/undo-advance` | authenticated; Done auto-creates invoice |
+| GET/POST | `/appointments/waitlist` | authenticated; notify is in-app state only |
+| POST | `/appointments/waitlist/:id/notify` · `/unnotify`, DELETE `/waitlist/:id`, POST `/waitlist/restore` | authenticated |
+| GET | `/appointments/recurring-rules` | authenticated |
+| POST | `/appointments/recurring-rules/:id/pause` · `/resume` | Staff & Groomer grooming schedules only |
 | GET | `/staff` | Admin, Doctor |
+| GET | `/staff/:id/availability` | authenticated |
+| PUT | `/staff/:id/availability`, POST `/staff/:id/availability/restore` | own hours: Doctor/Staff; others': Admin only |
 | POST | `/staff/:id/deactivate` · `/reactivate` | Admin only; admin cannot be deactivated |
+
+No cancel/no-show/complete endpoint exists — the frontend lifecycle has
+none (decline is the cancel path; queue Done completes a visit).
 
 The frontend still runs in seed mode until module parity; do not deploy
 publicly before real auth is verified against the live database.

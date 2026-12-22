@@ -8,6 +8,7 @@ import type { User } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { toPublicUser, type PublicUser } from '../auth/auth.service';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
+import type { DayHoursDto } from './dto';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface StaffMemberView extends PublicUser {
@@ -101,9 +102,93 @@ export class StaffService {
     return toStaffView(updated);
   }
 
+  // ------------------------------------------------------------ availability
+
+  /** Weekly hours for one staff member (lib/data.ts getWeeklyHours). */
+  async getWeeklyHours(staffId: string): Promise<{ staffId: string; days: DayHoursDto[] }> {
+    await this.mustFind(staffId);
+    const row = await this.prisma.staffAvailability.findUnique({
+      where: { staffId },
+    });
+    if (!row) {
+      throw new NotFoundException(`No availability for staff ${staffId}.`);
+    }
+    return { staffId, days: row.days as unknown as DayHoursDto[] };
+  }
+
+  /**
+   * Replace a staff member's weekly hours (frontend updateWeeklyHours;
+   * restoreWeeklyHours is the same write with a caller snapshot).
+   * Rule (lib/access.ts): own hours need availabilityOwn (Doctor/Staff),
+   * anyone else's need availabilityOthers (Admin only). The admin is not
+   * clinical staff, so admin always takes the "others" branch.
+   */
+  async updateWeeklyHours(
+    actor: AuthenticatedUser,
+    staffId: string,
+    days: DayHoursDto[],
+  ): Promise<{ staffId: string; days: DayHoursDto[] }> {
+    this.assertCanEditAvailability(actor, staffId);
+    const target = await this.mustFind(staffId);
+    const normalized = normalizeDays(days);
+    await this.prisma.staffAvailability.upsert({
+      where: { staffId },
+      update: { days: normalized as never },
+      create: { staffId, days: normalized as never },
+    });
+    await this.audit.record({
+      actorId: actor.id,
+      actorName: actor.name,
+      action: 'Updated availability',
+      target: target.name,
+      detail: `Weekly hours for ${target.name} updated by ${actor.name}.`,
+    });
+    return { staffId, days: normalized };
+  }
+
+  private assertCanEditAvailability(
+    actor: AuthenticatedUser,
+    staffId: string,
+  ): void {
+    if (actor.role === 'ADMIN') return; // availabilityOthers
+    if (actor.id === staffId) return; // availabilityOwn
+    throw new ForbiddenException(
+      'Availability: edit others\u2019 hours is not available for your role.',
+    );
+  }
+
   private async mustFind(id: string): Promise<User> {
     const user = await this.prisma.user.findUnique({ where: { id } });
     if (!user) throw new NotFoundException('Staff member not found.');
     return user;
   }
+}
+
+/** Validate + sort a DayHours[] payload: exactly days 0-6 once each,
+ * every block start < end. Disabled days keep no blocks (frontend shape). */
+export function normalizeDays(days: DayHoursDto[]): DayHoursDto[] {
+  if (!Array.isArray(days) || days.length !== 7) {
+    throw new BadRequestException('Weekly hours must cover all 7 days.');
+  }
+  const seen = new Set<number>();
+  for (const d of days) {
+    if (seen.has(d.day)) {
+      throw new BadRequestException(`Duplicate day ${d.day} in weekly hours.`);
+    }
+    seen.add(d.day);
+    for (const b of d.blocks ?? []) {
+      if (b.start >= b.end) {
+        throw new BadRequestException(
+          `Time block ${b.start}-${b.end} must start before it ends.`,
+        );
+      }
+    }
+  }
+  return [...days]
+    .sort((a, b) => a.day - b.day)
+    .map((d) => ({
+      day: d.day,
+      enabled: d.enabled,
+      blocks: d.enabled ? d.blocks : [],
+    }));
 }

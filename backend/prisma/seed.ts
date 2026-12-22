@@ -170,6 +170,57 @@ async function main(): Promise<void> {
     },
   });
 
+  // Weekly hours mirroring the frontend seed (Mon-Sat doctor, Tue-Sat staff).
+  const fullWeek = (enabledDays: number[], start: string, end: string) =>
+    [0, 1, 2, 3, 4, 5, 6].map((day) => ({
+      day,
+      enabled: enabledDays.includes(day),
+      blocks: enabledDays.includes(day) ? [{ start, end }] : [],
+    }));
+  await prisma.staffAvailability.upsert({
+    where: { staffId: doctor.id },
+    update: {},
+    create: {
+      staffId: doctor.id,
+      days: fullWeek([0, 1, 2, 3, 4, 5], '09:00', '18:00'),
+    },
+  });
+  await prisma.staffAvailability.upsert({
+    where: { staffId: staff.id },
+    update: {},
+    create: {
+      staffId: staff.id,
+      days: fullWeek([1, 2, 3, 4, 5], '09:00', '17:00'),
+    },
+  });
+  await prisma.waitlistEntry.upsert({
+    where: { id: 'seed-waitlist-1' },
+    update: {},
+    create: {
+      id: 'seed-waitlist-1',
+      petName: 'Luna',
+      contact: '+63 917 555 0322',
+      note: 'Saturday morning grooming slot',
+    },
+  });
+  await prisma.recurringRule.upsert({
+    where: { id: 'seed-recurring-1' },
+    update: {},
+    create: {
+      id: 'seed-recurring-1',
+      label: 'Biscuit monthly checkup',
+      petId: biscuit.id,
+      serviceId: 'sv3',
+      serviceName: 'Health Checkup',
+      serviceKind: 'CLINICAL',
+      staffId: doctor.id,
+      weekday: 0,
+      time: '10:00',
+      frequency: 'BIWEEKLY',
+      status: 'ACTIVE',
+    },
+  });
+
   console.log(
     `Seeded admin=${admin.email} doctor=${doctor.email} staff=${staff.email} (exactly one admin).`,
   );

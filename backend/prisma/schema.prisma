@@ -81,6 +81,8 @@ model User {
   updatedAt            DateTime         @updatedAt
   refreshTokens        RefreshToken[]
   appointments         Appointment[]    @relation("AppointmentStaff")
+  recurringRules       RecurringRule[]  @relation("RecurringRuleStaff")
+  availability         StaffAvailability?
   auditEntries         AuditEntry[]
 
   @@index([role])
@@ -128,6 +130,7 @@ model Pet {
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
   appointments      Appointment[]
+  recurringRules    RecurringRule[]
 
   @@index([ownerEmail])
 }
@@ -152,12 +155,145 @@ model Appointment {
   groomingIntake  Json?
   cancelNote      String?
   recurringRuleId String?
+  /// Start time before the latest reschedule, so undo can restore it
+  /// server-side (frontend undoRescheduleBooking takes it from the caller;
+  /// the API accepts either, preferring an explicit originalStart).
+  previousStart   DateTime?
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
+  waitingEntry    WaitingEntry?
 
   @@index([staffId, start])
   @@index([status])
   @@index([petId])
+}
+
+/// lib/data.ts QueueStage: Waiting → In room → Done.
+enum QueueStage {
+  WAITING
+  IN_ROOM
+  DONE
+}
+
+/// Checked-in appointment on the waiting-room board (lib/data.ts
+/// WaitingEntry). One entry per appointment; queue numbers are assigned
+/// max+1 at check-in, mirroring the frontend action.
+model WaitingEntry {
+  id            String      @id @default(cuid())
+  appointmentId String      @unique
+  appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  queueNumber   Int
+  stage         QueueStage  @default(WAITING)
+  checkedInAt   DateTime    @default(now())
+  /// Invoice auto-created when the visit reached Done (frontend Phase C).
+  invoiceId     String?     @unique
+  invoice       Invoice?    @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([queueNumber])
+  @@index([stage])
+}
+
+/// Waitlist entry for a fully booked day (lib/data.ts WaitlistEntry).
+/// "notified" is in-app state only until real SMS/push lands.
+model WaitlistEntry {
+  id        String   @id @default(cuid())
+  petName   String
+  contact   String
+  note      String?
+  notified  Boolean  @default(false)
+  addedAt   DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([addedAt])
+}
+
+/// Weekly hours (lib/data.ts StaffAvailability): days is DayHours[]
+/// (day 0=Monday … 6=Sunday, enabled, blocks of 24h "HH:MM" ranges),
+/// validated in the service layer before it is stored as JSON.
+model StaffAvailability {
+  id        String   @id @default(cuid())
+  staffId   String   @unique
+  staff     User     @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  days      Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// lib/data.ts RecurringFrequency.
+enum RecurringFrequency {
+  WEEKLY
+  BIWEEKLY
+}
+
+enum RecurringStatus {
+  ACTIVE
+  PAUSED
+}
+
+/// Recurring appointment template (lib/data.ts RecurringRule). Occurrence
+/// generation stays a read-side projection; pause stops generating.
+model RecurringRule {
+  id           String             @id @default(cuid())
+  label        String
+  petId        String
+  pet          Pet                @relation(fields: [petId], references: [id], onDelete: Cascade)
+  serviceId    String
+  serviceName  String
+  serviceKind  ServiceKind
+  staffId      String
+  staff        User               @relation("RecurringRuleStaff", fields: [staffId], references: [id])
+  /// 0 = Monday … 6 = Sunday (matches frontend WEEKDAY_LABEL).
+  weekday      Int
+  /// 24h 'HH:MM' clinic-local (Asia/Manila).
+  time         String
+  frequency    RecurringFrequency
+  status       RecurringStatus    @default(ACTIVE)
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  @@index([staffId])
+  @@index([status])
+}
+
+/// lib/data.ts InvoiceStatus.
+enum InvoiceStatus {
+  PAID
+  UNPAID
+  OVERDUE
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  GCASH
+}
+
+/// Per-visit invoice (lib/data.ts Invoice). Pulled forward from the
+/// commerce module because queue Done auto-creates one (frontend Phase C)
+/// and undoing Done must refuse while it is paid. Owner fields are
+/// denormalized from Pet until the clients module lands; amount is whole
+/// Philippine pesos, the appointment's own price.
+model Invoice {
+  id            String         @id @default(cuid())
+  petName       String
+  ownerName     String
+  ownerEmail    String?
+  /// YYYY-MM-DD visit date (clinic-local).
+  visitDate     String
+  description   String
+  amount        Int
+  status        InvoiceStatus  @default(UNPAID)
+  issuedAt      DateTime       @default(now())
+  dueAt         DateTime
+  paidAt        DateTime?
+  method        PaymentMethod?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  waitingEntry  WaitingEntry?
+
+  @@index([status])
 }
 
 /// Append-only activity log (lib/data.ts AuditEntry). Written on every mutation.

@@ -42,7 +42,7 @@ Android / Flutter clients (later) ──────────┼─► NestJS
 
 ## Thin-slice scope (this branch)
 
-Models: `User` (staff member + login; role `ADMIN`/`DOCTOR`/`STAFF_GROOMER`,
+Models (thin slice): `User` (staff member + login; role `ADMIN`/`DOCTOR`/`STAFF_GROOMER`,
 clinical role, status `ACTIVE`/`INVITED`/`DEACTIVATED`, permission-overrides
 JSON), `RefreshToken` (hashed, family id, rotation/revocation), `Pet`
 (+ owner fields), `Appointment` (status enum mirroring frontend `ApptStatus`,
@@ -80,9 +80,17 @@ Endpoints:
 ## Module migration order (remaining ~70 frontend actions)
 
 1. **Phase 1 (this branch):** auth, staff, pets (read), appointments
-   (read + confirm/decline).
-2. Appointments full lifecycle: reschedule, check-in/queue, waitlist,
-   recurring rules, availability.
+   (read + confirm/decline). ✅ done (`e0fc92a`)
+2. Appointments full lifecycle: create booking (overlap-checked,
+   REQUEST_PENDING), reschedule + undo, decision undo, check-in/queue
+   (+ undo; Done auto-creates the visit invoice, undo refused while
+   paid), waitlist (join/notify/unnotify/remove/restore), recurring
+   pause/resume, weekly-hours availability (self-only vs admin).
+   ✅ done — models added: `WaitingEntry`, `WaitlistEntry`,
+   `StaffAvailability`, `RecurringRule`, `Invoice` (pulled forward from
+   commerce for queue-Done parity); `Appointment.previousStart` stores
+   the pre-reschedule start. No cancel/no-show/complete endpoint: the
+   frontend lifecycle has none.
 3. Patients/clients write paths: register client, visit notes, vaccinations,
    reminders.
 4. Triage + inbox threads (AI service integration point).
