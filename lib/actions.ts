@@ -1,8 +1,9 @@
 'use server';
 
-// Staff mutations against the seed store (lib/data.ts `__store`).
-// Seed-stage only: the store resets on redeploy. When a backend exists,
-// these bodies become API/DB calls with the same signatures.
+// Staff mutations. Production (default): lib/api-actions.ts against the
+// live NestJS API (Module 7). The seed_* bodies below run only under
+// CAREPAWS_DATA_MODE=seed (Vitest), preserving the 277 seed-store tests;
+// the exported wrappers at the bottom dispatch by mode.
 
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
@@ -83,12 +84,12 @@ import {
   PERMISSION_MATRIX,
   requireAdmin,
   visibleNotifications,
-  type AccessRole,
   type Capability,
 } from './access';
 import { DEMO_ROLE_COOKIE } from './session';
 import { consumeLastChange, recordInverse, refresh } from './undo';
 import { apiLogin, apiLogout, apiPost, seedMode } from './api';
+import * as apiActions from './api-actions';
 
 /**
  * Drop the shell undo offer without reversing anything. The client calls
@@ -179,7 +180,7 @@ function findAppointment(id: string): Appointment {
 }
 
 /** Confirm a booking request. Only requestPending appointments can be confirmed. */
-export async function confirmBooking(id: string): Promise<void> {
+async function seed_confirmBooking(id: string): Promise<void> {
   const a = findAppointment(id);
   await requireBookingDecision(a);
   if (a.status !== 'requestPending') {
@@ -197,7 +198,7 @@ export async function confirmBooking(id: string): Promise<void> {
 }
 
 /** Decline a booking request. Only requestPending appointments can be declined. */
-export async function declineBooking(id: string, reason?: string): Promise<void> {
+async function seed_declineBooking(id: string, reason?: string): Promise<void> {
   const a = findAppointment(id);
   await requireBookingDecision(a);
   if (a.status !== 'requestPending') {
@@ -232,7 +233,7 @@ function snapTriageVerdict(t: TriageCase): void {
  * Record a staff verdict on a triage case. A case can only be reviewed once —
  * reviewing an already-reviewed case throws.
  */
-export async function recordVerdict(
+async function seed_recordVerdict(
   id: string,
   verdict: Verdict,
   note: string,
@@ -262,7 +263,7 @@ export async function recordVerdict(
 /** Append a staff reply to a thread and mark it read. Throws on unknown thread.
  * Returns the created message so the UI can offer Delete (the honest
  * reversal of a sent reply — a sent message cannot be unsent). */
-export async function sendStaffReply(
+async function seed_sendStaffReply(
   threadId: string,
   text: string,
   author: ChatAuthor,
@@ -289,7 +290,7 @@ export async function sendStaffReply(
 }
 
 /** Reschedule a booking request to a new start time (ISO local string). */
-export async function rescheduleBooking(id: string, newStart: string): Promise<void> {
+async function seed_rescheduleBooking(id: string, newStart: string): Promise<void> {
   const a = findAppointment(id);
   await requireBookingDecision(a);
   if (a.status !== 'requestPending') {
@@ -313,7 +314,7 @@ export async function rescheduleBooking(id: string, newStart: string): Promise<v
  * at reschedule time (rescheduling back is the revert mechanism — the store
  * keeps no time history). Only requestPending appointments can be restored.
  */
-export async function undoRescheduleBooking(id: string, originalStart: string): Promise<void> {
+async function seed_undoRescheduleBooking(id: string, originalStart: string): Promise<void> {
   const a = findAppointment(id);
   await requireBookingDecision(a);
   if (a.status !== 'requestPending') {
@@ -325,7 +326,7 @@ export async function undoRescheduleBooking(id: string, originalStart: string): 
 }
 
 /** Undo a confirm/decline decision: back to requestPending. */
-export async function undoBookingDecision(id: string): Promise<void> {
+async function seed_undoBookingDecision(id: string): Promise<void> {
   const a = findAppointment(id);
   await requireBookingDecision(a);
   if (a.status !== 'confirmed' && a.status !== 'cancelled') {
@@ -338,7 +339,7 @@ export async function undoBookingDecision(id: string): Promise<void> {
 }
 
 /** Override a triage case's urgency and record an adjusted verdict. */
-export async function overrideUrgency(
+async function seed_overrideUrgency(
   id: string,
   urgency: TriageCase['urgency'],
   note: string,
@@ -378,7 +379,7 @@ function tomorrowAtTen(): string {
  * Escalate a triage case. 'booking' creates a booking request for the pet and
  * records an adjusted verdict; 'callback' records the verdict with a callback note.
  */
-export async function escalateTriage(
+async function seed_escalateTriage(
   id: string,
   kind: 'booking' | 'callback',
   note: string,
@@ -429,7 +430,7 @@ export async function escalateTriage(
  * restored case so the caller can display the restored urgency (previously
  * void, so pages patched only reviewStatus/verdict fields and kept showing
  * the overridden urgency). Callers that ignore the value are unaffected. */
-export async function undoTriageVerdict(id: string): Promise<TriageCase> {
+async function seed_undoTriageVerdict(id: string): Promise<TriageCase> {
   await requireAnyCapability(['triageConfirm', 'triageOverride']);
   const t = findTriageCase(id);
   if (t.reviewStatus !== 'reviewed') {
@@ -512,7 +513,7 @@ function restockOrderLines(orderId: string): StockAdjustment[] {
 /** Advance an order one step: paid → preparing → readyForPickup → pickedUp.
  * Reaching pickedUp deducts stock (same as verifyPickupCode). Returns the
  * deduction summary so the UI can name the stock update. */
-export async function advanceOrder(id: string): Promise<{
+async function seed_advanceOrder(id: string): Promise<{
   order: Order;
   deducted: StockAdjustment[];
   skipped: string[];
@@ -547,7 +548,7 @@ export async function advanceOrder(id: string): Promise<{
 
 /** Step an order back one advance step (preparing → paid, ready → preparing).
  * Picked-up orders use undoPickupOrder instead, so stock is restored. */
-export async function stepBackOrder(id: string): Promise<{ order: Order }> {
+async function seed_stepBackOrder(id: string): Promise<{ order: Order }> {
   await requireCapability('ordersAdvance');
   const o = getOrder(id);
   const i = (ORDER_FLOW as readonly string[]).indexOf(o.status);
@@ -566,7 +567,7 @@ export async function stepBackOrder(id: string): Promise<{ order: Order }> {
 /** Complete handoff when the customer reads back the right pickup code.
  * Deducts stock (see deductOrderStock) and returns the summary for the
  * confirmation message. */
-export async function verifyPickupCode(
+async function seed_verifyPickupCode(
   id: string,
   code: string,
 ): Promise<{ order: Order; deducted: StockAdjustment[]; skipped: string[] }> {
@@ -592,7 +593,7 @@ export async function verifyPickupCode(
  * order was verified from an earlier step) and the deducted stock is
  * restored. Returns the restored lines for the confirmation message.
  */
-export async function undoPickupOrder(id: string): Promise<{
+async function seed_undoPickupOrder(id: string): Promise<{
   order: Order;
   deducted: StockAdjustment[];
 }> {
@@ -617,7 +618,7 @@ export async function undoPickupOrder(id: string): Promise<{
  * posted to Billing's refund history for the order total, so Billing
  * totals move with the order.
  */
-export async function cancelOrder(id: string): Promise<{ refund: Refund; order: Order }> {
+async function seed_cancelOrder(id: string): Promise<{ refund: Refund; order: Order }> {
   await requireCapability('ordersCancelRefund');
   const o = getOrder(id);
   if (o.status === 'cancelled') {
@@ -653,7 +654,7 @@ export async function cancelOrder(id: string): Promise<{ refund: Refund; order: 
  * cancelled) gets a graceful failure, never a thrown server-action error
  * that production redacts into a minified error page.
  */
-export async function undoCancelOrder(id: string): Promise<
+async function seed_undoCancelOrder(id: string): Promise<
   | { ok: true; status: string; order: Order; refundId?: string }
   | { ok: false; error: string }
 > {
@@ -688,7 +689,7 @@ export async function undoCancelOrder(id: string): Promise<
 // ---------------------------------------------------------------- inbox
 
 /** Assign a thread to a staff member. */
-export async function assignThread(threadId: string, staffId: string): Promise<void> {
+async function seed_assignThread(threadId: string, staffId: string): Promise<void> {
   await requireCapability('inbox');
   const t = __store.threads.find((x) => x.id === threadId);
   if (!t) throw new Error(`Unknown thread ${threadId}`);
@@ -708,7 +709,7 @@ export async function assignThread(threadId: string, staffId: string): Promise<v
 // ---------------------------------------------------------------- availability
 
 /** Replace a staff member's weekly hours. */
-export async function updateWeeklyHours(
+async function seed_updateWeeklyHours(
   staffId: string,
   days: { day: number; enabled: boolean; blocks: { start: string; end: string }[] }[],
 ): Promise<void> {
@@ -745,7 +746,7 @@ function applyWeeklyHours(
  * the §1.2 matrix (inventorySignoff); the signer must be a vet staff member.
  * Returns the updated product so the client sets state from the return value.
  */
-export async function signOffProduct(id: string, staffId: string): Promise<Product> {
+async function seed_signOffProduct(id: string, staffId: string): Promise<Product> {
   const actor = await currentActor();
   if (!can(actor.role, 'inventorySignoff'))
     throw new Error('Only a vet or admin can sign off a restricted product.');
@@ -774,7 +775,7 @@ export async function signOffProduct(id: string, staffId: string): Promise<Produ
  * per the result contract for actions reachable from a stale UI.
  * signOffProduct writes no audit entry, so neither does the reverse.
  */
-export async function undoSignOffProduct(
+async function seed_undoSignOffProduct(
   id: string,
 ): Promise<{ ok: true; product: Product } | { ok: false; error: string }> {
   const actor = await currentActor();
@@ -809,7 +810,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
  * product shows up in Expiry watch immediately. Returns the product and the
  * created batch (if any) so the client sets state from the return value.
  */
-export async function addProduct(input: {
+async function seed_addProduct(input: {
   name: string;
   need: string;
   /** Phase L category; when absent, mapped from the legacy need label. */
@@ -871,7 +872,7 @@ function findPurchaseOrder(id: string): PurchaseOrder | undefined {
  * Create a purchase order. Starts as a draft; `sendPurchaseOrder` sends it
  * to the supplier. All three roles can manage inventory (§1.2).
  */
-export async function createPurchaseOrder(input: {
+async function seed_createPurchaseOrder(input: {
   supplierId: string;
   lines: { productId: string; qty: number; unitPrice: number }[];
 }): Promise<{ ok: true; po: PurchaseOrder } | { ok: false; error: string }> {
@@ -913,7 +914,7 @@ export async function createPurchaseOrder(input: {
 }
 
 /** Send a draft PO to the supplier. The UI's 5s Undo calls unsendPurchaseOrder. */
-export async function sendPurchaseOrder(
+async function seed_sendPurchaseOrder(
   id: string,
 ): Promise<{ ok: true; po: PurchaseOrder } | { ok: false; error: string }> {
   await requireCapability('inventoryManage');
@@ -928,7 +929,7 @@ export async function sendPurchaseOrder(
 }
 
 /** Return a sent PO to draft (Undo of sendPurchaseOrder). */
-export async function unsendPurchaseOrder(
+async function seed_unsendPurchaseOrder(
   id: string,
 ): Promise<{ ok: true; po: PurchaseOrder } | { ok: false; error: string }> {
   await requireCapability('inventoryManage');
@@ -946,7 +947,7 @@ export async function unsendPurchaseOrder(
  * UI offers 5s Undo via unmarkPurchaseOrderReceived. Returns the touched
  * products so the client sets state from the return value.
  */
-export async function markPurchaseOrderReceived(
+async function seed_markPurchaseOrderReceived(
   id: string,
 ): Promise<
   | { ok: true; po: PurchaseOrder; products: Product[] }
@@ -978,7 +979,7 @@ export async function markPurchaseOrderReceived(
 }
 
 /** Undo of mark received: subtracts the quantities, back to sent. */
-export async function unmarkPurchaseOrderReceived(
+async function seed_unmarkPurchaseOrderReceived(
   id: string,
 ): Promise<
   | { ok: true; po: PurchaseOrder; products: Product[] }
@@ -1010,7 +1011,7 @@ export async function unmarkPurchaseOrderReceived(
  * the shell control can bring the draft back after a refresh. Same
  * access as createPurchaseOrder (all three roles, §1.2).
  */
-export async function deletePurchaseOrder(
+async function seed_deletePurchaseOrder(
   id: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   await requireCapability('inventoryManage');
@@ -1041,7 +1042,7 @@ export async function deletePurchaseOrder(
 
 /** Re-insert a deleted draft PO (Undo of deletePurchaseOrder). Same
  * pattern as restoreReminder: a duplicate restore fails gracefully. */
-export async function restorePurchaseOrder(
+async function seed_restorePurchaseOrder(
   po: PurchaseOrder,
 ): Promise<{ ok: true; po: PurchaseOrder } | { ok: false; error: string }> {
   await requireCapability('inventoryManage');
@@ -1095,7 +1096,7 @@ function validateTemplateInput(input: {
  * Create a message template. All three roles manage reminders (§1.2).
  * Returns the template so the client sets state from the return value.
  */
-export async function createTemplate(input: {
+async function seed_createTemplate(input: {
   name: string;
   channel: TemplateChannel;
   category: string;
@@ -1127,7 +1128,7 @@ export async function createTemplate(input: {
 }
 
 /** Update a template (name / channel / category / body). */
-export async function updateTemplate(
+async function seed_updateTemplate(
   id: string,
   patch: {
     name?: string;
@@ -1155,7 +1156,7 @@ export async function updateTemplate(
 }
 
 /** Delete a template. The UI's 5s Undo calls restoreTemplate. */
-export async function deleteTemplate(
+async function seed_deleteTemplate(
   id: string,
 ): Promise<
   | { ok: true; template: MessageTemplate }
@@ -1177,7 +1178,7 @@ export async function deleteTemplate(
 }
 
 /** Re-insert a deleted template (Undo of deleteTemplate). */
-export async function restoreTemplate(
+async function seed_restoreTemplate(
   template: MessageTemplate,
 ): Promise<
   | { ok: true; template: MessageTemplate }
@@ -1196,7 +1197,7 @@ export async function restoreTemplate(
 /** Toggle a notification preference. Legacy clinic-wide keys; the Settings
  * UI now uses the per-role `updateNotificationPref` below. Kept working
  * (covered by phase2-actions tests). Admin only. */
-export async function updateNotification(
+async function seed_updateNotification(
   key: 'bookingRequests' | 'triageAlerts' | 'pickupReady',
   value: boolean,
 ): Promise<void> {
@@ -1214,7 +1215,7 @@ export async function updateNotification(
 }
 
 /** Update clinic profile fields. Admin only (plan §1.2: settingsClinic). */
-export async function updateClinicProfile(
+async function seed_updateClinicProfile(
   patch: Partial<{ name: string; phone: string; address: string; hours: string }>,
 ): Promise<void> {
   await assertAdmin();
@@ -1227,7 +1228,7 @@ export async function updateClinicProfile(
 }
 
 /** Update booking preferences. Admin only (plan §1.2: settingsClinic). */
-export async function updateBookingPrefs(patch: Partial<{ slotMinutes: number; reminderLeadHours: number }>): Promise<void> {
+async function seed_updateBookingPrefs(patch: Partial<{ slotMinutes: number; reminderLeadHours: number }>): Promise<void> {
   await assertAdmin();
   const prev = Object.fromEntries(
     Object.keys(patch).map((k) => [k, settings.booking[k as keyof typeof patch]]),
@@ -1250,7 +1251,7 @@ function assertNotificationKind(kind: unknown): asserts kind is NotificationKind
  * Returns the role's updated preference record so the client sets state
  * from the action result (no re-read of the store).
  */
-export async function updateNotificationPref(
+async function seed_updateNotificationPref(
   kind: NotificationKind,
   value: boolean,
 ): Promise<Record<NotificationKind, boolean>> {
@@ -1277,7 +1278,7 @@ export async function updateNotificationPref(
  * path is `restoreNotificationPrefs` with the snapshot the UI kept.
  * Returns the role's updated record for client state.
  */
-export async function resetNotificationPrefs(): Promise<
+async function seed_resetNotificationPrefs(): Promise<
   Record<NotificationKind, boolean>
 > {
   await requireCapability('settingsSelf');
@@ -1312,7 +1313,7 @@ export async function resetNotificationPrefs(): Promise<
  * unknown or partial payloads throw instead of silently merging.
  * Returns the role's updated record for client state.
  */
-export async function restoreNotificationPrefs(
+async function seed_restoreNotificationPrefs(
   prefs: Record<NotificationKind, boolean>,
 ): Promise<Record<NotificationKind, boolean>> {
   await requireCapability('settingsSelf');
@@ -1339,7 +1340,7 @@ export async function restoreNotificationPrefs(
  * (team management stays in /admin/team). Returns the updated profile so
  * the client sets state from the action result.
  */
-export async function updateOwnProfile(patch: {
+async function seed_updateOwnProfile(patch: {
   name?: string;
   email?: string;
   phone?: string;
@@ -1479,7 +1480,7 @@ let inviteSeq = 0;
  * the admin role can never be granted. Returns the created member so the
  * UI can Undo (revokeInvite) without re-reading the store.
  */
-export async function inviteStaffMember(input: {
+async function seed_inviteStaffMember(input: {
   name: string;
   email: string;
   accessRole: ClinicalRole;
@@ -1522,7 +1523,7 @@ export async function inviteStaffMember(input: {
 }
 
 /** Revoke a pending invite (the Undo of inviteStaffMember). */
-export async function revokeInvite(id: string): Promise<void> {
+async function seed_revokeInvite(id: string): Promise<void> {
   const me = await assertAdmin();
   const i = __store.teamMembers.findIndex((m) => m.id === id);
   if (i < 0) throw new Error(`Unknown team member ${id}`);
@@ -1544,7 +1545,7 @@ export async function revokeInvite(id: string): Promise<void> {
  * Deactivate a team member. Blocked while inbox threads are assigned to
  * them — the UI prompts reassignment first; the action re-checks.
  */
-export async function deactivateStaffMember(id: string): Promise<void> {
+async function seed_deactivateStaffMember(id: string): Promise<void> {
   const me = await assertAdmin();
   const m = findTeamMember(id);
   guardNotAdminTarget(me, m);
@@ -1573,7 +1574,7 @@ export async function deactivateStaffMember(id: string): Promise<void> {
 }
 
 /** Reactivate a deactivated member (also the Undo of deactivateStaffMember). */
-export async function reactivateStaffMember(id: string): Promise<void> {
+async function seed_reactivateStaffMember(id: string): Promise<void> {
   const me = await assertAdmin();
   const m = findTeamMember(id);
   guardNotAdminTarget(me, m);
@@ -1590,7 +1591,7 @@ export async function reactivateStaffMember(id: string): Promise<void> {
 }
 
 /** Change a member's clinical role (vet/vetAssistant/groomer — never admin). */
-export async function updateStaffClinicalRole(
+async function seed_updateStaffClinicalRole(
   id: string,
   role: StaffRole,
 ): Promise<void> {
@@ -1633,7 +1634,7 @@ async function applyStaffClinicalRole(
 const CLINICAL_ROLES: readonly ClinicalRole[] = ['vet', 'staffGroomer'];
 
 /** Threads assigned to a staff member — read for the admin reassignment prompt. */
-export async function getAssignedThreads(staffId: string): Promise<Thread[]> {
+async function seed_getAssignedThreads(staffId: string): Promise<Thread[]> {
   await assertAdmin();
   return getThreadsAssignedTo(staffId);
 }
@@ -1645,7 +1646,7 @@ export async function getAssignedThreads(staffId: string): Promise<Thread[]> {
  * the UI shows the same block before saving. Pass `{ undo: true }` for
  * the 5-second Undo path (restores the previous set).
  */
-export async function savePermissions(
+async function seed_savePermissions(
   input: Record<string, { vet?: boolean; staffGroomer?: boolean }>,
   opts?: { undo?: boolean },
 ): Promise<void> {
@@ -1736,7 +1737,7 @@ let announcementSeq = 0;
  * (plan §1.2), so there is no admin guard — every action still writes an
  * audit entry.
  */
-export async function saveAnnouncementDraft(input: {
+async function seed_saveAnnouncementDraft(input: {
   title: string;
   body: string;
   audience: Announcement['audience'];
@@ -1774,7 +1775,7 @@ export async function saveAnnouncementDraft(input: {
  * datetime-local input, 'YYYY-MM-DDTHH:MM'). Sending a scheduled item
  * still goes through sendAnnouncement.
  */
-export async function scheduleAnnouncement(id: string, at: string): Promise<Announcement> {
+async function seed_scheduleAnnouncement(id: string, at: string): Promise<Announcement> {
   await requireCapability('announcements');
   const me = await currentActor();
   const a = findAnnouncement(id);
@@ -1797,7 +1798,7 @@ export async function scheduleAnnouncement(id: string, at: string): Promise<Anno
 }
 
 /** Undo a schedule: scheduled → draft. Returns the updated announcement. */
-export async function unscheduleAnnouncement(id: string): Promise<Announcement> {
+async function seed_unscheduleAnnouncement(id: string): Promise<Announcement> {
   await requireCapability('announcements');
   const me = await currentActor();
   const a = findAnnouncement(id);
@@ -1814,7 +1815,7 @@ export async function unscheduleAnnouncement(id: string): Promise<Announcement> 
  * Send now (draft or scheduled → sent). Demo: the send is recorded, not
  * delivered — the page carries the "Demo" footnote.
  */
-export async function sendAnnouncement(id: string): Promise<Announcement> {
+async function seed_sendAnnouncement(id: string): Promise<Announcement> {
   await requireCapability('announcements');
   const me = await currentActor();
   const a = findAnnouncement(id);
@@ -1836,7 +1837,7 @@ export async function sendAnnouncement(id: string): Promise<Announcement> {
 }
 
 /** Undo a send: sent → draft (the test-facing undo path). Returns the updated announcement. */
-export async function undoSendAnnouncement(id: string): Promise<Announcement> {
+async function seed_undoSendAnnouncement(id: string): Promise<Announcement> {
   await requireCapability('announcements');
   const me = await currentActor();
   const a = findAnnouncement(id);
@@ -1851,7 +1852,7 @@ export async function undoSendAnnouncement(id: string): Promise<Announcement> {
 
 /** Delete a draft or scheduled announcement (confirm + Undo in the UI).
  * Returns the removed announcement so the client can update its list. */
-export async function deleteAnnouncement(id: string): Promise<Announcement> {
+async function seed_deleteAnnouncement(id: string): Promise<Announcement> {
   await requireCapability('announcements');
   const me = await currentActor();
   const i = __store.announcements.findIndex((x) => x.id === id);
@@ -1873,7 +1874,7 @@ export async function deleteAnnouncement(id: string): Promise<Announcement> {
 
 /** Restore a deleted announcement — the Undo of deleteAnnouncement.
  * Returns the restored announcement so the client can update its list. */
-export async function restoreAnnouncement(
+async function seed_restoreAnnouncement(
   snapshot: Announcement,
 ): Promise<Announcement> {
   await requireCapability('announcements');
@@ -1898,7 +1899,7 @@ function findNotification(id: string): ClinicNotification {
 /** Mark one notification read (guarded to the current role's scope).
  * Returns the updated notification so the client can set state from the
  * action result instead of re-reading its bundle-local copy. */
-export async function markNotificationRead(id: string): Promise<ClinicNotification> {
+async function seed_markNotificationRead(id: string): Promise<ClinicNotification> {
   const me = await currentActor();
   const n = findNotification(id);
   if (!notificationVisible(me.role, n))
@@ -1914,7 +1915,7 @@ export async function markNotificationRead(id: string): Promise<ClinicNotificati
 
 /** Mark every notification visible to the current role as read. Returns
  * the role's updated notification list (newest first) for client state. */
-export async function markAllNotificationsRead(): Promise<ClinicNotification[]> {
+async function seed_markAllNotificationsRead(): Promise<ClinicNotification[]> {
   const me = await currentActor();
   const unreadIds = __store.notifications
     .filter((n) => notificationVisible(me.role, n) && !n.read)
@@ -1953,7 +1954,7 @@ function findWaitingEntry(id: string): WaitingEntry {
  * actions), while truly exceptional cases still throw. Returns the entry
  * and the appointment so the client sets state from the action result.
  */
-export async function checkInAppointment(
+async function seed_checkInAppointment(
   id: string,
 ): Promise<
   | { ok: true; entry: WaitingEntry; appointment: Appointment }
@@ -1992,7 +1993,7 @@ export async function checkInAppointment(
 }
 
 /** Undo a check-in: the appointment leaves the waiting-room board. */
-export async function undoCheckIn(id: string): Promise<Appointment> {
+async function seed_undoCheckIn(id: string): Promise<Appointment> {
   await requireCapability('checkin');
   const i = __store.waitingEntries.findIndex((w) => w.appointmentId === id);
   if (i < 0) throw new Error('That appointment is not checked in.');
@@ -2016,7 +2017,7 @@ export async function undoCheckIn(id: string): Promise<Appointment> {
  * rise by derivation (outstandingTotal / getInvoices). The invoice id is
  * recorded on the waiting entry so completing the visit is undoable.
  */
-export async function advanceQueue(
+async function seed_advanceQueue(
   entryId: string,
   stage: QueueStage,
 ): Promise<
@@ -2085,7 +2086,7 @@ export async function advanceQueue(
  * In room → Waiting. This is the reversal for both "Call in" and
  * "Mark done".
  */
-export async function undoQueueAdvance(
+async function seed_undoQueueAdvance(
   entryId: string,
 ): Promise<{ ok: true; entry: WaitingEntry } | { ok: false; error: string }> {
   await requireCapability('checkin');
@@ -2115,7 +2116,7 @@ export async function undoQueueAdvance(
  * Validation failures return { ok: false, error }; success returns the
  * created entry for client state.
  */
-export async function joinWaitlist(input: {
+async function seed_joinWaitlist(input: {
   petName: string;
   contact: string;
   note?: string;
@@ -2145,7 +2146,7 @@ export async function joinWaitlist(input: {
  * Mark a waitlist entry as notified. Demo: recorded only — no SMS is sent;
  * the page carries the demo label.
  */
-export async function notifyWaitlist(id: string): Promise<WaitlistEntry> {
+async function seed_notifyWaitlist(id: string): Promise<WaitlistEntry> {
   await requireCapability('checkin');
   const w = __store.waitlist.find((x) => x.id === id);
   if (!w) throw new Error(`Unknown waitlist entry ${id}`);
@@ -2176,7 +2177,7 @@ function assertSpecies(v: unknown): asserts v is Species {
  * action throws are redacted in production). Returns the created owner so
  * the client sets state from the action result (no re-read of the store).
  */
-export async function registerClient(input: {
+async function seed_registerClient(input: {
   name: string;
   phone: string;
   email?: string;
@@ -2247,7 +2248,7 @@ export async function registerClient(input: {
 }
 
 /** Undo a registration: removes the owner and its first pet (if any). */
-export async function undoRegisterClient(id: string): Promise<void> {
+async function seed_undoRegisterClient(id: string): Promise<void> {
   await requireCapability('clients');
   const i = __store.owners.findIndex((o) => o.id === id);
   if (i < 0) throw new Error(`Unknown client ${id}`);
@@ -2285,7 +2286,7 @@ function findInvoice(id: string): Invoice {
  * throw. Success returns the updated invoice for client state (the 5s
  * Undo calls unmarkInvoicePaid).
  */
-export async function markInvoicePaid(
+async function seed_markInvoicePaid(
   id: string,
   method: PaymentMethod = 'cash',
 ): Promise<{ ok: true; invoice: Invoice } | { ok: false; error: string }> {
@@ -2304,7 +2305,7 @@ export async function markInvoicePaid(
 }
 
 /** Undo a mark-paid: back to unpaid. Returns the updated invoice. */
-export async function unmarkInvoicePaid(id: string): Promise<Invoice> {
+async function seed_unmarkInvoicePaid(id: string): Promise<Invoice> {
   await assertBilling();
   const i = findInvoice(id);
   if (i.status !== 'paid') throw new Error('That invoice is not paid.');
@@ -2322,7 +2323,7 @@ export async function unmarkInvoicePaid(id: string): Promise<Invoice> {
  * throw. Success returns the new day-close record for client state (the
  * 5s Undo calls reopenDay).
  */
-export async function closeDay(): Promise<
+async function seed_closeDay(): Promise<
   { ok: true; dayClose: DayClose } | { ok: false; error: string }
 > {
   const me = await assertBilling();
@@ -2337,7 +2338,7 @@ export async function closeDay(): Promise<
  * Reopen the day (the Undo of closeDay). Same { ok, error } contract as
  * closeDay so a stale UI can't hit a redacted minified error.
  */
-export async function reopenDay(): Promise<{ ok: true } | { ok: false; error: string }> {
+async function seed_reopenDay(): Promise<{ ok: true } | { ok: false; error: string }> {
   await assertBilling();
   if (!__store.dayClose) return { ok: false, error: 'The day is not closed.' };
   __store.dayClose = null;
@@ -2381,7 +2382,7 @@ let visitNoteSeq = 0;
  * Add a SOAP visit note to a pet's medical record. Vet/admin only
  * (plan §1.2 matrix). Returns the created note for client state.
  */
-export async function addVisitNote(
+async function seed_addVisitNote(
   petId: string,
   input: VisitNoteInput,
 ): Promise<{ ok: true; note: VisitNote } | { ok: false; error: string }> {
@@ -2411,7 +2412,7 @@ export async function addVisitNote(
  * Edit an existing visit note. Vet/admin only. Same { ok, error } contract;
  * the UI keeps the previous note for the 5-second Undo.
  */
-export async function updateVisitNote(
+async function seed_updateVisitNote(
   petId: string,
   noteId: string,
   input: VisitNoteInput,
@@ -2457,7 +2458,7 @@ export async function updateVisitNote(
 /**
  * Delete a visit note — the Undo path of addVisitNote. Vet/admin only.
  */
-export async function deleteVisitNote(
+async function seed_deleteVisitNote(
   petId: string,
   noteId: string,
 ): Promise<{ ok: true }> {
@@ -2494,7 +2495,7 @@ let reminderSeq = 0;
  * Nothing external sends in this seed-backed stage; real SMS/push
  * delivery arrives with the backend.
  */
-export async function createReminder(input: {
+async function seed_createReminder(input: {
   petId: string;
   type: ReminderType;
   label: string;
@@ -2546,7 +2547,7 @@ function findReminder(id: string): Reminder | undefined {
  * Send a reminder. Demo: recorded locally — nothing is actually sent; the
  * /reminders page carries the demo label.
  */
-export async function sendReminder(
+async function seed_sendReminder(
   id: string,
 ): Promise<{ ok: true; reminder: Reminder } | { ok: false; error: string }> {
   await requireCapability('reminders');
@@ -2560,7 +2561,7 @@ export async function sendReminder(
 }
 
 /** Undo a send: sent → pending again. */
-export async function reopenReminder(
+async function seed_reopenReminder(
   id: string,
 ): Promise<{ ok: true; reminder: Reminder } | { ok: false; error: string }> {
   await requireCapability('reminders');
@@ -2583,7 +2584,7 @@ function findRecurringRule(id: string): RecurringRule | undefined {
  * Pause a recurring rule: occurrences stop generating. The 5-second Undo
  * in the UI calls resumeRecurring.
  */
-export async function pauseRecurring(
+async function seed_pauseRecurring(
   id: string,
 ): Promise<{ ok: true; rule: RecurringRule } | { ok: false; error: string }> {
   const r = findRecurringRule(id);
@@ -2599,7 +2600,7 @@ export async function pauseRecurring(
 /**
  * Resume a paused rule (also the Undo of pauseRecurring).
  */
-export async function resumeRecurring(
+async function seed_resumeRecurring(
   id: string,
 ): Promise<{ ok: true; rule: RecurringRule } | { ok: false; error: string }> {
   const r = findRecurringRule(id);
@@ -2624,7 +2625,7 @@ type LeaveDecision = { ok: true; request: LeaveRequest } | { ok: false; error: s
  * Approve or decline a leave / shift-swap request (admin only). Logged to the
  * audit trail. The 5-second Undo in the UI calls restoreLeaveRequest.
  */
-export async function decideLeaveRequest(
+async function seed_decideLeaveRequest(
   id: string,
   decision: 'approved' | 'declined',
 ): Promise<LeaveDecision> {
@@ -2660,7 +2661,7 @@ export async function decideLeaveRequest(
  * Revert a leave decision back to pending (admin only) — the Undo of
  * decideLeaveRequest. Also logged.
  */
-export async function restoreLeaveRequest(id: string): Promise<LeaveDecision> {
+async function seed_restoreLeaveRequest(id: string): Promise<LeaveDecision> {
   const me = await assertAdmin();
   const r = findLeaveRequest(id);
   if (!r) return { ok: false, error: `Unknown request ${id}.` };
@@ -2688,7 +2689,7 @@ export interface CsvExport {
 }
 
 /** Clients: name, phone, pets, visits, lifetime spend, no-shows. */
-export async function exportClientsCsv(): Promise<CsvExport> {
+async function seed_exportClientsCsv(): Promise<CsvExport> {
   await assertAdmin();
   const rows = getOwners().map((o) => [
     o.name,
@@ -2713,7 +2714,7 @@ export async function exportClientsCsv(): Promise<CsvExport> {
  * in this export, matching the end-of-day total). The row amounts sum to
  * exactly 24850 in the seed.
  */
-export async function exportRevenueCsv(): Promise<CsvExport> {
+async function seed_exportRevenueCsv(): Promise<CsvExport> {
   await assertAdmin();
   const rows = getInvoices()
     .filter((i) => i.status === 'paid')
@@ -2737,7 +2738,7 @@ export async function exportRevenueCsv(): Promise<CsvExport> {
 }
 
 /** Inventory: product, category, price, stock, plus one row per batch. */
-export async function exportInventoryCsv(): Promise<CsvExport> {
+async function seed_exportInventoryCsv(): Promise<CsvExport> {
   await assertAdmin();
   const rows: (string | number)[][] = [];
   for (const p of getProducts()) {
@@ -2768,7 +2769,7 @@ type BranchUpdate = { ok: true; branch: Branch } | { ok: false; error: string };
  * Edit a branch's phone and hours (admin only). Low-stakes edit: logged to
  * the audit trail, no Undo (the previous value stays in the audit detail).
  */
-export async function updateBranch(
+async function seed_updateBranch(
   id: string,
   input: { phone: string; hours: string },
 ): Promise<BranchUpdate> {
@@ -2808,7 +2809,7 @@ export async function updateBranch(
 /** Restore a staff member's weekly hours to a caller-supplied snapshot
  * (the Undo of updateWeeklyHours: presets, Clear week, day toggles,
  * copy-to-all-days, and time-block changes all save through it). */
-export async function restoreWeeklyHours(
+async function seed_restoreWeeklyHours(
   staffId: string,
   days: { day: number; enabled: boolean; blocks: { start: string; end: string }[] }[],
 ): Promise<void> {
@@ -2820,7 +2821,7 @@ export async function restoreWeeklyHours(
 /** Adjust a product's stock by delta (negative allowed); never below 0.
  * The Undo of a +/− stock change is the same call with the opposite delta.
  * Returns the updated product for client state. */
-export async function adjustStock(
+async function seed_adjustStock(
   productId: string,
   delta: number,
 ): Promise<{ ok: true; product: Product } | { ok: false; error: string }> {
@@ -2847,7 +2848,7 @@ export async function adjustStock(
 }
 
 /** Delete a product (the Undo of addProduct) plus its batches. */
-export async function deleteProduct(
+async function seed_deleteProduct(
   id: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   await requireCapability('inventoryManage');
@@ -2861,7 +2862,7 @@ export async function deleteProduct(
 
 /** Edit a product. The Undo of an edit re-calls this with the previous
  * values snapshotted by the caller. Returns the updated product. */
-export async function updateProduct(
+async function seed_updateProduct(
   id: string,
   patch: { name?: string; price?: number; stock?: number; need?: string; category?: string },
 ): Promise<{ ok: true; product: Product } | { ok: false; error: string }> {
@@ -2899,7 +2900,7 @@ export async function updateProduct(
 
 /** Revert a branch edit to caller-snapshotted phone/hours (admin only).
  * Logged like the edit itself. */
-export async function restoreBranch(
+async function seed_restoreBranch(
   id: string,
   phone: string,
   hours: string,
@@ -2916,7 +2917,7 @@ export async function restoreBranch(
 
 /** Revert a team member's clinical role to its previous value (admin only;
  * never admin — the guard in updateStaffClinicalRole applies to callers). */
-export async function restoreStaffClinicalRole(
+async function seed_restoreStaffClinicalRole(
   id: string,
   prevRole: StaffRole,
 ): Promise<void> {
@@ -2924,7 +2925,7 @@ export async function restoreStaffClinicalRole(
 }
 
 /** Mark one notification unread again (role-guarded like mark read). */
-export async function unmarkNotificationRead(id: string): Promise<ClinicNotification> {
+async function seed_unmarkNotificationRead(id: string): Promise<ClinicNotification> {
   const me = await currentActor();
   const n = findNotification(id);
   if (!notificationVisible(me.role, n))
@@ -2937,7 +2938,7 @@ export async function unmarkNotificationRead(id: string): Promise<ClinicNotifica
 /** Mark the given notifications unread again — the Undo of
  * markAllNotificationsRead, called with the ids that were unread before
  * the mark-all (snapshotted by the caller). Returns the role's list. */
-export async function restoreNotificationsUnread(ids: string[]): Promise<ClinicNotification[]> {
+async function seed_restoreNotificationsUnread(ids: string[]): Promise<ClinicNotification[]> {
   const me = await currentActor();
   for (const id of ids) {
     const n = __store.notifications.find((x) => x.id === id);
@@ -2953,7 +2954,7 @@ export async function restoreNotificationsUnread(ids: string[]): Promise<ClinicN
  * last message falls back to the previous message; deleting a thread's
  * only message is refused (lastMessage is required by the data model).
  */
-export async function deleteStaffReply(
+async function seed_deleteStaffReply(
   threadId: string,
   messageId: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -2988,7 +2989,7 @@ export async function deleteStaffReply(
 
 /** Re-insert a deleted reply exactly as it was (Undo of deleteStaffReply).
  *  Duplicate restore fails gracefully, restoreReminder pattern. */
-export async function restoreStaffReply(
+async function seed_restoreStaffReply(
   message: ThreadMessage,
 ): Promise<{ ok: true; message: ThreadMessage } | { ok: false; error: string }> {
   await requireCapability('inbox');
@@ -3009,7 +3010,7 @@ export async function restoreStaffReply(
 }
 
 /** Clear a thread's assignment (Undo of assignThread when there was none). */
-export async function unassignThread(threadId: string): Promise<void> {
+async function seed_unassignThread(threadId: string): Promise<void> {
   await requireCapability('inbox');
   const t = __store.threads.find((x) => x.id === threadId);
   if (!t) throw new Error(`Unknown thread ${threadId}`);
@@ -3019,7 +3020,7 @@ export async function unassignThread(threadId: string): Promise<void> {
 }
 
 /** Restore a thread's assignment to a caller-snapshotted assignee (or none). */
-export async function restoreThreadAssignment(
+async function seed_restoreThreadAssignment(
   threadId: string,
   assigneeId: string | null,
 ): Promise<void> {
@@ -3036,7 +3037,7 @@ export async function restoreThreadAssignment(
  * Reminders list). Sent reminders can also be deleted; reopenReminder
  * remains the Undo of a send. Records a restore descriptor so the shell
  * control can bring it back after a refresh. */
-export async function deleteReminder(
+async function seed_deleteReminder(
   id: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   await requireCapability('reminders');
@@ -3050,7 +3051,7 @@ export async function deleteReminder(
 
 /** Re-insert a deleted reminder (Undo of deleteReminder). Same pattern as
  * restoreTemplate: a duplicate restore fails gracefully. */
-export async function restoreReminder(
+async function seed_restoreReminder(
   reminder: Reminder,
 ): Promise<{ ok: true; reminder: Reminder } | { ok: false; error: string }> {
   await requireCapability('reminders');
@@ -3065,7 +3066,7 @@ export async function restoreReminder(
 /** Remove a waitlist entry (the Undo of joinWaitlist; also the direct
  *  Remove on the Check-in board — records an exact-restore descriptor
  *  so an accidental Remove is never final, audit item 5). */
-export async function removeWaitlistEntry(
+async function seed_removeWaitlistEntry(
   id: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   await requireCapability('checkin');
@@ -3086,7 +3087,7 @@ export async function removeWaitlistEntry(
 /** Re-insert a removed waitlist entry exactly (same id, notified flag,
  *  addedAt — Undo of removeWaitlistEntry). Duplicate restore fails
  *  gracefully, restoreReminder pattern. */
-export async function restoreWaitlistEntry(
+async function seed_restoreWaitlistEntry(
   entry: WaitlistEntry,
 ): Promise<{ ok: true; entry: WaitlistEntry } | { ok: false; error: string }> {
   await requireCapability('checkin');
@@ -3099,7 +3100,7 @@ export async function restoreWaitlistEntry(
 }
 
 /** Mark a waitlist entry not-notified again (the Undo of notifyWaitlist). */
-export async function unnotifyWaitlist(id: string): Promise<WaitlistEntry> {
+async function seed_unnotifyWaitlist(id: string): Promise<WaitlistEntry> {
   await requireCapability('checkin');
   const w = __store.waitlist.find((x) => x.id === id);
   if (!w) throw new Error(`Unknown waitlist entry ${id}`);
@@ -3225,4 +3226,301 @@ export async function undoLastChange(): Promise<
     // change recorded mid-dispatch keeps its own offer.
     if (__store.lastChange === slot) slot.consumed = true;
   }
+}
+
+// ------------------------------------------------- Module 7 dispatch
+// Exported actions: API in production, seed bodies in tests.
+export async function confirmBooking(...args: Parameters<typeof seed_confirmBooking>): ReturnType<typeof seed_confirmBooking> {
+  return seedMode() ? seed_confirmBooking(...args) : (apiActions.confirmBooking as typeof seed_confirmBooking)(...args);
+}
+export async function declineBooking(...args: Parameters<typeof seed_declineBooking>): ReturnType<typeof seed_declineBooking> {
+  return seedMode() ? seed_declineBooking(...args) : (apiActions.declineBooking as typeof seed_declineBooking)(...args);
+}
+export async function recordVerdict(...args: Parameters<typeof seed_recordVerdict>): ReturnType<typeof seed_recordVerdict> {
+  return seedMode() ? seed_recordVerdict(...args) : (apiActions.recordVerdict as typeof seed_recordVerdict)(...args);
+}
+export async function sendStaffReply(...args: Parameters<typeof seed_sendStaffReply>): ReturnType<typeof seed_sendStaffReply> {
+  return seedMode() ? seed_sendStaffReply(...args) : (apiActions.sendStaffReply as typeof seed_sendStaffReply)(...args);
+}
+export async function rescheduleBooking(...args: Parameters<typeof seed_rescheduleBooking>): ReturnType<typeof seed_rescheduleBooking> {
+  return seedMode() ? seed_rescheduleBooking(...args) : (apiActions.rescheduleBooking as typeof seed_rescheduleBooking)(...args);
+}
+export async function undoRescheduleBooking(...args: Parameters<typeof seed_undoRescheduleBooking>): ReturnType<typeof seed_undoRescheduleBooking> {
+  return seedMode() ? seed_undoRescheduleBooking(...args) : (apiActions.undoRescheduleBooking as typeof seed_undoRescheduleBooking)(...args);
+}
+export async function undoBookingDecision(...args: Parameters<typeof seed_undoBookingDecision>): ReturnType<typeof seed_undoBookingDecision> {
+  return seedMode() ? seed_undoBookingDecision(...args) : (apiActions.undoBookingDecision as typeof seed_undoBookingDecision)(...args);
+}
+export async function overrideUrgency(...args: Parameters<typeof seed_overrideUrgency>): ReturnType<typeof seed_overrideUrgency> {
+  return seedMode() ? seed_overrideUrgency(...args) : (apiActions.overrideUrgency as typeof seed_overrideUrgency)(...args);
+}
+export async function escalateTriage(...args: Parameters<typeof seed_escalateTriage>): ReturnType<typeof seed_escalateTriage> {
+  return seedMode() ? seed_escalateTriage(...args) : (apiActions.escalateTriage as typeof seed_escalateTriage)(...args);
+}
+export async function undoTriageVerdict(...args: Parameters<typeof seed_undoTriageVerdict>): ReturnType<typeof seed_undoTriageVerdict> {
+  return seedMode() ? seed_undoTriageVerdict(...args) : (apiActions.undoTriageVerdict as typeof seed_undoTriageVerdict)(...args);
+}
+export async function advanceOrder(...args: Parameters<typeof seed_advanceOrder>): ReturnType<typeof seed_advanceOrder> {
+  return seedMode() ? seed_advanceOrder(...args) : (apiActions.advanceOrder as typeof seed_advanceOrder)(...args);
+}
+export async function stepBackOrder(...args: Parameters<typeof seed_stepBackOrder>): ReturnType<typeof seed_stepBackOrder> {
+  return seedMode() ? seed_stepBackOrder(...args) : (apiActions.stepBackOrder as typeof seed_stepBackOrder)(...args);
+}
+export async function verifyPickupCode(...args: Parameters<typeof seed_verifyPickupCode>): ReturnType<typeof seed_verifyPickupCode> {
+  return seedMode() ? seed_verifyPickupCode(...args) : (apiActions.verifyPickupCode as typeof seed_verifyPickupCode)(...args);
+}
+export async function undoPickupOrder(...args: Parameters<typeof seed_undoPickupOrder>): ReturnType<typeof seed_undoPickupOrder> {
+  return seedMode() ? seed_undoPickupOrder(...args) : (apiActions.undoPickupOrder as typeof seed_undoPickupOrder)(...args);
+}
+export async function cancelOrder(...args: Parameters<typeof seed_cancelOrder>): ReturnType<typeof seed_cancelOrder> {
+  return seedMode() ? seed_cancelOrder(...args) : (apiActions.cancelOrder as typeof seed_cancelOrder)(...args);
+}
+export async function undoCancelOrder(...args: Parameters<typeof seed_undoCancelOrder>): ReturnType<typeof seed_undoCancelOrder> {
+  return seedMode() ? seed_undoCancelOrder(...args) : (apiActions.undoCancelOrder as typeof seed_undoCancelOrder)(...args);
+}
+export async function assignThread(...args: Parameters<typeof seed_assignThread>): ReturnType<typeof seed_assignThread> {
+  return seedMode() ? seed_assignThread(...args) : (apiActions.assignThread as typeof seed_assignThread)(...args);
+}
+export async function updateWeeklyHours(...args: Parameters<typeof seed_updateWeeklyHours>): ReturnType<typeof seed_updateWeeklyHours> {
+  return seedMode() ? seed_updateWeeklyHours(...args) : (apiActions.updateWeeklyHours as typeof seed_updateWeeklyHours)(...args);
+}
+export async function signOffProduct(...args: Parameters<typeof seed_signOffProduct>): ReturnType<typeof seed_signOffProduct> {
+  return seedMode() ? seed_signOffProduct(...args) : (apiActions.signOffProduct as typeof seed_signOffProduct)(...args);
+}
+export async function undoSignOffProduct(...args: Parameters<typeof seed_undoSignOffProduct>): ReturnType<typeof seed_undoSignOffProduct> {
+  return seedMode() ? seed_undoSignOffProduct(...args) : (apiActions.undoSignOffProduct as typeof seed_undoSignOffProduct)(...args);
+}
+export async function addProduct(...args: Parameters<typeof seed_addProduct>): ReturnType<typeof seed_addProduct> {
+  return seedMode() ? seed_addProduct(...args) : (apiActions.addProduct as typeof seed_addProduct)(...args);
+}
+export async function createPurchaseOrder(...args: Parameters<typeof seed_createPurchaseOrder>): ReturnType<typeof seed_createPurchaseOrder> {
+  return seedMode() ? seed_createPurchaseOrder(...args) : (apiActions.createPurchaseOrder as typeof seed_createPurchaseOrder)(...args);
+}
+export async function sendPurchaseOrder(...args: Parameters<typeof seed_sendPurchaseOrder>): ReturnType<typeof seed_sendPurchaseOrder> {
+  return seedMode() ? seed_sendPurchaseOrder(...args) : (apiActions.sendPurchaseOrder as typeof seed_sendPurchaseOrder)(...args);
+}
+export async function unsendPurchaseOrder(...args: Parameters<typeof seed_unsendPurchaseOrder>): ReturnType<typeof seed_unsendPurchaseOrder> {
+  return seedMode() ? seed_unsendPurchaseOrder(...args) : (apiActions.unsendPurchaseOrder as typeof seed_unsendPurchaseOrder)(...args);
+}
+export async function markPurchaseOrderReceived(...args: Parameters<typeof seed_markPurchaseOrderReceived>): ReturnType<typeof seed_markPurchaseOrderReceived> {
+  return seedMode() ? seed_markPurchaseOrderReceived(...args) : (apiActions.markPurchaseOrderReceived as typeof seed_markPurchaseOrderReceived)(...args);
+}
+export async function unmarkPurchaseOrderReceived(...args: Parameters<typeof seed_unmarkPurchaseOrderReceived>): ReturnType<typeof seed_unmarkPurchaseOrderReceived> {
+  return seedMode() ? seed_unmarkPurchaseOrderReceived(...args) : (apiActions.unmarkPurchaseOrderReceived as typeof seed_unmarkPurchaseOrderReceived)(...args);
+}
+export async function deletePurchaseOrder(...args: Parameters<typeof seed_deletePurchaseOrder>): ReturnType<typeof seed_deletePurchaseOrder> {
+  return seedMode() ? seed_deletePurchaseOrder(...args) : (apiActions.deletePurchaseOrder as typeof seed_deletePurchaseOrder)(...args);
+}
+export async function restorePurchaseOrder(...args: Parameters<typeof seed_restorePurchaseOrder>): ReturnType<typeof seed_restorePurchaseOrder> {
+  return seedMode() ? seed_restorePurchaseOrder(...args) : (apiActions.restorePurchaseOrder as typeof seed_restorePurchaseOrder)(...args);
+}
+export async function createTemplate(...args: Parameters<typeof seed_createTemplate>): ReturnType<typeof seed_createTemplate> {
+  return seedMode() ? seed_createTemplate(...args) : (apiActions.createTemplate as typeof seed_createTemplate)(...args);
+}
+export async function updateTemplate(...args: Parameters<typeof seed_updateTemplate>): ReturnType<typeof seed_updateTemplate> {
+  return seedMode() ? seed_updateTemplate(...args) : (apiActions.updateTemplate as typeof seed_updateTemplate)(...args);
+}
+export async function deleteTemplate(...args: Parameters<typeof seed_deleteTemplate>): ReturnType<typeof seed_deleteTemplate> {
+  return seedMode() ? seed_deleteTemplate(...args) : (apiActions.deleteTemplate as typeof seed_deleteTemplate)(...args);
+}
+export async function restoreTemplate(...args: Parameters<typeof seed_restoreTemplate>): ReturnType<typeof seed_restoreTemplate> {
+  return seedMode() ? seed_restoreTemplate(...args) : (apiActions.restoreTemplate as typeof seed_restoreTemplate)(...args);
+}
+export async function updateNotification(...args: Parameters<typeof seed_updateNotification>): ReturnType<typeof seed_updateNotification> {
+  return seedMode() ? seed_updateNotification(...args) : (apiActions.updateNotification as typeof seed_updateNotification)(...args);
+}
+export async function updateClinicProfile(...args: Parameters<typeof seed_updateClinicProfile>): ReturnType<typeof seed_updateClinicProfile> {
+  return seedMode() ? seed_updateClinicProfile(...args) : (apiActions.updateClinicProfile as typeof seed_updateClinicProfile)(...args);
+}
+export async function updateBookingPrefs(...args: Parameters<typeof seed_updateBookingPrefs>): ReturnType<typeof seed_updateBookingPrefs> {
+  return seedMode() ? seed_updateBookingPrefs(...args) : (apiActions.updateBookingPrefs as typeof seed_updateBookingPrefs)(...args);
+}
+export async function updateNotificationPref(...args: Parameters<typeof seed_updateNotificationPref>): ReturnType<typeof seed_updateNotificationPref> {
+  return seedMode() ? seed_updateNotificationPref(...args) : (apiActions.updateNotificationPref as typeof seed_updateNotificationPref)(...args);
+}
+export async function resetNotificationPrefs(...args: Parameters<typeof seed_resetNotificationPrefs>): ReturnType<typeof seed_resetNotificationPrefs> {
+  return seedMode() ? seed_resetNotificationPrefs(...args) : (apiActions.resetNotificationPrefs as typeof seed_resetNotificationPrefs)(...args);
+}
+export async function restoreNotificationPrefs(...args: Parameters<typeof seed_restoreNotificationPrefs>): ReturnType<typeof seed_restoreNotificationPrefs> {
+  return seedMode() ? seed_restoreNotificationPrefs(...args) : (apiActions.restoreNotificationPrefs as typeof seed_restoreNotificationPrefs)(...args);
+}
+export async function updateOwnProfile(...args: Parameters<typeof seed_updateOwnProfile>): ReturnType<typeof seed_updateOwnProfile> {
+  return seedMode() ? seed_updateOwnProfile(...args) : (apiActions.updateOwnProfile as typeof seed_updateOwnProfile)(...args);
+}
+export async function inviteStaffMember(...args: Parameters<typeof seed_inviteStaffMember>): ReturnType<typeof seed_inviteStaffMember> {
+  return seedMode() ? seed_inviteStaffMember(...args) : (apiActions.inviteStaffMember as typeof seed_inviteStaffMember)(...args);
+}
+export async function revokeInvite(...args: Parameters<typeof seed_revokeInvite>): ReturnType<typeof seed_revokeInvite> {
+  return seedMode() ? seed_revokeInvite(...args) : (apiActions.revokeInvite as typeof seed_revokeInvite)(...args);
+}
+export async function deactivateStaffMember(...args: Parameters<typeof seed_deactivateStaffMember>): ReturnType<typeof seed_deactivateStaffMember> {
+  return seedMode() ? seed_deactivateStaffMember(...args) : (apiActions.deactivateStaffMember as typeof seed_deactivateStaffMember)(...args);
+}
+export async function reactivateStaffMember(...args: Parameters<typeof seed_reactivateStaffMember>): ReturnType<typeof seed_reactivateStaffMember> {
+  return seedMode() ? seed_reactivateStaffMember(...args) : (apiActions.reactivateStaffMember as typeof seed_reactivateStaffMember)(...args);
+}
+export async function updateStaffClinicalRole(...args: Parameters<typeof seed_updateStaffClinicalRole>): ReturnType<typeof seed_updateStaffClinicalRole> {
+  return seedMode() ? seed_updateStaffClinicalRole(...args) : (apiActions.updateStaffClinicalRole as typeof seed_updateStaffClinicalRole)(...args);
+}
+export async function getAssignedThreads(...args: Parameters<typeof seed_getAssignedThreads>): ReturnType<typeof seed_getAssignedThreads> {
+  return seedMode() ? seed_getAssignedThreads(...args) : (apiActions.getAssignedThreads as typeof seed_getAssignedThreads)(...args);
+}
+export async function savePermissions(...args: Parameters<typeof seed_savePermissions>): ReturnType<typeof seed_savePermissions> {
+  return seedMode() ? seed_savePermissions(...args) : (apiActions.savePermissions as typeof seed_savePermissions)(...args);
+}
+export async function saveAnnouncementDraft(...args: Parameters<typeof seed_saveAnnouncementDraft>): ReturnType<typeof seed_saveAnnouncementDraft> {
+  return seedMode() ? seed_saveAnnouncementDraft(...args) : (apiActions.saveAnnouncementDraft as typeof seed_saveAnnouncementDraft)(...args);
+}
+export async function scheduleAnnouncement(...args: Parameters<typeof seed_scheduleAnnouncement>): ReturnType<typeof seed_scheduleAnnouncement> {
+  return seedMode() ? seed_scheduleAnnouncement(...args) : (apiActions.scheduleAnnouncement as typeof seed_scheduleAnnouncement)(...args);
+}
+export async function unscheduleAnnouncement(...args: Parameters<typeof seed_unscheduleAnnouncement>): ReturnType<typeof seed_unscheduleAnnouncement> {
+  return seedMode() ? seed_unscheduleAnnouncement(...args) : (apiActions.unscheduleAnnouncement as typeof seed_unscheduleAnnouncement)(...args);
+}
+export async function sendAnnouncement(...args: Parameters<typeof seed_sendAnnouncement>): ReturnType<typeof seed_sendAnnouncement> {
+  return seedMode() ? seed_sendAnnouncement(...args) : (apiActions.sendAnnouncement as typeof seed_sendAnnouncement)(...args);
+}
+export async function undoSendAnnouncement(...args: Parameters<typeof seed_undoSendAnnouncement>): ReturnType<typeof seed_undoSendAnnouncement> {
+  return seedMode() ? seed_undoSendAnnouncement(...args) : (apiActions.undoSendAnnouncement as typeof seed_undoSendAnnouncement)(...args);
+}
+export async function deleteAnnouncement(...args: Parameters<typeof seed_deleteAnnouncement>): ReturnType<typeof seed_deleteAnnouncement> {
+  return seedMode() ? seed_deleteAnnouncement(...args) : (apiActions.deleteAnnouncement as typeof seed_deleteAnnouncement)(...args);
+}
+export async function restoreAnnouncement(...args: Parameters<typeof seed_restoreAnnouncement>): ReturnType<typeof seed_restoreAnnouncement> {
+  return seedMode() ? seed_restoreAnnouncement(...args) : (apiActions.restoreAnnouncement as typeof seed_restoreAnnouncement)(...args);
+}
+export async function markNotificationRead(...args: Parameters<typeof seed_markNotificationRead>): ReturnType<typeof seed_markNotificationRead> {
+  return seedMode() ? seed_markNotificationRead(...args) : (apiActions.markNotificationRead as typeof seed_markNotificationRead)(...args);
+}
+export async function markAllNotificationsRead(...args: Parameters<typeof seed_markAllNotificationsRead>): ReturnType<typeof seed_markAllNotificationsRead> {
+  return seedMode() ? seed_markAllNotificationsRead(...args) : (apiActions.markAllNotificationsRead as typeof seed_markAllNotificationsRead)(...args);
+}
+export async function checkInAppointment(...args: Parameters<typeof seed_checkInAppointment>): ReturnType<typeof seed_checkInAppointment> {
+  return seedMode() ? seed_checkInAppointment(...args) : (apiActions.checkInAppointment as typeof seed_checkInAppointment)(...args);
+}
+export async function undoCheckIn(...args: Parameters<typeof seed_undoCheckIn>): ReturnType<typeof seed_undoCheckIn> {
+  return seedMode() ? seed_undoCheckIn(...args) : (apiActions.undoCheckIn as typeof seed_undoCheckIn)(...args);
+}
+export async function advanceQueue(...args: Parameters<typeof seed_advanceQueue>): ReturnType<typeof seed_advanceQueue> {
+  return seedMode() ? seed_advanceQueue(...args) : (apiActions.advanceQueue as typeof seed_advanceQueue)(...args);
+}
+export async function undoQueueAdvance(...args: Parameters<typeof seed_undoQueueAdvance>): ReturnType<typeof seed_undoQueueAdvance> {
+  return seedMode() ? seed_undoQueueAdvance(...args) : (apiActions.undoQueueAdvance as typeof seed_undoQueueAdvance)(...args);
+}
+export async function joinWaitlist(...args: Parameters<typeof seed_joinWaitlist>): ReturnType<typeof seed_joinWaitlist> {
+  return seedMode() ? seed_joinWaitlist(...args) : (apiActions.joinWaitlist as typeof seed_joinWaitlist)(...args);
+}
+export async function notifyWaitlist(...args: Parameters<typeof seed_notifyWaitlist>): ReturnType<typeof seed_notifyWaitlist> {
+  return seedMode() ? seed_notifyWaitlist(...args) : (apiActions.notifyWaitlist as typeof seed_notifyWaitlist)(...args);
+}
+export async function registerClient(...args: Parameters<typeof seed_registerClient>): ReturnType<typeof seed_registerClient> {
+  return seedMode() ? seed_registerClient(...args) : (apiActions.registerClient as typeof seed_registerClient)(...args);
+}
+export async function undoRegisterClient(...args: Parameters<typeof seed_undoRegisterClient>): ReturnType<typeof seed_undoRegisterClient> {
+  return seedMode() ? seed_undoRegisterClient(...args) : (apiActions.undoRegisterClient as typeof seed_undoRegisterClient)(...args);
+}
+export async function markInvoicePaid(...args: Parameters<typeof seed_markInvoicePaid>): ReturnType<typeof seed_markInvoicePaid> {
+  return seedMode() ? seed_markInvoicePaid(...args) : (apiActions.markInvoicePaid as typeof seed_markInvoicePaid)(...args);
+}
+export async function unmarkInvoicePaid(...args: Parameters<typeof seed_unmarkInvoicePaid>): ReturnType<typeof seed_unmarkInvoicePaid> {
+  return seedMode() ? seed_unmarkInvoicePaid(...args) : (apiActions.unmarkInvoicePaid as typeof seed_unmarkInvoicePaid)(...args);
+}
+export async function closeDay(...args: Parameters<typeof seed_closeDay>): ReturnType<typeof seed_closeDay> {
+  return seedMode() ? seed_closeDay(...args) : (apiActions.closeDay as typeof seed_closeDay)(...args);
+}
+export async function reopenDay(...args: Parameters<typeof seed_reopenDay>): ReturnType<typeof seed_reopenDay> {
+  return seedMode() ? seed_reopenDay(...args) : (apiActions.reopenDay as typeof seed_reopenDay)(...args);
+}
+export async function addVisitNote(...args: Parameters<typeof seed_addVisitNote>): ReturnType<typeof seed_addVisitNote> {
+  return seedMode() ? seed_addVisitNote(...args) : (apiActions.addVisitNote as typeof seed_addVisitNote)(...args);
+}
+export async function updateVisitNote(...args: Parameters<typeof seed_updateVisitNote>): ReturnType<typeof seed_updateVisitNote> {
+  return seedMode() ? seed_updateVisitNote(...args) : (apiActions.updateVisitNote as typeof seed_updateVisitNote)(...args);
+}
+export async function deleteVisitNote(...args: Parameters<typeof seed_deleteVisitNote>): ReturnType<typeof seed_deleteVisitNote> {
+  return seedMode() ? seed_deleteVisitNote(...args) : (apiActions.deleteVisitNote as typeof seed_deleteVisitNote)(...args);
+}
+export async function createReminder(...args: Parameters<typeof seed_createReminder>): ReturnType<typeof seed_createReminder> {
+  return seedMode() ? seed_createReminder(...args) : (apiActions.createReminder as typeof seed_createReminder)(...args);
+}
+export async function sendReminder(...args: Parameters<typeof seed_sendReminder>): ReturnType<typeof seed_sendReminder> {
+  return seedMode() ? seed_sendReminder(...args) : (apiActions.sendReminder as typeof seed_sendReminder)(...args);
+}
+export async function reopenReminder(...args: Parameters<typeof seed_reopenReminder>): ReturnType<typeof seed_reopenReminder> {
+  return seedMode() ? seed_reopenReminder(...args) : (apiActions.reopenReminder as typeof seed_reopenReminder)(...args);
+}
+export async function pauseRecurring(...args: Parameters<typeof seed_pauseRecurring>): ReturnType<typeof seed_pauseRecurring> {
+  return seedMode() ? seed_pauseRecurring(...args) : (apiActions.pauseRecurring as typeof seed_pauseRecurring)(...args);
+}
+export async function resumeRecurring(...args: Parameters<typeof seed_resumeRecurring>): ReturnType<typeof seed_resumeRecurring> {
+  return seedMode() ? seed_resumeRecurring(...args) : (apiActions.resumeRecurring as typeof seed_resumeRecurring)(...args);
+}
+export async function decideLeaveRequest(...args: Parameters<typeof seed_decideLeaveRequest>): ReturnType<typeof seed_decideLeaveRequest> {
+  return seedMode() ? seed_decideLeaveRequest(...args) : (apiActions.decideLeaveRequest as typeof seed_decideLeaveRequest)(...args);
+}
+export async function restoreLeaveRequest(...args: Parameters<typeof seed_restoreLeaveRequest>): ReturnType<typeof seed_restoreLeaveRequest> {
+  return seedMode() ? seed_restoreLeaveRequest(...args) : (apiActions.restoreLeaveRequest as typeof seed_restoreLeaveRequest)(...args);
+}
+export async function exportClientsCsv(...args: Parameters<typeof seed_exportClientsCsv>): ReturnType<typeof seed_exportClientsCsv> {
+  return seedMode() ? seed_exportClientsCsv(...args) : (apiActions.exportClientsCsv as typeof seed_exportClientsCsv)(...args);
+}
+export async function exportRevenueCsv(...args: Parameters<typeof seed_exportRevenueCsv>): ReturnType<typeof seed_exportRevenueCsv> {
+  return seedMode() ? seed_exportRevenueCsv(...args) : (apiActions.exportRevenueCsv as typeof seed_exportRevenueCsv)(...args);
+}
+export async function exportInventoryCsv(...args: Parameters<typeof seed_exportInventoryCsv>): ReturnType<typeof seed_exportInventoryCsv> {
+  return seedMode() ? seed_exportInventoryCsv(...args) : (apiActions.exportInventoryCsv as typeof seed_exportInventoryCsv)(...args);
+}
+export async function updateBranch(...args: Parameters<typeof seed_updateBranch>): ReturnType<typeof seed_updateBranch> {
+  return seedMode() ? seed_updateBranch(...args) : (apiActions.updateBranch as typeof seed_updateBranch)(...args);
+}
+export async function restoreWeeklyHours(...args: Parameters<typeof seed_restoreWeeklyHours>): ReturnType<typeof seed_restoreWeeklyHours> {
+  return seedMode() ? seed_restoreWeeklyHours(...args) : (apiActions.restoreWeeklyHours as typeof seed_restoreWeeklyHours)(...args);
+}
+export async function adjustStock(...args: Parameters<typeof seed_adjustStock>): ReturnType<typeof seed_adjustStock> {
+  return seedMode() ? seed_adjustStock(...args) : (apiActions.adjustStock as typeof seed_adjustStock)(...args);
+}
+export async function deleteProduct(...args: Parameters<typeof seed_deleteProduct>): ReturnType<typeof seed_deleteProduct> {
+  return seedMode() ? seed_deleteProduct(...args) : (apiActions.deleteProduct as typeof seed_deleteProduct)(...args);
+}
+export async function updateProduct(...args: Parameters<typeof seed_updateProduct>): ReturnType<typeof seed_updateProduct> {
+  return seedMode() ? seed_updateProduct(...args) : (apiActions.updateProduct as typeof seed_updateProduct)(...args);
+}
+export async function restoreBranch(...args: Parameters<typeof seed_restoreBranch>): ReturnType<typeof seed_restoreBranch> {
+  return seedMode() ? seed_restoreBranch(...args) : (apiActions.restoreBranch as typeof seed_restoreBranch)(...args);
+}
+export async function restoreStaffClinicalRole(...args: Parameters<typeof seed_restoreStaffClinicalRole>): ReturnType<typeof seed_restoreStaffClinicalRole> {
+  return seedMode() ? seed_restoreStaffClinicalRole(...args) : (apiActions.restoreStaffClinicalRole as typeof seed_restoreStaffClinicalRole)(...args);
+}
+export async function unmarkNotificationRead(...args: Parameters<typeof seed_unmarkNotificationRead>): ReturnType<typeof seed_unmarkNotificationRead> {
+  return seedMode() ? seed_unmarkNotificationRead(...args) : (apiActions.unmarkNotificationRead as typeof seed_unmarkNotificationRead)(...args);
+}
+export async function restoreNotificationsUnread(...args: Parameters<typeof seed_restoreNotificationsUnread>): ReturnType<typeof seed_restoreNotificationsUnread> {
+  return seedMode() ? seed_restoreNotificationsUnread(...args) : (apiActions.restoreNotificationsUnread as typeof seed_restoreNotificationsUnread)(...args);
+}
+export async function deleteStaffReply(...args: Parameters<typeof seed_deleteStaffReply>): ReturnType<typeof seed_deleteStaffReply> {
+  return seedMode() ? seed_deleteStaffReply(...args) : (apiActions.deleteStaffReply as typeof seed_deleteStaffReply)(...args);
+}
+export async function restoreStaffReply(...args: Parameters<typeof seed_restoreStaffReply>): ReturnType<typeof seed_restoreStaffReply> {
+  return seedMode() ? seed_restoreStaffReply(...args) : (apiActions.restoreStaffReply as typeof seed_restoreStaffReply)(...args);
+}
+export async function unassignThread(...args: Parameters<typeof seed_unassignThread>): ReturnType<typeof seed_unassignThread> {
+  return seedMode() ? seed_unassignThread(...args) : (apiActions.unassignThread as typeof seed_unassignThread)(...args);
+}
+export async function restoreThreadAssignment(...args: Parameters<typeof seed_restoreThreadAssignment>): ReturnType<typeof seed_restoreThreadAssignment> {
+  return seedMode() ? seed_restoreThreadAssignment(...args) : (apiActions.restoreThreadAssignment as typeof seed_restoreThreadAssignment)(...args);
+}
+export async function deleteReminder(...args: Parameters<typeof seed_deleteReminder>): ReturnType<typeof seed_deleteReminder> {
+  return seedMode() ? seed_deleteReminder(...args) : (apiActions.deleteReminder as typeof seed_deleteReminder)(...args);
+}
+export async function restoreReminder(...args: Parameters<typeof seed_restoreReminder>): ReturnType<typeof seed_restoreReminder> {
+  return seedMode() ? seed_restoreReminder(...args) : (apiActions.restoreReminder as typeof seed_restoreReminder)(...args);
+}
+export async function removeWaitlistEntry(...args: Parameters<typeof seed_removeWaitlistEntry>): ReturnType<typeof seed_removeWaitlistEntry> {
+  return seedMode() ? seed_removeWaitlistEntry(...args) : (apiActions.removeWaitlistEntry as typeof seed_removeWaitlistEntry)(...args);
+}
+export async function restoreWaitlistEntry(...args: Parameters<typeof seed_restoreWaitlistEntry>): ReturnType<typeof seed_restoreWaitlistEntry> {
+  return seedMode() ? seed_restoreWaitlistEntry(...args) : (apiActions.restoreWaitlistEntry as typeof seed_restoreWaitlistEntry)(...args);
+}
+export async function unnotifyWaitlist(...args: Parameters<typeof seed_unnotifyWaitlist>): ReturnType<typeof seed_unnotifyWaitlist> {
+  return seedMode() ? seed_unnotifyWaitlist(...args) : (apiActions.unnotifyWaitlist as typeof seed_unnotifyWaitlist)(...args);
 }
