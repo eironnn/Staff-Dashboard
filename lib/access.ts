@@ -277,16 +277,29 @@ export function isAccessRole(value: unknown): value is AccessRole {
 // ---------------------------------------------------------------------------
 // Notification-center scoping (Phase H, plan §1.2).
 //
-// Pure and client-safe. Admin sees every type; the vet sees bookings, urgent
-// triage, inbox, and clinical reminders; Staff & Groomer sees inbox, orders,
-// inventory, and grooming reminders. Announcement notifications reach every
-// role since all roles share the composer.
-/** Whether one notification is visible to a role. */
+// Pure and client-safe. Admin sees every type (including their own
+// actions — the single admin is the oversight surface); the vet sees
+// bookings, urgent triage, inbox, and clinical reminders; Staff &
+// Groomer sees inbox, orders, inventory, and grooming reminders.
+// Announcement notifications reach every role since all roles share
+// the composer. Backend-generated rows (slice C) narrow further,
+// mirroring the server rule exactly so the client filter never hides
+// a row the API sent: recipientUserId -> only that user (+ admin);
+// a non-admin actor never sees their own action unless they are the
+// recipient; recipientRole -> only that role (+ admin) instead of
+// the kind table (grooming bookings reach Staff & Groomer this way).
+/** Whether one notification is visible to a viewer. viewerId is the
+ *  signed-in user's staff id (null for admin); omit only for legacy
+ *  seed rows, which carry no recipient/actor fields. */
 export function notificationVisible(
   role: AccessRole,
   n: ClinicNotification,
+  viewerId?: string | null,
 ): boolean {
   if (role === 'admin') return true;
+  if (n.recipientUserId) return n.recipientUserId === viewerId;
+  if (n.actorId && viewerId && n.actorId === viewerId) return false;
+  if (n.recipientRole) return n.recipientRole === role;
   switch (n.kind) {
     case 'booking':
       return role === 'vet';
@@ -313,15 +326,23 @@ export function notificationVisible(
  * the role's Settings preferences: types switched off in Settings →
  * Notifications are hidden here (and from the TopBar unread badge, which
  * derives from this). Admin sees every kind. */
-export function visibleNotifications(role: AccessRole): ClinicNotification[] {
+export function visibleNotifications(
+  role: AccessRole,
+  viewerId?: string | null,
+): ClinicNotification[] {
   return getNotifications().filter(
-    (n) => notificationVisible(role, n) && notificationEnabled(role, n.kind),
+    (n) =>
+      notificationVisible(role, n, viewerId) &&
+      notificationEnabled(role, n.kind),
   );
 }
 
 /** Role-scoped unread count for the TopBar bell. */
-export function unreadNotificationCount(role: AccessRole): number {
-  return visibleNotifications(role).filter((n) => !n.read).length;
+export function unreadNotificationCount(
+  role: AccessRole,
+  viewerId?: string | null,
+): number {
+  return visibleNotifications(role, viewerId).filter((n) => !n.read).length;
 }
 
 // ---------------------------------------------------------------------------

@@ -64,8 +64,16 @@ function makeService() {
     pet: { findUnique: jest.fn().mockResolvedValue({ id: 'p1' }) },
   };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  const notifications = () => ({
+    emit: jest.fn().mockResolvedValue(null),
+    emitSafe: jest.fn().mockResolvedValue(undefined),
+    retract: jest.fn().mockResolvedValue(0),
+    retractSafe: jest.fn().mockResolvedValue(undefined),
+    checkStockCrossing: jest.fn().mockResolvedValue(undefined),
+    checkStockCrossingSafe: jest.fn().mockResolvedValue(undefined),
+  });
   return {
-    service: new InboxService(prisma as never, audit as never),
+    service: new InboxService(prisma as never, audit as never, notifications() as never),
     prisma, audit,
   };
 }

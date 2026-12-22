@@ -8,6 +8,7 @@ import {
 import type { ChatAuthor, Thread, ThreadMessage } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
+import { NotificationsService } from '../comms/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
   AssignThreadDto,
@@ -52,6 +53,7 @@ export class InboxService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** Thread list in frontend seed order, each with its last message. */
@@ -234,6 +236,7 @@ export class InboxService {
       target: thread.title,
       detail: `Assigned to ${assignee.name} by ${actor.name}.`,
     });
+    await this.notifyAssigned(actor, thread, assignee.id, assignee.name);
     return { thread: updated, previousAssigneeId };
   }
 
@@ -253,6 +256,9 @@ export class InboxService {
       action: 'Unassigned thread',
       target: thread.title,
       detail: `Assignment cleared by ${actor.name}.`,
+    });
+    await this.notifications.retractSafe({
+      sourceRef: `thread:${threadId}`, event: 'thread-assigned',
     });
     return updated;
   }
@@ -277,7 +283,42 @@ export class InboxService {
       target: thread.title,
       detail: `Assignment restored by ${actor.name}.`,
     });
+    if (assigneeId) {
+      await this.notifyAssigned(actor, thread, assigneeId);
+    } else {
+      await this.notifications.retractSafe({
+        sourceRef: `thread:${threadId}`, event: 'thread-assigned',
+      });
+    }
     return updated;
+  }
+
+  /** Assignment row addressed to the assignee (visible even when
+   *  they assigned it to themselves — recipient wins over actor
+   *  suppression). Reassignment replaces the previous row. Staff
+   *  replies deliberately generate nothing (outbound). */
+  private async notifyAssigned(
+    actor: AuthenticatedUser,
+    thread: Thread,
+    assigneeId: string,
+    assigneeName?: string,
+  ): Promise<void> {
+    await this.notifications.retractSafe({
+      sourceRef: `thread:${thread.id}`, event: 'thread-assigned',
+    });
+    await this.notifications.emitSafe({
+      kind: 'INBOX',
+      title: 'Inbox thread assigned to you',
+      body:
+        `${thread.title} — assigned` +
+        `${assigneeName ? ` to ${assigneeName}` : ''} by ${actor.name}.`,
+      href: '/inbox',
+      actorId: actor.id,
+      recipientUserId: assigneeId,
+      sourceRef: `thread:${thread.id}`,
+      event: 'thread-assigned',
+      dedupeKey: `inbox:assign:${thread.id}`,
+    });
   }
 
   private withLastMessage(thread: ThreadWithLast): unknown {

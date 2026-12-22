@@ -8,6 +8,7 @@ import { assertCapability } from '../access/capabilities';
 import type { TriageCase, TriageUrgency } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
+import { NotificationsService } from '../comms/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { serviceKindForRole, wholePesosPrice } from '../services/catalog';
 import type {
@@ -22,6 +23,10 @@ const URGENCY_RANK: Record<TriageUrgency, number> = {
   MODERATE: 2,
   LOW: 3,
 };
+
+function isUrgent(urgency: TriageUrgency): boolean {
+  return urgency === 'HIGH' || urgency === 'URGENT';
+}
 
 const PET_INCLUDE = {
   pet: {
@@ -69,6 +74,7 @@ export class TriageService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** Queue order: unreviewed by urgency, then reviewed newest-verdict first. */
@@ -156,6 +162,14 @@ export class TriageService {
       target: `${id} · ${triageCase.summary}`,
       detail: `Verdict ${dto.verdict.toLowerCase()} recorded by ${actor.name}.`,
     });
+    await this.notifyReviewed(actor, triageCase, {
+      event: 'triage-verdict',
+      title: 'Triage verdict recorded',
+      body:
+        `${triageCase.summary} — verdict ${dto.verdict.toLowerCase()} ` +
+        `by ${actor.name}, ${triageCase.urgency.toLowerCase()} urgency.`,
+      urgent: isUrgent(triageCase.urgency),
+    });
     return updated as TriageCase;
   }
 
@@ -194,6 +208,16 @@ export class TriageService {
       target: `${id} · ${triageCase.summary}`,
       detail: `Urgency overridden ${triageCase.urgency.toLowerCase()} → ${dto.urgency.toLowerCase()} by ${actor.name}: ${note}`,
     });
+    await this.notifyReviewed(actor, triageCase, {
+      event: 'triage-override',
+      title: isUrgent(dto.urgency)
+        ? 'Urgent triage case: urgency overridden'
+        : 'Triage urgency overridden',
+      body:
+        `${triageCase.summary} — urgency ${triageCase.urgency.toLowerCase()} ` +
+        `→ ${dto.urgency.toLowerCase()} by ${actor.name}. ${note}`,
+      urgent: isUrgent(dto.urgency),
+    });
     return updated as TriageCase;
   }
 
@@ -216,6 +240,8 @@ export class TriageService {
     const note = (dto.note ?? '').trim();
 
     let escalationAppointmentId: string | null = null;
+    let escalationStart: Date | null = null;
+    let escalationServiceName = '';
     if (dto.kind === 'booking') {
       const vet =
         actor.role === 'DOCTOR'
@@ -258,6 +284,8 @@ export class TriageService {
         },
       });
       escalationAppointmentId = appointment.id;
+      escalationStart = appointment.start;
+      escalationServiceName = appointment.serviceName;
     }
 
     const updated = await this.prisma.triageCase.update({
@@ -286,6 +314,42 @@ export class TriageService {
           ? `Escalated to booking ${escalationAppointmentId} by ${actor.name}.`
           : `Callback requested by ${actor.name}.`,
     });
+    await this.notifyReviewed(actor, triageCase, {
+      event:
+        dto.kind === 'booking' ? 'triage-escalate-booking' : 'triage-escalate-callback',
+      title:
+        dto.kind === 'booking'
+          ? 'Triage case escalated to booking'
+          : 'Triage callback requested',
+      body:
+        `${triageCase.summary} — ` +
+        (dto.kind === 'booking'
+          ? `escalated to a booking by ${actor.name}.`
+          : `callback requested by ${actor.name}.`) +
+        (note ? ` ${note}` : ''),
+      urgent: isUrgent(triageCase.urgency),
+    });
+    if (dto.kind === 'booking' && escalationAppointmentId) {
+      // Same dedupeKey the appointments create path uses, so an
+      // escalation booking never double-notifies as a booking request.
+      await this.notifications.emitSafe({
+        kind: 'BOOKING',
+        title: 'Booking request needs a decision',
+        body:
+          `${escalationServiceName} from triage escalation` +
+          (escalationStart
+            ? `, ${escalationStart.toISOString().slice(0, 10)}`
+            : '') +
+          `. ${triageCase.summary}`,
+        href: '/bookings',
+        actorId: actor.id,
+        recipientRole: 'DOCTOR',
+        sourceRef: `appointment:${escalationAppointmentId}`,
+        event: 'booking-request',
+        dedupeKey: `booking:needs-decision:${escalationAppointmentId}`,
+        gate: 'bookingRequests',
+      });
+    }
     return updated as TriageCase;
   }
 
@@ -334,7 +398,63 @@ export class TriageService {
       target: `${id} · ${triageCase.summary}`,
       detail: `Triage case returned to the unreviewed queue by ${actor.name}.`,
     });
+    await this.notifications.retractSafe({
+      sourceRef: `triage:${id}`,
+      events: [
+        'triage-verdict', 'triage-override',
+        'triage-escalate-booking', 'triage-escalate-callback',
+      ],
+    });
+    if (triageCase.escalationAppointmentId) {
+      await this.notifications.retractSafe({
+        dedupeKey: `booking:needs-decision:${triageCase.escalationAppointmentId}`,
+      });
+    }
+    const restoredUrgency = triageCase.previousUrgency ?? triageCase.urgency;
+    if (isUrgent(restoredUrgency)) {
+      await this.notifications.emitSafe({
+        kind: 'TRIAGE',
+        title: 'Urgent triage case awaiting review',
+        body:
+          `${triageCase.summary} — ${restoredUrgency.toLowerCase()} ` +
+          'urgency, back in the review queue.',
+        href: '/triage',
+        urgent: true,
+        actorId: actor.id,
+        sourceRef: `triage:${id}`,
+        event: 'triage-awaiting-review',
+        dedupeKey: `triage:awaiting-review:${id}`,
+        gate: 'triageAlerts',
+      });
+    }
     return updated as TriageCase;
+  }
+
+  /** Triage-kind row for a review action: clears any awaiting-review
+   *  row, gated by the clinic triage-alerts toggle. The urgent flag
+   *  (HIGH/URGENT) is what lets it reach the doctor under the kind
+   *  table; the acting doctor/admin does not see their own echo
+   *  (admin oversight excepted, see notificationVisible). */
+  private async notifyReviewed(
+    actor: AuthenticatedUser,
+    triageCase: TriageCase,
+    input: { event: string; title: string; body: string; urgent: boolean },
+  ): Promise<void> {
+    await this.notifications.retractSafe({
+      dedupeKey: `triage:awaiting-review:${triageCase.id}`,
+    });
+    await this.notifications.emitSafe({
+      kind: 'TRIAGE',
+      title: input.title,
+      body: input.body,
+      href: '/triage',
+      urgent: input.urgent,
+      actorId: actor.id,
+      sourceRef: `triage:${triageCase.id}`,
+      event: input.event,
+      dedupeKey: `triage:${input.event.replace('triage-', '')}:${triageCase.id}`,
+      gate: 'triageAlerts',
+    });
   }
 
   /** Frontend sortTriageQueue: open by urgency, reviewed newest first. */

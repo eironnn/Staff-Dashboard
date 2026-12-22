@@ -206,6 +206,72 @@ Endpoints:
    like `/login`), Team screen Groomer option + copyable link panel +
    Resend/Revoke on invited rows; seed mode returns no token.
 
+10. Backend-generated notifications (slice C, local commit, migration
+   not applied live): `ClinicNotification` gains `actorId`,
+   `recipientUserId`, `recipientRole`, `sourceRef` ("<entity>:<id>"),
+   `event`, and a unique `dedupeKey` (migration
+   `20261223030000_notification_generation`, additive only; actor /
+   recipient are plain strings with no FK so rows survive account
+   deletion). `NotificationsService.emit(input, client?)` upserts on
+   the dedupe key (repeat emit is a no-op preserving read state);
+   `retract(selector, client?)` deletes rows on undo paths so a
+   re-do emits fresh/unread. `CommsModule` is now `@Global` exporting
+   `NotificationsService` (AuditModule precedent, no import cycles).
+   Transactional mutations pass their tx client (emit commits/rolls
+   back with the mutation, errors propagate); non-transactional ones
+   emit after mutation + audit via `emitSafe`/`retractSafe`
+   (log-and-swallow, so a notification failure cannot fail an
+   already-committed user action). Visibility: admin sees everything
+   including their own actions (single-admin oversight — leave
+   decisions, order cancels and announcements are admin actions);
+   `recipientUserId` narrows to that user + admin (leave decision to
+   the requester, thread assignment to the assignee);
+   `recipientRole` narrows to that role + admin instead of the kind
+   table (grooming booking requests now reach Staff & Groomer);
+   otherwise the legacy kind table; a non-admin actor never sees
+   their own action echoed unless they are the recipient. Per-user
+   kind prefs still filter at read. The legacy clinic toggles now
+   gate generation: `notifBookingRequests` (booking needs-decision),
+   `notifTriageAlerts` (all triage rows), `notifPickupReady`
+   (order ready-for-pickup); absent settings row = all on.
+   Wired: booking create/confirm/decline/reschedule + undos (decide
+   retracts needs-decision, undo-decision retracts the decision and
+   re-emits needs-decision, undo-reschedule retracts that target
+   time's row; triage escalate-to-booking emits the same
+   needs-decision dedupe key as booking create); triage
+   verdict/override (urgent = HIGH/URGENT)/escalate booking+callback,
+   undo retracts them and re-emits awaiting-review when the restored
+   urgency is urgent; order preparing/ready (step-back retracts the
+   status left), picked-up (undo-pickup retracts, re-emits the
+   restored status), cancelled/restored; inventory low/out stock on
+   level crossing only (ok->low, ->out replacing low, out->low
+   partial restock, back to ok retracts) at adjust/update/add,
+   order pickup deduct and restocks, PO receive/unreceive,
+   undo-cancel re-deduct, product delete retracts; team invite
+   pending (actor null so the inviting admin sees the open item;
+   resend refreshes it, revoke/accept retracts), clinical-role,
+   deactivate/reactivate, leave decide (to requester, href `/team`
+   since `/admin/leave` is admin-only) and restore (pending to
+   admin); announcement send/undo-send; reminder send/sendNow
+   (scope grooming vs clinical by type), reopen/delete retract,
+   restore-of-sent re-emits; inbox assign (to assignee,
+   reassignment replaces), unassign/restore-assignment. Staff
+   replies generate nothing (outbound). Frontend mirrors the rules:
+   `ClinicNotification` carries the new fields, the mapper passes
+   them through (recipientRole mapped to the frontend role), and
+   `notificationVisible(role, n, viewerId)` in lib/access.ts applies
+   the same recipient/actor/role logic so the client filter never
+   hides a row the API sent; page/layout/actions pass the viewer's
+   staff id.
+   Still unwired, because no backend trigger exists (documented, not
+   invented): triage case creation (awaiting-review rows only appear
+   via undo-verdict), order creation/payment (paid/needs-preparation
+   seed row has no endpoint), inbound inbox messages from owners
+   (only assignment notifies), leave-request creation (pending rows
+   only appear via restore), and reminder due-date generation (no
+   scheduler; only send notifies). Queue/waitlist/billing events
+   also generate nothing — no seed notification kind covers them.
+
 ## What Lester must provide (blocked on him)
 
 - A **Supabase project** (Singapore region) and its `DATABASE_URL`

@@ -286,6 +286,19 @@ export interface ClinicNotification {
   urgent?: boolean;
   /** Reminder notifications: which half of the clinic they belong to. */
   reminderScope?: 'clinical' | 'grooming';
+  /** Backend-generated rows (slice C): who caused it. A non-admin
+   *  actor does not see their own action echoed back. */
+  actorId?: string;
+  /** Addressed to one user (leave decision, thread assignment):
+   *  only they (and admin) see it, whatever the kind. */
+  recipientUserId?: string;
+  /** Addressed to one role (grooming booking -> staffGroomer):
+   *  that role (and admin) sees it instead of the kind table. */
+  recipientRole?: AccessRole;
+  /** "<entity>:<id>" the row was generated from, e.g. "order:o1". */
+  sourceRef?: string;
+  /** Transition that generated it, e.g. "order-ready". */
+  event?: string;
 }
 export interface Service {
   id: string;

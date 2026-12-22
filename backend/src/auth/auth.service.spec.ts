@@ -24,11 +24,15 @@ function makeService(prisma: Record<string, unknown>) {
   const jwt = { signAsync: jest.fn().mockResolvedValue('access-token') };
   const config = { get: jest.fn().mockReturnValue('30') };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  const notifications = {
+    retractSafe: jest.fn().mockResolvedValue(undefined),
+  };
   const service = new AuthService(
     prisma as never,
     jwt as never,
     config as never,
     audit as never,
+    notifications as never,
   );
   return { service, jwt, audit };
 }

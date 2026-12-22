@@ -7,6 +7,7 @@ import {
 import type { Reminder } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
+import { NotificationsService } from '../comms/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateReminderDto, RestoreReminderDto } from './dto';
 
@@ -21,6 +22,7 @@ export class RemindersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** Pending first (soonest due), then sent (newest) — frontend getReminders. */
@@ -67,6 +69,7 @@ export class RemindersService {
         ? `Reminder sent to ${pet.name}'s owner by ${actor.name} (in-app state; no SMS/push yet).`
         : `Reminder set for ${pet.name} by ${actor.name}, due ${dto.dueAt}.`,
     });
+    if (dto.sendNow) await this.notifySent(actor, created, pet.name);
     return created;
   }
 
@@ -87,6 +90,7 @@ export class RemindersService {
       target: `${reminder.label} · ${id}`,
       detail: `Reminder sent by ${actor.name} (in-app state; no SMS/push yet).`,
     });
+    await this.notifySent(actor, updated);
     return updated;
   }
 
@@ -107,6 +111,9 @@ export class RemindersService {
       target: `${reminder.label} · ${id}`,
       detail: `Reminder reopened by ${actor.name}.`,
     });
+    await this.notifications.retractSafe({
+      dedupeKey: `reminder:sent:${id}`,
+    });
     return updated;
   }
 
@@ -123,6 +130,9 @@ export class RemindersService {
       action: 'Deleted reminder',
       target: `${reminder.label} · ${id}`,
       detail: `Reminder deleted by ${actor.name}.`,
+    });
+    await this.notifications.retractSafe({
+      dedupeKey: `reminder:sent:${id}`,
     });
     return { ok: true, reminder };
   }
@@ -159,7 +169,30 @@ export class RemindersService {
       target: `${dto.label} · ${dto.id}`,
       detail: `Reminder restored by ${actor.name}.`,
     });
+    if (dto.status === 'SENT') await this.notifySent(actor, restored);
     return restored;
+  }
+
+  /** Sent-reminder row, scoped to the clinic half the type belongs
+   *  to (grooming -> Staff & Groomer, everything else clinical). */
+  private async notifySent(
+    actor: AuthenticatedUser,
+    reminder: Reminder,
+    petName?: string,
+  ): Promise<void> {
+    await this.notifications.emitSafe({
+      kind: 'REMINDER',
+      title: `Reminder sent: ${reminder.label}`,
+      body:
+        `${petName ? `${petName} — ` : ''}${reminder.label}, ` +
+        `due ${reminder.dueAt}. Sent by ${actor.name}.`,
+      href: '/reminders',
+      reminderScope: reminder.type === 'GROOMING' ? 'GROOMING' : 'CLINICAL',
+      actorId: actor.id,
+      sourceRef: `reminder:${reminder.id}`,
+      event: 'reminder-sent',
+      dedupeKey: `reminder:sent:${reminder.id}`,
+    });
   }
 
   private async mustFind(id: string): Promise<Reminder> {

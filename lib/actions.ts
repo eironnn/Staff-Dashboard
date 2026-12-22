@@ -1962,7 +1962,7 @@ function findNotification(id: string): ClinicNotification {
 async function seed_markNotificationRead(id: string): Promise<ClinicNotification> {
   const me = await currentActor();
   const n = findNotification(id);
-  if (!notificationVisible(me.role, n))
+  if (!notificationVisible(me.role, n, me.staffId))
     throw new Error('That notification is not for your role.');
   const wasUnread = !n.read;
   n.read = true;
@@ -1978,10 +1978,10 @@ async function seed_markNotificationRead(id: string): Promise<ClinicNotification
 async function seed_markAllNotificationsRead(): Promise<ClinicNotification[]> {
   const me = await currentActor();
   const unreadIds = __store.notifications
-    .filter((n) => notificationVisible(me.role, n) && !n.read)
+    .filter((n) => notificationVisible(me.role, n, me.staffId) && !n.read)
     .map((n) => n.id);
   for (const n of __store.notifications) {
-    if (notificationVisible(me.role, n)) n.read = true;
+    if (notificationVisible(me.role, n, me.staffId)) n.read = true;
   }
   if (unreadIds.length > 0) {
     recordInverse(
@@ -1993,7 +1993,7 @@ async function seed_markAllNotificationsRead(): Promise<ClinicNotification[]> {
     );
   }
   refresh('/notifications');
-  return visibleNotifications(me.role);
+  return visibleNotifications(me.role, me.staffId);
 }
 
 // ---------------------------------------------------------------- Phase J: check-in & waiting (all roles)
@@ -2988,7 +2988,7 @@ async function seed_restoreStaffClinicalRole(
 async function seed_unmarkNotificationRead(id: string): Promise<ClinicNotification> {
   const me = await currentActor();
   const n = findNotification(id);
-  if (!notificationVisible(me.role, n))
+  if (!notificationVisible(me.role, n, me.staffId))
     throw new Error('That notification is not for your role.');
   n.read = false;
   refresh('/notifications');
@@ -3002,10 +3002,10 @@ async function seed_restoreNotificationsUnread(ids: string[]): Promise<ClinicNot
   const me = await currentActor();
   for (const id of ids) {
     const n = __store.notifications.find((x) => x.id === id);
-    if (n && notificationVisible(me.role, n)) n.read = false;
+    if (n && notificationVisible(me.role, n, me.staffId)) n.read = false;
   }
   refresh('/notifications');
-  return visibleNotifications(me.role);
+  return visibleNotifications(me.role, me.staffId);
 }
 
 /**

@@ -516,7 +516,30 @@ export function mapNotification(r: Row): ClinicNotification {
     reminderScope: r.reminderScope
       ? (String(r.reminderScope).toLowerCase() as 'clinical' | 'grooming')
       : undefined,
+    actorId: opt(r.actorId),
+    recipientUserId: opt(r.recipientUserId),
+    recipientRole: recipientRoleOf(r.recipientRole),
+    sourceRef: opt(r.sourceRef),
+    event: opt(r.event),
   };
+}
+
+/** Backend AccessRole (ADMIN/DOCTOR/STAFF_GROOMER) or an already-mapped
+ *  frontend role -> frontend AccessRole; absent stays absent. */
+function recipientRoleOf(v: unknown): AccessRole | undefined {
+  switch (v) {
+    case 'ADMIN':
+    case 'admin':
+      return 'admin';
+    case 'DOCTOR':
+    case 'vet':
+      return 'vet';
+    case 'STAFF_GROOMER':
+    case 'staffGroomer':
+      return 'staffGroomer';
+    default:
+      return undefined;
+  }
 }
 
 export function mapTemplate(r: Row): MessageTemplate {

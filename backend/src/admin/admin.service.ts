@@ -15,6 +15,7 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { newInviteToken, toPublicUser } from '../auth/auth.service';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
+import { NotificationsService } from '../comms/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DEFAULT_SETTINGS } from './settings.service';
 import type {
@@ -124,6 +125,7 @@ export class AdminService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   // ------------------------------------------------------------ team admin
@@ -174,6 +176,7 @@ export class AdminService {
       action: 'Invited team member', target: name,
       detail: `Invited as ${label} (${email}). Accept link expires in 7 days; no email sent.`,
     });
+    await this.notifyInvitePending(created.id, name, label, email);
     return {
       ...toPublicUser(created),
       focus: created.focus, years: created.years, bio: created.bio,
@@ -208,6 +211,13 @@ export class AdminService {
       action: 'Resent invite link', target: target.name,
       detail: `New accept link for ${target.email}; previous link invalidated. No email sent.`,
     });
+    // Fresh pending row (new timestamp/unread) for the resent invite.
+    await this.notifications.retractSafe({
+      dedupeKey: `team:invite:${id}`,
+    });
+    await this.notifyInvitePending(
+      id, target.name, ROLE_LABEL[target.role] ?? target.role, target.email,
+    );
     return {
       ...toPublicUser(updated),
       focus: updated.focus, years: updated.years, bio: updated.bio,
@@ -227,6 +237,9 @@ export class AdminService {
       actorId: actor.id, actorName: actor.name,
       action: 'Revoked invite (undo)', target: target.name,
       detail: `Invite to ${target.email} revoked.`,
+    });
+    await this.notifications.retractSafe({
+      sourceRef: `user:${id}`, event: 'invite-pending',
     });
     return { ok: true as const };
   }
@@ -258,6 +271,20 @@ export class AdminService {
       actorId: actor.id, actorName: actor.name,
       action: 'Updated clinical role', target: target.name,
       detail: `${prev ? CLINICAL_LABEL[prev] : '—'} → ${CLINICAL_LABEL[role]}.`,
+    });
+    await this.notifications.emitSafe({
+      kind: 'TEAM',
+      title: `Clinical role updated: ${target.name}`,
+      body:
+        `${target.name} is now ${CLINICAL_LABEL[role]} ` +
+        `(was ${prev ? CLINICAL_LABEL[prev] : '—'}), changed by ${actor.name}.`,
+      href: '/admin/team',
+      actorId: actor.id,
+      recipientRole: 'ADMIN',
+      sourceRef: `user:${id}`,
+      event: 'clinical-role-updated',
+      // Repeat role changes are new events; nothing retracts the last.
+      dedupeKey: `team:clinical-role:${id}:${Date.now()}`,
     });
     return {
       ...toPublicUser(updated),
@@ -383,6 +410,25 @@ export class AdminService {
       target: r.memberName,
       detail: `${LEAVE_KIND_LABEL[r.kind]} · ${span} · ${r.reason}`,
     });
+    await this.notifications.retractSafe({
+      dedupeKey: `team:leave-pending:${id}`,
+    });
+    await this.notifications.emitSafe({
+      kind: 'TEAM',
+      title: `${LEAVE_KIND_LABEL[r.kind]} request ${decision}`,
+      body:
+        `${r.memberName} — ${span}. ` +
+        `${decision === 'approved' ? 'Approved' : 'Declined'} by ${actor.name}.`,
+      // /admin/leave is admin-only; the requester lands on /team.
+      href: '/team',
+      actorId: actor.id,
+      // Addressed to the requester (team rows are otherwise
+      // admin-only); admin also sees it via admin-all visibility.
+      recipientUserId: r.memberId,
+      sourceRef: `leave:${id}`,
+      event: 'leave-decision',
+      dedupeKey: `team:leave-decision:${id}`,
+    });
     return { ok: true as const, request: mapLeave(updated) };
   }
 
@@ -400,6 +446,23 @@ export class AdminService {
       actorId: actor.id, actorName: actor.name,
       action: 'Leave request reopened', target: r.memberName,
       detail: `${LEAVE_KIND_LABEL[r.kind]} · ${r.startDate} — decision reverted to pending.`,
+    });
+    await this.notifications.retractSafe({
+      dedupeKey: `team:leave-decision:${id}`,
+    });
+    await this.notifications.emitSafe({
+      kind: 'TEAM',
+      title: `${LEAVE_KIND_LABEL[r.kind]} request pending`,
+      body:
+        `${r.memberName} — ${r.startDate}` +
+        `${r.endDate === r.startDate ? '' : ` to ${r.endDate}`}. ` +
+        'Decision reverted; needs a new decision.',
+      href: '/admin/leave',
+      actorId: actor.id,
+      recipientRole: 'ADMIN',
+      sourceRef: `leave:${id}`,
+      event: 'leave-pending',
+      dedupeKey: `team:leave-pending:${id}`,
     });
     return { ok: true as const, request: mapLeave(updated) };
   }
@@ -497,6 +560,25 @@ export class AdminService {
         : `${before} → ${phone} / ${hours}`,
     });
     return { ok: true as const, branch: mapBranch(updated) };
+  }
+
+  /** Invite-pending row for the admin. actorId is null on purpose:
+   *  it is an open item for the admin who sent it, not an echo of
+   *  their action, and it is retracted on revoke/accept. */
+  private async notifyInvitePending(
+    userId: string, name: string, label: string, email: string,
+  ): Promise<void> {
+    await this.notifications.emitSafe({
+      kind: 'TEAM',
+      title: `Invite pending: ${name}`,
+      body: `Invited as ${label} (${email}) — hasn't accepted yet.`,
+      href: '/admin/team',
+      actorId: null,
+      recipientRole: 'ADMIN',
+      sourceRef: `user:${userId}`,
+      event: 'invite-pending',
+      dedupeKey: `team:invite:${userId}`,
+    });
   }
 
   private async mustFindUser(id: string): Promise<User> {

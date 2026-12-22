@@ -16,7 +16,7 @@ export const instant = false;
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await getCurrentDemoUser();
-  const unread = unreadNotificationCount(user.role);
+  const unread = unreadNotificationCount(user.role, user.staffId);
   // Phase B: role-filtered search index, built per request from seed
   // getters and passed as plain props to both client search bars.
   const searchEntries = buildSearchEntries(user.role);

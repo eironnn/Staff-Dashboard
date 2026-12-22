@@ -9,6 +9,7 @@ import { AuditService } from '../audit/audit.service';
 import { toPublicUser, type PublicUser } from '../auth/auth.service';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
 import type { DayHoursDto } from './dto';
+import { NotificationsService } from '../comms/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface StaffMemberView extends PublicUser {
@@ -35,6 +36,7 @@ export class StaffService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async list(): Promise<StaffMemberView[]> {
@@ -82,6 +84,7 @@ export class StaffService {
       target: target.name,
       detail: `${actor.name} deactivated ${target.name}.`,
     });
+    await this.notifyStatus(actor, target, 'deactivated');
     return toStaffView(updated);
   }
 
@@ -111,7 +114,27 @@ export class StaffService {
       target: target.name,
       detail: `${actor.name} reactivated ${target.name}.`,
     });
+    await this.notifyStatus(actor, target, 'reactivated');
     return toStaffView(updated);
+  }
+
+  private async notifyStatus(
+    actor: AuthenticatedUser,
+    target: User,
+    status: 'deactivated' | 'reactivated',
+  ): Promise<void> {
+    await this.notifications.emitSafe({
+      kind: 'TEAM',
+      title: `Team member ${status}: ${target.name}`,
+      body: `${target.name} was ${status} by ${actor.name}.`,
+      href: '/admin/team',
+      actorId: actor.id,
+      recipientRole: 'ADMIN',
+      sourceRef: `user:${target.id}`,
+      event: `member-${status}`,
+      // Repeat deactivate/reactivate flips are new events.
+      dedupeKey: `team:${status}:${target.id}:${Date.now()}`,
+    });
   }
 
   // ------------------------------------------------------------ availability

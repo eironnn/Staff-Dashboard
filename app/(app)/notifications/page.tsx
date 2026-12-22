@@ -14,5 +14,5 @@ export default async function NotificationsPage() {
   const denied = await pageGate('notifications', 'Notifications are for clinic staff.');
   if (denied) return denied;
   const user = await getCurrentDemoUser();
-  return <NotificationsList initialItems={visibleNotifications(user.role)} />;
+  return <NotificationsList initialItems={visibleNotifications(user.role, user.staffId)} />;
 }

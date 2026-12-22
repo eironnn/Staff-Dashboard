@@ -15,6 +15,7 @@ import type {
 } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
+import { NotificationsService } from '../comms/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { serviceKindForRole, wholePesosPrice } from '../services/catalog';
 import type {
@@ -29,6 +30,24 @@ const QUEUE_LABEL: Record<QueueStage, string> = {
   IN_ROOM: 'In room',
   DONE: 'Done',
 };
+
+/** Service line -> the role that decides its bookings. */
+function lineRole(serviceKind: string): 'DOCTOR' | 'STAFF_GROOMER' {
+  return serviceKind === 'GROOMING' ? 'STAFF_GROOMER' : 'DOCTOR';
+}
+
+const WHEN = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Manila',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+});
+
+/** "Oct 19, 9:30 AM" in clinic time, for notification copy. */
+function formatWhen(at: Date): string {
+  return WHEN.format(at);
+}
 
 const MANILA_DAY = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Manila',
@@ -55,6 +74,7 @@ export class AppointmentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   list(): Promise<Appointment[]> {
@@ -145,6 +165,7 @@ export class AppointmentsService {
       target: `${service.name} · ${created.id}`,
       detail: `Booking request ${created.id} for ${pet.name} with ${staff.name} created by ${actor.name}.`,
     });
+    await this.notifyNeedsDecision(actor.id, created, pet.name);
     return created;
   }
 
@@ -183,6 +204,11 @@ export class AppointmentsService {
       target: `${appt.serviceName} · ${appt.id}`,
       detail: `Booking ${appt.id} returned to request-pending by ${actor.name}.`,
     });
+    await this.notifications.retractSafe({
+      sourceRef: `appointment:${appt.id}`,
+      events: ['booking-confirmed', 'booking-declined'],
+    });
+    await this.notifyNeedsDecision(actor.id, updated);
     return updated;
   }
 
@@ -219,6 +245,19 @@ export class AppointmentsService {
       action: 'Rescheduled booking',
       target: `${appt.serviceName} · ${appt.id}`,
       detail: `Booking ${appt.id} moved from ${appt.start.toISOString()} to ${start.toISOString()} by ${actor.name}.`,
+    });
+    await this.notifications.emitSafe({
+      kind: 'BOOKING',
+      title: 'Booking request rescheduled',
+      body: `${appt.serviceName} moved to ${formatWhen(start)} by ${actor.name}.`,
+      href: '/bookings',
+      actorId: actor.id,
+      recipientRole: lineRole(appt.serviceKind),
+      sourceRef: `appointment:${appt.id}`,
+      event: 'booking-rescheduled',
+      // Target time discriminates repeat reschedules (no undo retracts
+      // an earlier one when a later reschedule supersedes it).
+      dedupeKey: `booking:rescheduled:${appt.id}:${start.toISOString()}`,
     });
     return updated;
   }
@@ -259,6 +298,9 @@ export class AppointmentsService {
       action: 'Undid booking reschedule',
       target: `${appt.serviceName} · ${appt.id}`,
       detail: `Booking ${appt.id} restored to ${start.toISOString()} by ${actor.name}.`,
+    });
+    await this.notifications.retractSafe({
+      dedupeKey: `booking:rescheduled:${appt.id}:${appt.start.toISOString()}`,
     });
     return updated;
   }
@@ -630,6 +672,33 @@ export class AppointmentsService {
 
   // ----------------------------------------------------------------- helpers
 
+  /** Needs-decision row for a pending request, addressed to the
+   *  service line's role (grooming -> Staff & Groomer, closing the
+   *  legacy doctor-only booking blind spot) and gated by the clinic
+   *  booking-requests toggle. Triage escalation emits the same
+   *  dedupeKey for its booking, so the two paths never double-notify. */
+  private async notifyNeedsDecision(
+    actorId: string,
+    appt: Appointment,
+    petName?: string,
+  ): Promise<void> {
+    await this.notifications.emitSafe({
+      kind: 'BOOKING',
+      title: 'Booking request needs a decision',
+      body:
+        `${petName ? `${petName} — ` : ''}${appt.serviceName}, ` +
+        `${formatWhen(appt.start)}.` +
+        (appt.triageSummary ? ` ${appt.triageSummary}` : ''),
+      href: '/bookings',
+      actorId,
+      recipientRole: lineRole(appt.serviceKind),
+      sourceRef: `appointment:${appt.id}`,
+      event: 'booking-request',
+      dedupeKey: `booking:needs-decision:${appt.id}`,
+      gate: 'bookingRequests',
+    });
+  }
+
   /**
    * Booking-decision rights (frontend requireBookingDecision, tightened):
    * - Admin / Doctor decide any booking.
@@ -712,6 +781,23 @@ export class AppointmentsService {
         decision === 'confirm'
           ? `Booking request ${appt.id} confirmed by ${actor.name}.`
           : `Booking request ${appt.id} declined by ${actor.name}.${reason ? ` Reason: ${reason}` : ''}`,
+    });
+    await this.notifications.retractSafe({
+      dedupeKey: `booking:needs-decision:${appt.id}`,
+    });
+    await this.notifications.emitSafe({
+      kind: 'BOOKING',
+      title: decision === 'confirm' ? 'Booking confirmed' : 'Booking declined',
+      body:
+        `${appt.serviceName}, ${formatWhen(appt.start)} — ` +
+        `${decision === 'confirm' ? 'confirmed' : 'declined'} by ${actor.name}.` +
+        (decision === 'decline' && reason ? ` Reason: ${reason}` : ''),
+      href: '/bookings',
+      actorId: actor.id,
+      recipientRole: lineRole(appt.serviceKind),
+      sourceRef: `appointment:${appt.id}`,
+      event: decision === 'confirm' ? 'booking-confirmed' : 'booking-declined',
+      dedupeKey: `booking:${decision === 'confirm' ? 'confirmed' : 'declined'}:${appt.id}`,
     });
     return updated;
   }

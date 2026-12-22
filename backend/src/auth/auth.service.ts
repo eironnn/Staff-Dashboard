@@ -10,6 +10,7 @@ import type { User } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import { AuditService } from '../audit/audit.service';
+import { NotificationsService } from '../comms/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AuthenticatedUser } from './authenticated-user';
 
@@ -85,6 +86,7 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async login(email: string, password: string): Promise<AuthSession> {
@@ -166,6 +168,10 @@ export class AuthService {
       action: 'Accepted invite',
       target: 'Auth',
       detail: `${activated.name} accepted their invite and set a password.`,
+    });
+    // The invite is no longer pending.
+    await this.notifications.retractSafe({
+      sourceRef: `user:${activated.id}`, event: 'invite-pending',
     });
     return session;
   }

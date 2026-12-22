@@ -19,6 +19,14 @@ const doctor: AuthenticatedUser = {
 };
 
 const audit = () => ({ record: jest.fn().mockResolvedValue(undefined) });
+const notifications = () => ({
+  emit: jest.fn().mockResolvedValue(null),
+  emitSafe: jest.fn().mockResolvedValue(undefined),
+  retract: jest.fn().mockResolvedValue(0),
+  retractSafe: jest.fn().mockResolvedValue(undefined),
+  checkStockCrossing: jest.fn().mockResolvedValue(undefined),
+  checkStockCrossingSafe: jest.fn().mockResolvedValue(undefined),
+});
 
 function userRow(over: Record<string, unknown> = {}) {
   return {
@@ -108,7 +116,7 @@ function makeAdmin() {
     },
   };
   return {
-    service: new AdminService(prisma as never, audit() as never),
+    service: new AdminService(prisma as never, audit() as never, notifications() as never),
     prisma,
   };
 }
@@ -404,6 +412,7 @@ describe('change password', () => {
       { signAsync: jest.fn() } as never,
       { get: jest.fn() } as never,
       audit() as never,
+      notifications() as never,
     );
     await expect(auth.changePassword(doctor, 'old-password', 'short'))
       .rejects.toThrow('at least 8 characters');

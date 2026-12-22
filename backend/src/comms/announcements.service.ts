@@ -4,6 +4,7 @@ import {
 import type { Announcement } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
+import { NotificationsService } from '../comms/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
   CreateAnnouncementDto, RestoreAnnouncementDto,
@@ -38,6 +39,7 @@ export class AnnouncementsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async list() {
@@ -124,6 +126,16 @@ export class AnnouncementsService {
       action: 'Sent announcement', target: a.title,
       detail: `Sent to ${AUDIENCE_LABEL[a.audience]}.`,
     });
+    await this.notifications.emitSafe({
+      kind: 'ANNOUNCEMENT',
+      title: `Announcement sent: ${a.title}`,
+      body: `Sent to ${AUDIENCE_LABEL[a.audience]} by ${actor.name}.`,
+      href: '/announcements',
+      actorId: actor.id,
+      sourceRef: `announcement:${id}`,
+      event: 'announcement-sent',
+      dedupeKey: `announcement:sent:${id}`,
+    });
     return mapAnnouncement(updated);
   }
 
@@ -140,6 +152,9 @@ export class AnnouncementsService {
       actorId: actor.id, actorName: actor.name,
       action: 'Undid announcement send', target: a.title,
       detail: 'Back to draft.',
+    });
+    await this.notifications.retractSafe({
+      dedupeKey: `announcement:sent:${id}`,
     });
     return mapAnnouncement(updated);
   }

@@ -7,6 +7,7 @@ import { assertCapability } from '../access/capabilities';
 import type { Product, ProductBatch, PurchaseOrder, Supplier } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
+import { NotificationsService } from '../comms/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
   AddProductDto,
@@ -110,6 +111,7 @@ export class InventoryService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   // -------------------------------------------------------------- products
@@ -188,6 +190,13 @@ export class InventoryService {
         },
         tx,
       );
+      await this.notifications.checkStockCrossing(
+        {
+          productId: product.id, productName: product.name,
+          prev: null, next: dto.stock, actorId: actor.id,
+        },
+        tx,
+      );
       return { product, batch };
     });
     return {
@@ -242,6 +251,12 @@ export class InventoryService {
       target: updated.name,
       detail: `Product updated by ${actor.name}.`,
     });
+    if (dto.stock !== undefined) {
+      await this.notifications.checkStockCrossingSafe({
+        productId: id, productName: updated.name,
+        prev: product.stock, next: dto.stock, actorId: actor.id,
+      });
+    }
     return { ok: true as const, product: this.mapProduct(updated) };
   }
 
@@ -272,6 +287,10 @@ export class InventoryService {
       target: updated.name,
       detail: `Stock ${product.stock} -> ${stock} by ${actor.name}.`,
     });
+    await this.notifications.checkStockCrossingSafe({
+      productId: id, productName: updated.name,
+      prev: product.stock, next: stock, actorId: actor.id,
+    });
     return {
       ok: true as const,
       product: this.mapProduct(updated),
@@ -301,6 +320,13 @@ export class InventoryService {
       await tx.productBatch.deleteMany({ where: { productId: id } });
       await tx.supplierProduct.deleteMany({ where: { productId: id } });
       await tx.product.delete({ where: { id } });
+      await this.notifications.retract(
+        {
+          sourceRef: `product:${id}`,
+          events: ['low-stock', 'out-of-stock'],
+        },
+        tx,
+      );
       await this.audit.record(
         {
           actorId: actor.id,
@@ -710,6 +736,13 @@ export class InventoryService {
             where: { id: product.id },
             data: { stock },
           }),
+        );
+        await this.notifications.checkStockCrossing(
+          {
+            productId: product.id, productName: product.name,
+            prev: product.stock, next: stock, actorId: actor.id,
+          },
+          tx,
         );
         // Keep the in-memory copy current for duplicate lines.
         product.stock = stock;

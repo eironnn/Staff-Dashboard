@@ -7,6 +7,9 @@ import { assertCapability } from '../access/capabilities';
 import type { Order, OrderLine, OrderStatus } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
+import {
+  NotificationsService, type NotificationDb,
+} from '../comms/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { centavosToPesos } from './money';
 
@@ -60,6 +63,7 @@ export class OrdersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** Orders, newest placed first (frontend getOrders). */
@@ -98,6 +102,14 @@ export class OrdersService {
         target: id,
         detail: `Order ${id} advanced to ${next} by ${actor.name}.`,
       });
+      if (next === 'READY_FOR_PICKUP') {
+        await this.notifications.retractSafe({
+          dedupeKey: `order:${id}:preparing`,
+        });
+      }
+      await this.notifyOrderStatus(
+        actor, order, next as 'PREPARING' | 'READY_FOR_PICKUP',
+      );
       return { order: this.mapOrder(updated), deducted: [], skipped: [] };
     }
     return this.completePickup(actor, order, 'Advanced order');
@@ -129,6 +141,15 @@ export class OrdersService {
       target: id,
       detail: `Order ${id} stepped back to ${ORDER_FLOW[i - 1]} by ${actor.name}.`,
     });
+    // Retract the status just left (stepping back from ready clears
+    // the pickup-ready alert); stepping back into preparing
+    // re-emits that state fresh.
+    await this.notifications.retractSafe({
+      dedupeKey: `order:${id}:${order.status === 'READY_FOR_PICKUP' ? 'ready' : 'preparing'}`,
+    });
+    if (ORDER_FLOW[i - 1] === 'PREPARING') {
+      await this.notifyOrderStatus(actor, order, 'PREPARING');
+    }
     return { order: this.mapOrder(updated) };
   }
 
@@ -151,7 +172,7 @@ export class OrdersService {
       throw new BadRequestException(`Order ${id} is not picked up.`);
     }
     const result = await this.prisma.$transaction(async (tx) => {
-      const deducted = await this.restock(tx, order.lines);
+      const deducted = await this.restock(tx, order.lines, actor.id);
       const updated = await tx.order.update({
         where: { id },
         data: {
@@ -170,6 +191,16 @@ export class OrdersService {
         },
         tx,
       );
+      await this.notifications.retract(
+        { dedupeKey: `order:${id}:picked-up` }, tx,
+      );
+      const restoredStatus = order.previousStatus ?? 'READY_FOR_PICKUP';
+      if (
+        restoredStatus === 'READY_FOR_PICKUP' ||
+        restoredStatus === 'PREPARING'
+      ) {
+        await this.notifyOrderStatus(actor, order, restoredStatus, tx);
+      }
       return { order: updated, deducted };
     });
     return { order: this.mapOrder(result.order), deducted: result.deducted };
@@ -195,7 +226,7 @@ export class OrdersService {
     const wasPickedUp = order.status === 'PICKED_UP';
     const result = await this.prisma.$transaction(async (tx) => {
       const restocked = wasPickedUp
-        ? (await this.restock(tx, order.lines)).length > 0
+        ? (await this.restock(tx, order.lines, actor.id)).length > 0
         : false;
       const refund = await tx.refund.create({
         data: {
@@ -222,6 +253,29 @@ export class OrdersService {
           action: 'Cancelled order',
           target: id,
           detail: `Order ${id} cancelled and refunded by ${actor.name}${restocked ? '; items restocked' : ''}.`,
+        },
+        tx,
+      );
+      await this.notifications.retract(
+        {
+          sourceRef: `order:${id}`,
+          events: [
+            'order-preparing', 'order-ready',
+            'order-picked-up', 'order-restored',
+          ],
+        },
+        tx,
+      );
+      await this.notifications.emit(
+        {
+          kind: 'ORDER',
+          title: `Order ${order.pickupCode} cancelled`,
+          body: `Order ${id} was cancelled and refunded by ${actor.name}.`,
+          href: '/orders',
+          actorId: actor.id,
+          sourceRef: `order:${id}`,
+          event: 'order-cancelled',
+          dedupeKey: `order:${id}:cancelled`,
         },
         tx,
       );
@@ -259,7 +313,9 @@ export class OrdersService {
     const prevStatus = order.cancelPreviousStatus ?? 'PAID';
     const refundId = order.cancelRefundId ?? undefined;
     const updated = await this.prisma.$transaction(async (tx) => {
-      if (order.cancelRestocked) await this.deduct(tx, order.lines);
+      if (order.cancelRestocked) {
+        await this.deduct(tx, order.lines, actor.id);
+      }
       if (refundId) {
         const refund = await tx.refund.findUnique({
           where: { id: refundId },
@@ -283,6 +339,24 @@ export class OrdersService {
           action: 'Undid order cancel',
           target: id,
           detail: `Order ${id} restored to ${prevStatus} by ${actor.name}; refund removed.`,
+        },
+        tx,
+      );
+      await this.notifications.retract(
+        { dedupeKey: `order:${id}:cancelled` }, tx,
+      );
+      await this.notifications.emit(
+        {
+          kind: 'ORDER',
+          title: `Order ${order.pickupCode} restored`,
+          body:
+            `Order ${id} is back to ${prevStatus.toLowerCase().replaceAll('_', ' ')} ` +
+            `after ${actor.name} undid the cancellation.`,
+          href: '/orders',
+          actorId: actor.id,
+          sourceRef: `order:${id}`,
+          event: 'order-restored',
+          dedupeKey: `order:${id}:restored`,
         },
         tx,
       );
@@ -318,7 +392,7 @@ export class OrdersService {
     action: string,
   ) {
     const result = await this.prisma.$transaction(async (tx) => {
-      const { deducted, skipped } = await this.deduct(tx, order.lines);
+      const { deducted, skipped } = await this.deduct(tx, order.lines, actor.id);
       const updated = await tx.order.update({
         where: { id: order.id },
         data: { status: 'PICKED_UP', previousStatus: order.status },
@@ -331,6 +405,26 @@ export class OrdersService {
           action,
           target: order.id,
           detail: `Order ${order.id} picked up; stock deducted by ${actor.name}.`,
+        },
+        tx,
+      );
+      await this.notifications.retract(
+        {
+          sourceRef: `order:${order.id}`,
+          events: ['order-preparing', 'order-ready'],
+        },
+        tx,
+      );
+      await this.notifications.emit(
+        {
+          kind: 'ORDER',
+          title: `Order ${order.pickupCode} picked up`,
+          body: `Order ${order.id} was picked up; stock deducted by ${actor.name}.`,
+          href: '/orders',
+          actorId: actor.id,
+          sourceRef: `order:${order.id}`,
+          event: 'order-picked-up',
+          dedupeKey: `order:${order.id}:picked-up`,
         },
         tx,
       );
@@ -347,6 +441,7 @@ export class OrdersService {
   private async deduct(
     tx: StockTx,
     lines: OrderLine[],
+    actorId: string,
   ): Promise<{ deducted: StockAdjustment[]; skipped: string[] }> {
     const deducted: StockAdjustment[] = [];
     const skipped: string[] = [];
@@ -358,10 +453,18 @@ export class OrdersService {
         skipped.push(line.productId);
         continue;
       }
+      const next = Math.max(0, product.stock - line.qty);
       await tx.product.update({
         where: { id: product.id },
-        data: { stock: Math.max(0, product.stock - line.qty) },
+        data: { stock: next },
       });
+      await this.notifications.checkStockCrossing(
+        {
+          productId: product.id, productName: product.name,
+          prev: product.stock, next, actorId,
+        },
+        tx as unknown as NotificationDb,
+      );
       deducted.push({ productId: product.id, name: product.name, qty: line.qty });
     }
     return { deducted, skipped };
@@ -371,6 +474,7 @@ export class OrdersService {
   private async restock(
     tx: StockTx,
     lines: OrderLine[],
+    actorId: string,
   ): Promise<StockAdjustment[]> {
     const restocked: StockAdjustment[] = [];
     for (const line of lines) {
@@ -378,13 +482,51 @@ export class OrdersService {
         where: { id: line.productId },
       });
       if (!product) continue;
+      const next = product.stock + line.qty;
       await tx.product.update({
         where: { id: product.id },
-        data: { stock: product.stock + line.qty },
+        data: { stock: next },
       });
+      await this.notifications.checkStockCrossing(
+        {
+          productId: product.id, productName: product.name,
+          prev: product.stock, next, actorId,
+        },
+        tx as unknown as NotificationDb,
+      );
       restocked.push({ productId: product.id, name: product.name, qty: line.qty });
     }
     return restocked;
+  }
+
+  /** Preparing / ready-for-pickup rows. Ready is gated by the clinic
+   *  pickup-ready toggle; preparing is a plain order update. With a
+   *  transaction client the emit joins the transaction (errors
+   *  propagate); without one it is safe-after-commit. */
+  private async notifyOrderStatus(
+    actor: AuthenticatedUser,
+    order: OrderRow,
+    status: 'PREPARING' | 'READY_FOR_PICKUP',
+    client?: NotificationDb,
+  ): Promise<void> {
+    const ready = status === 'READY_FOR_PICKUP';
+    const input = {
+      kind: 'ORDER' as const,
+      title: ready
+        ? `Order ${order.pickupCode} ready for pickup`
+        : `Order ${order.pickupCode} being prepared`,
+      body: ready
+        ? `Order ${order.id} is ready — pickup code ${order.pickupCode}.`
+        : `Order ${order.id} is being prepared by ${actor.name}.`,
+      href: '/orders',
+      actorId: actor.id,
+      sourceRef: `order:${order.id}`,
+      event: ready ? 'order-ready' : 'order-preparing',
+      dedupeKey: `order:${order.id}:${ready ? 'ready' : 'preparing'}`,
+      ...(ready ? { gate: 'pickupReady' as const } : {}),
+    };
+    if (client) await this.notifications.emit(input, client);
+    else await this.notifications.emitSafe(input);
   }
 
   private mapOrder(order: OrderRow) {

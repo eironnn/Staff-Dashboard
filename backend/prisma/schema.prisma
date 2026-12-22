@@ -961,24 +961,44 @@ enum ReminderScope {
   GROOMING
 }
 
-/// lib/data.ts ClinicNotification. Role visibility is derived in the
-/// service (lib/access.ts notificationVisible); read is the shared
-/// frontend flag, per-user prefs filter kinds at read time.
+/// lib/data.ts ClinicNotification. Rows are generated server-side by
+/// backend mutations (slice C, NotificationsService.emit) plus the seed
+/// examples. Visibility is derived in the service (lib/access.ts
+/// notificationVisible mirror): admin sees all; recipientUserId narrows
+/// to that user (+ admin); recipientRole narrows to that role (+ admin);
+/// otherwise the kind table applies; a non-admin actor never sees their
+/// own action echoed back unless they are the recipient. read is the
+/// shared frontend flag, per-user prefs filter kinds at read time.
+/// actorId/recipientUserId are plain strings with no FK on purpose: a
+/// notification must survive the actor/recipient being deleted (revoked
+/// invite, deactivated-then-removed account) as a historical record.
+/// sourceRef is "<entity>:<id>" (e.g. "appointment:abc"), event names
+/// the transition (e.g. "booking-request"), and dedupeKey is the unique
+/// idempotency key emit upserts on — undo paths delete the row
+/// (retract) so a later re-do can emit it fresh.
 model ClinicNotification {
-  id            String           @id @default(cuid())
-  kind          NotificationKind
-  title         String
-  body          String
-  at            DateTime         @default(now())
-  read          Boolean          @default(false)
-  href          String
-  urgent        Boolean?
-  reminderScope ReminderScope?
-  createdAt     DateTime         @default(now())
+  id              String           @id @default(cuid())
+  kind            NotificationKind
+  title           String
+  body            String
+  at              DateTime         @default(now())
+  read            Boolean          @default(false)
+  href            String
+  urgent          Boolean?
+  reminderScope   ReminderScope?
+  actorId         String?
+  recipientUserId String?
+  recipientRole   AccessRole?
+  sourceRef       String?
+  event           String?
+  dedupeKey       String?          @unique
+  createdAt       DateTime         @default(now())
 
   @@index([kind])
   @@index([at])
   @@index([read])
+  @@index([recipientUserId])
+  @@index([sourceRef])
 }
 
 enum TemplateChannel {
