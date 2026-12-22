@@ -146,9 +146,25 @@ Endpoints:
    only (never admin, unusable random password until accept-invite);
    change-password verifies current and revokes all refresh families.
    No leave-create or feedback-write endpoint: the frontend has none.
-7. Frontend swap (needs the live Supabase DB first): replace `lib/session.ts` demo cookie + `lib/data.ts` /
-   `lib/actions.ts` bodies module by module behind the same signatures;
-   remove seed mode only at parity. Then mobile/Flutter clients.
+7. Frontend swap: ✅ done 2026-12-23 (local commits, not pushed/deployed).
+   Real email+password login (`POST /auth/login`), httpOnly access (15m) +
+   refresh (30d, rotating) cookies, `/auth/me` session, logout revoking the
+   refresh family; unauthenticated visitors redirect to `/login` (no demo
+   Admin default). Server-side API client (`lib/api.ts`,
+   `CAREPAWS_API_URL` default `https://carepaws-api.onrender.com`) — the
+   browser never calls the API, so Render `CORS_ORIGINS` does not gate the
+   frontend deploy. Reads hydrate per request (`lib/remote.ts` +
+   `lib/mappers.ts`) into the existing sync getters; all 98 mutations have
+   API implementations (`lib/api-actions.ts`) behind the same signatures,
+   return shapes, undo descriptors and revalidation paths. Seed action
+   bodies remain only under `CAREPAWS_DATA_MODE=seed` (Vitest) so the 277
+   seed tests keep running; production default is the API.
+   Known gaps (documented, not fabricated): no services-catalog endpoint
+   (seed catalog sv1–sv7 retained client-side + derived entries); promo
+   codes have no backend equivalent (empty); pet record N+1 fetch;
+   invited users cannot sign in until accept-invite exists; owner
+   counters never maintained server-side; thin live seed means most
+   screens show empty states until real data exists.
 
 ## What Lester must provide (blocked on him)
 
