@@ -356,3 +356,127 @@ describe('purchase orders', () => {
     if (restored.ok) expect(restored.po.totalCentavos).toBe(1040000);
   });
 });
+
+describe('supplier admin CRUD (Slice C)', () => {
+  function supplierRow(overrides: Record<string, unknown> = {}) {
+    return {
+      id: 'sp1', name: 'Manila Pet Supply Co.', contact: 'Rosa Lim',
+      phone: '+63 917 555 0142', email: 'orders@mpetsupply.ph',
+      active: true, products: [{ productId: 'pr1' }],
+      createdAt: new Date(), updatedAt: new Date(), ...overrides,
+    };
+  }
+
+  function wire() {
+    const { service, prisma, audit } = makeService();
+    const rows = [supplierRow()];
+    (prisma as Record<string, unknown>).clinicSettings = {
+      findUnique: jest.fn().mockResolvedValue(null),
+    };
+    prisma.supplier.findUnique.mockImplementation(({ where }: never) =>
+      Promise.resolve(
+        rows.find((r) => r.id === (where as { id: string }).id) ?? null,
+      ));
+    prisma.supplier.create = jest.fn().mockImplementation(({ data }: never) => {
+      const created = supplierRow({ id: 'sp-new-1', products: [], ...(data as object) });
+      rows.push(created);
+      return Promise.resolve(created);
+    });
+    prisma.supplier.update = jest.fn().mockImplementation(
+      ({ where, data }: never) => {
+        const found = rows.find(
+          (r) => r.id === (where as { id: string }).id,
+        )!;
+        Object.assign(found, data);
+        return Promise.resolve(found);
+      },
+    );
+    prisma.supplierProduct.create = jest.fn().mockImplementation(
+      ({ data }: never) => {
+        const link = data as { supplierId: string; productId: string };
+        rows.find((r) => r.id === link.supplierId)?.products.push({
+          productId: link.productId,
+        });
+        return Promise.resolve(link);
+      },
+    );
+    prisma.supplierProduct.deleteMany = jest.fn().mockImplementation(
+      ({ where }: never) => {
+        const found = rows.find(
+          (r) => r.id === (where as { supplierId: string }).supplierId,
+        );
+        if (found) found.products = [];
+        return Promise.resolve({ count: 1 });
+      },
+    );
+    prisma.product.findUnique.mockImplementation(({ where }: never) =>
+      Promise.resolve(
+        (where as { id: string }).id === 'pr1' ? { id: 'pr1' } : null,
+      ));
+    return { service, prisma, audit, rows };
+  }
+
+  const dto = {
+    name: 'New Supplier Co.', contact: 'Ana Tan',
+    phone: '+63 920 555 0100', email: 'hello@newsupplier.ph',
+    productIds: ['pr1'],
+  };
+
+  it('admin creates with product links and audits; doctor/staff denied', async () => {
+    const { service, audit } = wire();
+    const created = await service.createSupplier(admin, dto);
+    expect(created).toMatchObject({
+      id: 'sp-new-1', name: 'New Supplier Co.', active: true,
+      productIds: ['pr1'],
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'Created supplier' }),
+      expect.anything(),
+    );
+    await expect(service.createSupplier(doctor, dto)).rejects.toThrow(
+      /Only the admin/,
+    );
+    await expect(service.createSupplier(staffGroomer, dto)).rejects.toThrow(
+      /Only the admin/,
+    );
+  });
+
+  it('validates fields and product links', async () => {
+    const { service } = wire();
+    await expect(
+      service.createSupplier(admin, { ...dto, email: 'nope' }),
+    ).rejects.toThrow(/valid email/);
+    await expect(
+      service.createSupplier(admin, { ...dto, phone: '123' }),
+    ).rejects.toThrow(/valid phone/);
+    await expect(
+      service.createSupplier(admin, { ...dto, productIds: ['nope'] }),
+    ).rejects.toThrow(/Unknown product/);
+  });
+
+  it('edit replaces links; deactivate blocks new POs and is reversible', async () => {
+    const { service, prisma } = wire();
+    const edited = await service.updateSupplier(admin, 'sp1', {
+      phone: '+63 917 555 9999', productIds: [],
+    });
+    expect(edited).toMatchObject({ phone: '+63 917 555 9999', productIds: [] });
+    const off = await service.deactivateSupplier(admin, 'sp1');
+    expect(off.active).toBe(false);
+    await expect(
+      service.deactivateSupplier(admin, 'nope'),
+    ).rejects.toThrow(/Unknown supplier/);
+    // New PO to a deactivated supplier is refused.
+    prisma.supplier.findUnique.mockResolvedValue(
+      supplierRow({ active: false }),
+    );
+    await expect(
+      service.createPurchaseOrder(admin, {
+        supplierId: 'sp1',
+        lines: [{ productId: 'pr1', qty: 1, unitPrice: 10 }],
+      }),
+    ).resolves.toMatchObject({ ok: false, error: expect.stringContaining('deactivated') });
+    await expect(
+      service.updateSupplier(doctor, 'sp1', { active: true }),
+    ).rejects.toThrow(/Only the admin/);
+  });
+});

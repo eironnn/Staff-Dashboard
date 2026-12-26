@@ -13,9 +13,11 @@ import type {
   AddProductDto,
   AdjustStockDto,
   CreatePurchaseOrderDto,
+  CreateSupplierDto,
   RestorePurchaseOrderDto,
   SignOffProductDto,
   UpdateProductDto,
+  UpdateSupplierDto,
 } from './dto';
 import { centavosToPesos, pesosToCentavos } from './money';
 
@@ -421,6 +423,152 @@ export class InventoryService {
     return this.mapSupplier(supplier);
   }
 
+  /**
+   * Supplier writes are admin-only (Slice C): settingsClinic is a
+   * locked admin-only capability, so roles-editor overrides can never
+   * grant them. Reads stay inventoryManage (all roles).
+   */
+  private async assertSupplierAdmin(actor: AuthenticatedUser): Promise<void> {
+    await assertCapability(
+      this.prisma, actor, 'settingsClinic',
+      'Only the admin can manage suppliers.',
+    );
+  }
+
+  private validSupplierFields(input: {
+    name?: string; contact?: string; phone?: string; email?: string;
+  }): { name: string; contact: string; phone: string; email: string } {
+    const name = (input.name ?? '').trim();
+    const contact = (input.contact ?? '').trim();
+    const phone = (input.phone ?? '').trim();
+    const email = (input.email ?? '').trim();
+    if (name.length < 2) {
+      throw new BadRequestException('Enter the supplier name.');
+    }
+    if (!contact) {
+      throw new BadRequestException('Enter the contact person.');
+    }
+    if (phone.replace(/\D/g, '').length < 7) {
+      throw new BadRequestException('Enter a valid phone number.');
+    }
+    if (!/^\S+@\S+\.\S+$/.test(email)) {
+      throw new BadRequestException('Enter a valid email address.');
+    }
+    return { name, contact, phone, email };
+  }
+
+  private async validProductIds(
+    productIds: string[] | undefined,
+  ): Promise<string[]> {
+    const ids = [...new Set(productIds ?? [])];
+    for (const productId of ids) {
+      const product = await this.prisma.product.findUnique({
+        where: { id: productId },
+        select: { id: true },
+      });
+      if (!product) {
+        throw new BadRequestException(`Unknown product ${productId}.`);
+      }
+    }
+    return ids;
+  }
+
+  async createSupplier(actor: AuthenticatedUser, dto: CreateSupplierDto) {
+    await this.assertSupplierAdmin(actor);
+    const fields = this.validSupplierFields(dto);
+    const productIds = await this.validProductIds(dto.productIds);
+    const created = await this.prisma.$transaction(async (tx) => {
+      const supplier = await tx.supplier.create({ data: fields });
+      for (const productId of productIds) {
+        await tx.supplierProduct.create({
+          data: { supplierId: supplier.id, productId },
+        });
+      }
+      await this.audit.record(
+        {
+          actorId: actor.id,
+          actorName: actor.name,
+          action: 'Created supplier',
+          target: `${fields.name} · ${supplier.id}`,
+          detail: `Supplier ${fields.name} created by ${actor.name} (${productIds.length} product link(s)).`,
+        },
+        tx,
+      );
+      return supplier;
+    });
+    return this.getSupplier(created.id);
+  }
+
+  async updateSupplier(
+    actor: AuthenticatedUser, id: string, dto: UpdateSupplierDto,
+  ) {
+    await this.assertSupplierAdmin(actor);
+    const existing = await this.prisma.supplier.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException(`Unknown supplier ${id}`);
+    const fields = this.validSupplierFields({
+      name: dto.name ?? existing.name,
+      contact: dto.contact ?? existing.contact,
+      phone: dto.phone ?? existing.phone,
+      email: dto.email ?? existing.email,
+    });
+    const productIds =
+      dto.productIds === undefined
+        ? undefined
+        : await this.validProductIds(dto.productIds);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.supplier.update({
+        where: { id },
+        data: {
+          ...fields,
+          ...(dto.active !== undefined ? { active: dto.active } : {}),
+        },
+      });
+      if (productIds !== undefined) {
+        await tx.supplierProduct.deleteMany({ where: { supplierId: id } });
+        for (const productId of productIds) {
+          await tx.supplierProduct.create({
+            data: { supplierId: id, productId },
+          });
+        }
+      }
+      await this.audit.record(
+        {
+          actorId: actor.id,
+          actorName: actor.name,
+          action: dto.active === false && existing.active
+            ? 'Deactivated supplier'
+            : 'Updated supplier',
+          target: `${fields.name} · ${id}`,
+          detail: `Supplier ${fields.name} (${id}) updated by ${actor.name}.`,
+        },
+        tx,
+      );
+    });
+    return this.getSupplier(id);
+  }
+
+  /** Deactivate (soft delete): PO history keeps the supplier; new POs
+   *  refuse inactive suppliers. Undo = PATCH { active: true }. */
+  async deactivateSupplier(actor: AuthenticatedUser, id: string) {
+    await this.assertSupplierAdmin(actor);
+    const existing = await this.prisma.supplier.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException(`Unknown supplier ${id}`);
+    if (existing.active) {
+      await this.prisma.supplier.update({
+        where: { id },
+        data: { active: false },
+      });
+      await this.audit.record({
+        actorId: actor.id,
+        actorName: actor.name,
+        action: 'Deactivated supplier',
+        target: `${existing.name} · ${id}`,
+        detail: `Supplier ${existing.name} (${id}) deactivated by ${actor.name}; purchase-order history is kept.`,
+      });
+    }
+    return this.getSupplier(id);
+  }
+
   // ---------------------------------------------------------- purchase orders
 
   /** Purchase orders, newest first (getPurchaseOrders). */
@@ -450,6 +598,12 @@ export class InventoryService {
       where: { id: dto.supplierId },
     });
     if (!supplier) return { ok: false as const, error: 'Choose a supplier.' };
+    if (supplier.active === false) {
+      return {
+        ok: false as const,
+        error: `${supplier.name} is deactivated — reactivate the supplier before ordering.`,
+      };
+    }
     const lines: { productId: string; qty: number; unitPriceCentavos: number }[] =
       [];
     for (const line of dto.lines) {
@@ -624,6 +778,12 @@ export class InventoryService {
       where: { id: dto.supplierId },
     });
     if (!supplier) return { ok: false as const, error: 'Choose a supplier.' };
+    if (supplier.active === false) {
+      return {
+        ok: false as const,
+        error: `${supplier.name} is deactivated — reactivate the supplier before ordering.`,
+      };
+    }
     const lines: { productId: string; qty: number; unitPriceCentavos: number }[] =
       [];
     for (const line of dto.lines) {

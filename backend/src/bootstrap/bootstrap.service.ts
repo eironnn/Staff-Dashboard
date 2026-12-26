@@ -154,7 +154,8 @@ export class BootstrapService {
         null as Awaited<ReturnType<SettingsService['getOwnProfile']>> | null,
         () => this.settings.getOwnProfile(actor),
       ),
-      this.services.list(),
+      // Admin also receives inactive catalog rows (catalog manager).
+      this.services.list(actor),
       this.orEmpty([], () => this.billing.listPromoCodes(actor)),
     ]);
 

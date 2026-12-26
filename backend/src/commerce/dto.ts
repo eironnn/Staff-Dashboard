@@ -3,6 +3,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsInt,
   IsNumber,
@@ -237,4 +238,64 @@ export class RecordOrderPaymentDto {
   @IsString()
   @MaxLength(16)
   method!: string;
+}
+
+/** Admin create-supplier payload (Slice C). productIds optionally
+ *  links existing products; unknown ids are rejected in the service. */
+export class CreateSupplierDto {
+  @IsString()
+  @MaxLength(120)
+  name!: string;
+
+  @IsString()
+  @MaxLength(120)
+  contact!: string;
+
+  @IsString()
+  @MaxLength(32)
+  phone!: string;
+
+  @IsString()
+  @MaxLength(160)
+  email!: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  productIds?: string[];
+}
+
+/** Admin edit-supplier payload; productIds, when present, replaces the
+ *  product links. active=false deactivates (also DELETE). */
+export class UpdateSupplierDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  contact?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  phone?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  email?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  productIds?: string[];
+
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
 }

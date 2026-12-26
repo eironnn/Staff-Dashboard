@@ -17,11 +17,13 @@ import {
   AdjustStockDto,
   CreateOrderDto,
   CreatePurchaseOrderDto,
+  CreateSupplierDto,
   MarkInvoicePaidDto,
   RecordOrderPaymentDto,
   RestorePurchaseOrderDto,
   SignOffProductDto,
   UpdateProductDto,
+  UpdateSupplierDto,
   VerifyPickupCodeDto,
 } from './dto';
 import { InventoryService } from './inventory.service';
@@ -99,7 +101,11 @@ export class ProductsController {
   }
 }
 
-/** Suppliers are read-only: no frontend write actions. */
+/**
+ * Suppliers: reads inventoryManage (all roles); writes admin-only
+ * (settingsClinic, locked — roles-editor overrides cannot grant).
+ * The service re-checks the capability.
+ */
 @RequireCapability('inventoryManage')
 @Controller('suppliers')
 export class SuppliersController {
@@ -113,6 +119,36 @@ export class SuppliersController {
   @Get(':id')
   get(@Param('id') id: string) {
     return this.inventory.getSupplier(id);
+  }
+
+  @RequireCapability('settingsClinic')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Post()
+  create(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() dto: CreateSupplierDto,
+  ) {
+    return this.inventory.createSupplier(actor, dto);
+  }
+
+  @RequireCapability('settingsClinic')
+  @Patch(':id')
+  update(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateSupplierDto,
+  ) {
+    return this.inventory.updateSupplier(actor, id, dto);
+  }
+
+  /** Deactivate (soft delete; undo via PATCH { active: true }). */
+  @RequireCapability('settingsClinic')
+  @Delete(':id')
+  deactivate(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.inventory.deactivateSupplier(actor, id);
   }
 }
 
