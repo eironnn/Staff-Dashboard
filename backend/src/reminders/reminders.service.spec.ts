@@ -18,6 +18,8 @@ function reminder(overrides: Record<string, unknown> = {}) {
 function makeService() {
   const prisma = {
     pet: { findUnique: jest.fn().mockResolvedValue({ id: 'p1', name: 'Biscuit' }) },
+    vaccination: { findMany: jest.fn().mockResolvedValue([]) },
+    appointment: { findMany: jest.fn().mockResolvedValue([]) },
     reminder: {
       findUnique: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),
@@ -125,5 +127,84 @@ describe('reminders', () => {
     ]);
     const result = await service.list();
     expect(result.map((r) => r.id)).toEqual(['p1', 'p2', 's2', 's1']);
+  });
+});
+
+describe('Slice B: due-date generation', () => {
+  function manilaDay(offsetDays: number): string {
+    const day = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(new Date());
+    const d = new Date(`${day}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + offsetDays);
+    return d.toISOString().slice(0, 10);
+  }
+
+  it('creates pending reminders for due vaccinations and upcoming appointments', async () => {
+    const { service, prisma, audit } = makeService();
+    prisma.vaccination.findMany
+      .mockResolvedValueOnce([
+        { id: 'vx1', petId: 'p1', name: 'Rabies', dueDate: manilaDay(10), pet: { id: 'p1', name: 'Biscuit' } },
+        { id: 'vx2', petId: 'p1', name: 'Bordetella', dueDate: manilaDay(-40), pet: { id: 'p1', name: 'Biscuit' } },
+      ])
+      .mockResolvedValueOnce([]); // no newer superseding doses
+    prisma.appointment.findMany.mockResolvedValue([
+      {
+        id: 'a1', petId: 'p1', serviceName: 'Health Checkup', serviceKind: 'CLINICAL',
+        start: new Date(Date.now() + 2 * 86_400_000), pet: { id: 'p1', name: 'Biscuit' },
+      },
+      {
+        id: 'a2', petId: 'p2', serviceName: 'Full Grooming', serviceKind: 'GROOMING',
+        start: new Date(Date.now() + 3 * 86_400_000), pet: { id: 'p2', name: 'Mochi' },
+      },
+    ]);
+    prisma.reminder.findMany.mockResolvedValue([]);
+    const result = await service.generate(staff);
+    expect(result.createdCount).toBe(4);
+    expect(result.skippedCount).toBe(0);
+    const data = prisma.reminder.create.mock.calls.map((c) => c[0].data);
+    expect(data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'VACCINE', label: 'Rabies booster due', status: 'PENDING', dedupeKey: 'auto:vaccination:vx1' }),
+        expect.objectContaining({ type: 'CHECKUP', label: 'Health Checkup appointment', dedupeKey: 'auto:appointment:a1' }),
+        expect.objectContaining({ type: 'GROOMING', label: 'Full Grooming appointment', dedupeKey: 'auto:appointment:a2' }),
+      ]),
+    );
+    expect(audit.record).toHaveBeenCalled();
+  });
+
+  it('re-running creates nothing twice (dedupeKey and pet+type+dueAt)', async () => {
+    const { service, prisma } = makeService();
+    const due = manilaDay(5);
+    prisma.vaccination.findMany
+      .mockResolvedValueOnce([
+        { id: 'vx1', petId: 'p1', name: 'Rabies', dueDate: due, pet: { id: 'p1', name: 'Biscuit' } },
+        { id: 'vx2', petId: 'p2', name: 'Rabies', dueDate: due, pet: { id: 'p2', name: 'Mochi' } },
+      ])
+      .mockResolvedValueOnce([]);
+    prisma.appointment.findMany.mockResolvedValue([]);
+    // vx1 already generated; vx2 covered by a manual reminder same slot.
+    prisma.reminder.findMany.mockResolvedValue([
+      { petId: 'p1', type: 'VACCINE', dueAt: due, dedupeKey: 'auto:vaccination:vx1' },
+      { petId: 'p2', type: 'VACCINE', dueAt: due, dedupeKey: null },
+    ]);
+    const result = await service.generate(staff);
+    expect(result.createdCount).toBe(0);
+    expect(result.skippedCount).toBe(2);
+    expect(prisma.reminder.create).not.toHaveBeenCalled();
+  });
+
+  it('a newer dose supersedes an older due dose for the same vaccine', async () => {
+    const { service, prisma } = makeService();
+    prisma.vaccination.findMany
+      .mockResolvedValueOnce([
+        { id: 'vx-old', petId: 'p1', name: 'Rabies', dueDate: manilaDay(-10), pet: { id: 'p1', name: 'Biscuit' } },
+      ])
+      .mockResolvedValueOnce([{ petId: 'p1', name: 'Rabies' }]);
+    prisma.appointment.findMany.mockResolvedValue([]);
+    prisma.reminder.findMany.mockResolvedValue([]);
+    const result = await service.generate(staff);
+    expect(result.createdCount).toBe(0);
+    expect(prisma.reminder.create).not.toHaveBeenCalled();
   });
 });

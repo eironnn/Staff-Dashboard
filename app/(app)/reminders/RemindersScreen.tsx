@@ -29,6 +29,7 @@ import {
 import {
   createReminder,
   createTemplate,
+  generateReminders,
   deleteReminder,
   deleteTemplate,
   reopenReminder,
@@ -435,7 +436,12 @@ export default function RemindersScreen({
   const [channel, setChannel] = useState<TemplateChannel>('Both');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ message: string; undo: () => Promise<void> } | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [generateResult, setGenerateResult] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    undo?: () => Promise<void>;
+  } | null>(null);
 
   const pending = reminders.filter((r) => r.status === 'pending');
   const sent = reminders.filter((r) => r.status === 'sent');
@@ -525,6 +531,26 @@ export default function RemindersScreen({
     });
   }
 
+  /** Generate pending reminders from vaccination/appointment due
+   *  dates (deduped server-side). In-app only — nothing is sent. */
+  async function doGenerate() {
+    setGenerating(true);
+    setError(null);
+    setGenerateResult(null);
+    const r = await generateReminders();
+    setGenerating(false);
+    if (!r.ok) {
+      setError(r.error);
+      return;
+    }
+    for (const created of r.created) replace(created);
+    setGenerateResult(
+      r.createdCount > 0
+        ? `Created ${r.createdCount} pending reminder${r.createdCount === 1 ? '' : 's'} from due dates (${r.skippedCount} already covered). Review them below, then mark done to send — no SMS or email was sent.`
+        : `Nothing new to generate — ${r.skippedCount} due item${r.skippedCount === 1 ? ' is' : 's are'} already covered by existing reminders.`,
+    );
+  }
+
   function pickTemplate(t: MessageTemplate) {
     setTemplateId(t.id);
     setChannel(t.channel);
@@ -580,10 +606,26 @@ export default function RemindersScreen({
                 .join('; ')}. Everything else is tomorrow or later.`
             : 'nothing is due today. Everything below is tomorrow or later.'}
         </p>
-        <Link href="/" className={BTN_SECONDARY}>
-          Back to Today
-        </Link>
+        <span className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={BTN_SECONDARY}
+            onClick={doGenerate}
+            disabled={generating}
+            aria-label="Generate reminders from vaccination and appointment due dates"
+          >
+            {generating ? 'Generating…' : 'Generate reminders'}
+          </button>
+          <Link href="/" className={BTN_SECONDARY}>
+            Back to Today
+          </Link>
+        </span>
       </div>
+      {generateResult ? (
+        <p className="mb-4 mt-0 text-[12px] font-[700] text-[var(--title)]" role="status">
+          {generateResult}
+        </p>
+      ) : null}
 
       <div className="grid grid-cols-1 items-start gap-3 min-[621px]:grid-cols-2 min-[1121px]:grid-cols-4">
         {columns.map((col) => (
@@ -824,10 +866,14 @@ export default function RemindersScreen({
       {toast ? (
         <UndoToast
           message={toast.message}
-          onUndo={() => {
-            toast.undo();
-            setToast(null);
-          }}
+          onUndo={
+            toast.undo
+              ? () => {
+                  toast.undo?.();
+                  setToast(null);
+                }
+              : undefined
+          }
           onDone={() => setToast(null)}
         />
       ) : null}

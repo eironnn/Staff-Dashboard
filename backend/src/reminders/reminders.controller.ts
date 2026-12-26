@@ -1,10 +1,14 @@
 import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import type { Reminder } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
 import { RequireCapability } from '../auth/decorators/capability.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { CreateReminderDto, RestoreReminderDto } from './dto';
-import { RemindersService } from './reminders.service';
+import {
+  RemindersService,
+  type GenerateRemindersResult,
+} from './reminders.service';
 
 /**
  * Reminders capability is all-role (lib/access.ts). Literal `restore`
@@ -20,12 +24,23 @@ export class RemindersController {
     return this.reminders.list();
   }
 
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @Post()
   create(
     @CurrentUser() actor: AuthenticatedUser,
     @Body() dto: CreateReminderDto,
   ): Promise<Reminder> {
     return this.reminders.create(actor, dto);
+  }
+
+  /** Generate pending reminders from vaccination/appointment due
+   *  dates, deduped. Literal route before :id. In-app only. */
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Post('generate')
+  generate(
+    @CurrentUser() actor: AuthenticatedUser,
+  ): Promise<GenerateRemindersResult> {
+    return this.reminders.generate(actor);
   }
 
   @Post('restore')

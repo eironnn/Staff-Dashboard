@@ -69,4 +69,11 @@ export class RestoreReminderDto {
   @IsString()
   @MaxLength(200)
   source?: string;
+
+  /** Generation dedupe key, restored with the snapshot so a restored
+   *  generated reminder still blocks regeneration duplicates. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  dedupeKey?: string;
 }

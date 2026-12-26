@@ -11,11 +11,43 @@ import { NotificationsService } from '../comms/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateReminderDto, RestoreReminderDto } from './dto';
 
+/** Vaccination due within this many days (or already overdue) reminds. */
+export const VACCINE_LEAD_DAYS = 30;
+/** Confirmed/booked appointment starting within this many days reminds. */
+export const APPOINTMENT_LEAD_DAYS = 7;
+
+const MANILA_DAY = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Manila',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/** YYYY-MM-DD plus n days (UTC math on the date string). */
+function addDays(day: string, n: number): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+export interface GenerateRemindersResult {
+  created: Reminder[];
+  createdCount: number;
+  skippedCount: number;
+}
+
 /**
  * Reminders — parity with the frontend createReminder / sendReminder /
  * reopenReminder / deleteReminder / restoreReminder actions. The
  * reminders capability is all-role. Sending is instant; "sent" is
  * in-app state only until real SMS/push delivery lands.
+ *
+ * Slice B adds due-date generation: scan vaccination due dates and
+ * upcoming confirmed/booked appointments and create PENDING reminders
+ * staff then review/send. Dedupe is by unique dedupeKey plus a
+ * pet+type+dueAt match against existing reminders (manual ones
+ * included), so re-running creates nothing twice. In-app only — no
+ * SMS/email is sent by generation.
  */
 @Injectable()
 export class RemindersService {
@@ -160,6 +192,7 @@ export class RemindersService {
         status: dto.status,
         sentAt: dto.status === 'SENT' ? new Date() : null,
         source: dto.source?.trim() || null,
+        dedupeKey: dto.dedupeKey ?? null,
       },
     });
     await this.audit.record({
@@ -171,6 +204,155 @@ export class RemindersService {
     });
     if (dto.status === 'SENT') await this.notifySent(actor, restored);
     return restored;
+  }
+
+  /**
+   * Generate pending reminders from due dates (Slice B):
+   * - Vaccinations: latest dose per pet+name whose dueDate is overdue
+   *   or within VACCINE_LEAD_DAYS.
+   * - Appointments: CONFIRMED/BOOKED, not no-show, starting within
+   *   APPOINTMENT_LEAD_DAYS (grooming line -> GROOMING, else CHECKUP).
+   * Existing reminders (any status) with the same dedupeKey or the
+   * same pet+type+dueAt are skipped and counted.
+   */
+  async generate(
+    actor: AuthenticatedUser,
+  ): Promise<GenerateRemindersResult> {
+    const today = MANILA_DAY.format(new Date());
+    const vaccineHorizon = addDays(today, VACCINE_LEAD_DAYS);
+    const apptHorizon = new Date(
+      Date.now() + APPOINTMENT_LEAD_DAYS * 86_400_000,
+    );
+
+    const [vaccinations, appointments, existing] = await Promise.all([
+      this.prisma.vaccination.findMany({
+        where: { dueDate: { lte: vaccineHorizon } },
+        include: { pet: { select: { id: true, name: true } } },
+        orderBy: { dueDate: 'asc' },
+      }),
+      this.prisma.appointment.findMany({
+        where: {
+          status: { in: ['CONFIRMED', 'BOOKED'] },
+          noShowAt: null,
+          start: { gt: new Date(), lte: apptHorizon },
+        },
+        include: { pet: { select: { id: true, name: true } } },
+        orderBy: { start: 'asc' },
+      }),
+      this.prisma.reminder.findMany({
+        select: { petId: true, type: true, dueAt: true, dedupeKey: true },
+      }),
+    ]);
+
+    const seenKeys = new Set(
+      existing.map((r) => r.dedupeKey).filter(Boolean) as string[],
+    );
+    const seenSlots = new Set(
+      existing.map((r) => `${r.petId}|${r.type}|${r.dueAt}`),
+    );
+
+    interface Candidate {
+      petId: string;
+      petName: string;
+      type: 'VACCINE' | 'CHECKUP' | 'GROOMING';
+      label: string;
+      dueAt: string;
+      source: string;
+      dedupeKey: string;
+    }
+    const candidates: Candidate[] = [];
+
+    // Only the latest dose per pet+vaccine name can be due; an older
+    // dose superseded by a newer one must not remind.
+    const latestByPetVaccine = new Map<string, (typeof vaccinations)[number]>();
+    for (const v of vaccinations) {
+      const key = `${v.petId}|${v.name.toLowerCase()}`;
+      const prev = latestByPetVaccine.get(key);
+      if (!prev || v.dueDate > prev.dueDate) latestByPetVaccine.set(key, v);
+    }
+    // A newer dose beyond the horizon also supersedes: check all doses
+    // for the candidate pets/names is overkill — dueDate ordering above
+    // only sees doses due within the horizon. Guard by querying newer
+    // doses for exactly those pet+name pairs.
+    const pairs = [...latestByPetVaccine.values()];
+    if (pairs.length > 0) {
+      const newer = await this.prisma.vaccination.findMany({
+        where: {
+          OR: pairs.map((v) => ({
+            petId: v.petId,
+            name: v.name,
+            dueDate: { gt: v.dueDate },
+          })),
+        },
+        select: { petId: true, name: true },
+      });
+      const superseded = new Set(
+        newer.map((v) => `${v.petId}|${v.name.toLowerCase()}`),
+      );
+      for (const v of pairs) {
+        if (superseded.has(`${v.petId}|${v.name.toLowerCase()}`)) continue;
+        candidates.push({
+          petId: v.petId,
+          petName: v.pet.name,
+          type: 'VACCINE',
+          label: `${v.name} booster due`,
+          dueAt: v.dueDate,
+          source: v.name,
+          dedupeKey: `auto:vaccination:${v.id}`,
+        });
+      }
+    }
+
+    for (const a of appointments) {
+      candidates.push({
+        petId: a.petId,
+        petName: a.pet.name,
+        type: a.serviceKind === 'GROOMING' ? 'GROOMING' : 'CHECKUP',
+        label: `${a.serviceName} appointment`,
+        dueAt: MANILA_DAY.format(a.start),
+        source: `Appointment · ${MANILA_DAY.format(a.start)}`,
+        dedupeKey: `auto:appointment:${a.id}`,
+      });
+    }
+
+    const created: Reminder[] = [];
+    let skippedCount = 0;
+    for (const c of candidates) {
+      const slot = `${c.petId}|${c.type}|${c.dueAt}`;
+      if (seenKeys.has(c.dedupeKey) || seenSlots.has(slot)) {
+        skippedCount++;
+        continue;
+      }
+      try {
+        const row = await this.prisma.reminder.create({
+          data: {
+            petId: c.petId,
+            type: c.type,
+            label: c.label,
+            dueAt: c.dueAt,
+            status: 'PENDING',
+            source: c.source,
+            dedupeKey: c.dedupeKey,
+          },
+          include: { pet: { select: { id: true, name: true, petCode: true } } },
+        });
+        created.push(row as Reminder);
+        seenKeys.add(c.dedupeKey);
+        seenSlots.add(slot);
+      } catch {
+        // Unique dedupeKey raced a concurrent generation: count as skip.
+        skippedCount++;
+      }
+    }
+
+    await this.audit.record({
+      actorId: actor.id,
+      actorName: actor.name,
+      action: 'Generated reminders',
+      target: 'Reminders',
+      detail: `${created.length} reminder(s) generated from due dates by ${actor.name} (${skippedCount} already covered; in-app only, nothing sent).`,
+    });
+    return { created, createdCount: created.length, skippedCount };
   }
 
   /** Sent-reminder row, scoped to the clinic half the type belongs
