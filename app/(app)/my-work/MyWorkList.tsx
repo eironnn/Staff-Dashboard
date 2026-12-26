@@ -3,14 +3,25 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { ACCESS_ROLE_LABEL, type AccessRole } from '@/lib/access';
-import { FadeIn, Icon } from '@/components/ui';
+import {
+  LEAVE_KIND_LABEL,
+  LEAVE_STATUS_LABEL,
+  formatDate,
+  type LeaveKind,
+  type LeaveRequest,
+} from '@/lib/data';
+import { createLeaveRequest, deleteLeaveRequest } from '@/lib/actions';
+import { FadeIn, Icon, PrimaryButton, SecondaryButton } from '@/components/ui';
+import { UndoToast } from '@/components/UndoToast';
 import {
   BADGE,
   BADGE_TONE,
   BTN_PRIMARY,
   BTN_SECONDARY,
   CARD_PAD,
+  CONTROL,
   EMPTY_STATE,
+  FIELD,
   HERO,
   HERO_SUB,
   HERO_TITLE,
@@ -42,14 +53,215 @@ function queueGroup(href: string): string {
   return href;
 }
 
+const LEAVE_TONE = {
+  pending: 'amber',
+  approved: 'green',
+  declined: 'red',
+} as const;
+
+/** Own leave / shift-swap requests: file a new one, withdraw a pending
+ *  one. Decisions happen on the admin leave page. */
+function LeaveSection({
+  initialRequests,
+}: {
+  initialRequests: LeaveRequest[];
+}) {
+  const [requests, setRequests] = useState<LeaveRequest[]>(initialRequests);
+  const [prevRequests, setPrevRequests] = useState(initialRequests);
+  if (prevRequests !== initialRequests) {
+    setPrevRequests(initialRequests);
+    setRequests(initialRequests);
+  }
+  const [open, setOpen] = useState(false);
+  const [kind, setKind] = useState<LeaveKind>('leave');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; undo: () => void } | null>(null);
+
+  async function submit() {
+    if (!startDate || !endDate) {
+      setError('Enter valid dates.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const r = await createLeaveRequest({
+      kind,
+      startDate,
+      endDate,
+      reason: reason.trim(),
+    });
+    setBusy(false);
+    if (!r.ok) {
+      setError(r.error);
+      return;
+    }
+    setRequests((prev) => [r.request, ...prev]);
+    setReason('');
+    setOpen(false);
+    setToast({
+      message: `${LEAVE_KIND_LABEL[kind]} request filed — awaiting the admin decision.`,
+      undo: async () => {
+        const del = await deleteLeaveRequest(r.request.id);
+        if (del.ok) {
+          setRequests((prev) => prev.filter((x) => x.id !== r.request.id));
+        }
+      },
+    });
+  }
+
+  async function withdraw(id: string) {
+    setBusy(true);
+    setError(null);
+    const r = await deleteLeaveRequest(id);
+    setBusy(false);
+    if (!r.ok) {
+      setError(r.error);
+      return;
+    }
+    setRequests((prev) => prev.filter((x) => x.id !== id));
+  }
+
+  return (
+    <FadeIn index={2}>
+      <article className={`${CARD_PAD} mt-[17px]`} aria-label="My leave requests">
+        <div className={SECTION_HEAD}>
+          <div>
+            <h2 className={SECTION_TITLE}>My leave requests</h2>
+            <p className={SECTION_SUB}>
+              File leave or a shift swap; the admin decides on the leave page.
+            </p>
+          </div>
+          {!open ? (
+            <PrimaryButton label="Request leave" onClick={() => setOpen(true)} />
+          ) : null}
+        </div>
+        {open ? (
+          <div className="mb-4 flex flex-col gap-3">
+            <div className="flex flex-col gap-3 min-[861px]:flex-row">
+              <label className={`${FIELD} min-w-[160px] flex-1`} htmlFor="leave-kind">
+                Type
+                <select
+                  id="leave-kind"
+                  value={kind}
+                  onChange={(e) => setKind(e.target.value as LeaveKind)}
+                  className={CONTROL}
+                  aria-label="Request type"
+                >
+                  <option value="leave">Leave</option>
+                  <option value="shiftSwap">Shift swap</option>
+                </select>
+              </label>
+              <label className={`${FIELD} min-w-[160px] flex-1`} htmlFor="leave-start">
+                Start date
+                <input
+                  id="leave-start"
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  className={CONTROL}
+                />
+              </label>
+              <label className={`${FIELD} min-w-[160px] flex-1`} htmlFor="leave-end">
+                End date
+                <input
+                  id="leave-end"
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  className={CONTROL}
+                />
+              </label>
+            </div>
+            <label className={FIELD} htmlFor="leave-reason">
+              Reason
+              <textarea
+                id="leave-reason"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="e.g. Family trip out of town"
+                className={`${CONTROL} min-h-[70px] resize-y`}
+              />
+            </label>
+            {error ? (
+              <p className="m-0 text-[11px] font-[700] text-[var(--red)]" role="alert">
+                {error}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap gap-[7px]">
+              <PrimaryButton label="File request" onClick={submit} disabled={busy} />
+              <SecondaryButton label="Cancel" onClick={() => setOpen(false)} disabled={busy} />
+            </div>
+          </div>
+        ) : error ? (
+          <p className="mb-3 mt-0 text-[11px] font-[700] text-[var(--red)]" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {requests.length === 0 ? (
+          <p className={SECTION_SUB}>No leave requests yet.</p>
+        ) : (
+          <div>
+            {requests.map((r) => (
+              <div
+                key={r.id}
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[10px] border-b border-[var(--line)] py-[11px] last:border-b-0"
+              >
+                <div className="min-w-0">
+                  <strong className="block text-[11.5px] font-[700] leading-[1.35] text-[var(--title)] [overflow-wrap:anywhere]">
+                    {LEAVE_KIND_LABEL[r.kind]} · {formatDate(r.startDate)}
+                    {r.endDate !== r.startDate ? ` – ${formatDate(r.endDate)}` : ''}
+                  </strong>
+                  <span className="mt-[2px] block text-[9.5px] leading-[1.4] text-[var(--muted)] [overflow-wrap:anywhere]">
+                    {r.reason}
+                    {r.decidedBy ? ` · decided by ${r.decidedBy}` : ''}
+                  </span>
+                </div>
+                <span className="flex flex-wrap items-center justify-end gap-1.5">
+                  <span className={`${BADGE} ${BADGE_TONE[LEAVE_TONE[r.status]]}`}>
+                    <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+                    {LEAVE_STATUS_LABEL[r.status]}
+                  </span>
+                  {r.status === 'pending' ? (
+                    <SecondaryButton
+                      label="Withdraw"
+                      disabled={busy}
+                      onClick={() => withdraw(r.id)}
+                    />
+                  ) : null}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </article>
+      {toast ? (
+        <UndoToast
+          message={toast.message}
+          onUndo={() => {
+            toast.undo();
+            setToast(null);
+          }}
+          onDone={() => setToast(null)}
+        />
+      ) : null}
+    </FadeIn>
+  );
+}
+
 export default function MyWorkList({
   role,
   name,
   tasks,
+  leaveRequests,
 }: {
   role: AccessRole;
   name?: string;
   tasks: Task[];
+  leaveRequests: LeaveRequest[];
 }) {
   const [done, setDone] = useState<Set<string>>(new Set());
   const openCount = tasks.filter((t) => !done.has(t.id)).length;
@@ -187,6 +399,7 @@ export default function MyWorkList({
           </aside>
         </FadeIn>
       </div>
+      <LeaveSection initialRequests={leaveRequests} />
     </>
   );
 }

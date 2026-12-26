@@ -550,6 +550,13 @@ export const LEAVE_STATUS_LABEL: Record<LeaveStatus, string> = {
   declined: 'Declined',
 };
 
+export interface LeaveRequestInput {
+  kind: LeaveKind;
+  startDate: string;
+  endDate: string;
+  reason: string;
+}
+
 export interface LeaveRequest {
   id: string;
   memberId: string;

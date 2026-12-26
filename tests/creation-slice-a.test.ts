@@ -5,6 +5,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   demoUserForRole,
+  getLeaveRequests,
   getOrders,
   getOwners,
   getPets,
@@ -15,8 +16,10 @@ import {
 } from '@/lib/data';
 import {
   cancelOrder,
+  createLeaveRequest,
   createOrder,
   createTriageCase,
+  deleteLeaveRequest,
   deleteOrder,
   deleteTriageCase,
   recordOrderPayment,
@@ -167,5 +170,68 @@ describe('createOrder + recordOrderPayment', () => {
     const back = await undoCancelOrder(r.order.id);
     expect(back.ok && back.order.status).toBe('pendingPayment');
     await deleteOrder(r.order.id);
+  });
+});
+
+describe('createLeaveRequest', () => {
+  beforeEach(() => setCurrentUserSeed(demoUserForRole('staffGroomer')));
+
+  it('files own pending request and withdraws it', async () => {
+    const r = await createLeaveRequest({
+      kind: 'leave',
+      startDate: '2027-02-01',
+      endDate: '2027-02-03',
+      reason: 'Family trip',
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.request.memberId).toBe('s2');
+    expect(r.request.status).toBe('pending');
+    expect(getLeaveRequests().some((x) => x.id === r.request.id)).toBe(true);
+    const del = await deleteLeaveRequest(r.request.id);
+    expect(del.ok).toBe(true);
+    expect(getLeaveRequests().some((x) => x.id === r.request.id)).toBe(false);
+  });
+
+  it('rejects end<start, empty reason and own overlaps', async () => {
+    await expect(
+      createLeaveRequest({
+        kind: 'leave', startDate: '2027-03-05', endDate: '2027-03-01',
+        reason: 'x',
+      }),
+    ).resolves.toMatchObject({ ok: false });
+    await expect(
+      createLeaveRequest({
+        kind: 'leave', startDate: '2027-03-01', endDate: '2027-03-01',
+        reason: ' ',
+      }),
+    ).resolves.toMatchObject({ ok: false });
+    const first = await createLeaveRequest({
+      kind: 'shiftSwap', startDate: '2027-03-10', endDate: '2027-03-10',
+      reason: 'Swap with Ana',
+    });
+    expect(first.ok).toBe(true);
+    await expect(
+      createLeaveRequest({
+        kind: 'leave', startDate: '2027-03-09', endDate: '2027-03-11',
+        reason: 'Overlap',
+      }),
+    ).resolves.toMatchObject({ ok: false });
+    if (first.ok) await deleteLeaveRequest(first.request.id);
+  });
+
+  it('cannot withdraw someone else\u2019s request', async () => {
+    const mine = await createLeaveRequest({
+      kind: 'leave', startDate: '2027-04-01', endDate: '2027-04-01',
+      reason: 'Day off',
+    });
+    expect(mine.ok).toBe(true);
+    if (!mine.ok) return;
+    setCurrentUserSeed(demoUserForRole('vet'));
+    await expect(deleteLeaveRequest(mine.request.id)).resolves.toMatchObject({
+      ok: false,
+    });
+    setCurrentUserSeed(demoUserForRole('staffGroomer'));
+    await deleteLeaveRequest(mine.request.id);
   });
 });

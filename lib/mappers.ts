@@ -571,7 +571,7 @@ export function mapLeaveRequest(r: Row): LeaveRequest {
     id: r.id,
     memberId: r.memberId,
     memberName: r.memberName,
-    kind: r.kind === 'SHIFT_SWAP' ? 'shiftSwap' : 'leave',
+    kind: r.kind === 'SHIFT_SWAP' || r.kind === 'shiftSwap' ? 'shiftSwap' : 'leave',
     startDate: r.startDate,
     endDate: r.endDate,
     reason: r.reason,

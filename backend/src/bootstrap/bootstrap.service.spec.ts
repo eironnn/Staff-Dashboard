@@ -67,7 +67,10 @@ function makeService() {
     },
     templates: { list: list() },
     admin: {
-      listLeave: list([{ id: 'lv1' }]),
+      // Scoped leave: admin (seeAll) gets all, staff only their own.
+      listLeaveFor: jest.fn(async (_actor: unknown, seeAll: boolean) =>
+        seeAll ? [{ id: 'lv1' }] : [],
+      ),
       listBranches: list(),
       listFeedback: jest.fn(async () => ({ feedback: [], summary: {} })),
       listAudit: jest.fn(async () => ({ entries: [] })),
@@ -135,8 +138,11 @@ describe('BootstrapService', () => {
     expect(out.feedback).toEqual([]);
     expect(out.audit).toEqual([]);
     expect(out.permissions).toBeNull();
+    // Leave is scoped to the staff member's own requests, never all.
+    expect(deps.admin.listLeaveFor).toHaveBeenCalledWith(
+      expect.objectContaining({ role: 'STAFF_GROOMER' }), false,
+    );
     // Gated services are not even called for the staff role.
-    expect(deps.admin.listLeave).not.toHaveBeenCalled();
     expect(deps.admin.listAudit).not.toHaveBeenCalled();
   });
 });

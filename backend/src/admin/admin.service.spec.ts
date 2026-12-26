@@ -69,6 +69,11 @@ function makeAdmin() {
     leaveRequest: {
       findMany: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn(),
+      create: jest.fn().mockImplementation(({ data }) =>
+        Promise.resolve({
+          id: 'lr-new', decidedBy: null, decidedAt: null, ...data,
+        })),
+      delete: jest.fn().mockResolvedValue({}),
       update: jest.fn().mockImplementation(({ where, data }) =>
         Promise.resolve({
           id: where.id, memberId: 's3', memberName: 'Ana Reyes',
@@ -303,6 +308,92 @@ describe('savePermissions (roles editor)', () => {
     });
     await expect(billing.listInvoices(doctor))
       .rejects.toBeInstanceOf(ForbiddenException);
+  });
+});
+
+describe('leave create/withdraw (own requests)', () => {
+  const staff: AuthenticatedUser = {
+    id: 'staff1', email: 'miguel@carepaws.test', name: 'Miguel Cruz',
+    role: 'STAFF_GROOMER', clinicalRole: 'VET_ASSISTANT', status: 'ACTIVE',
+  };
+
+  it('files own pending request; member is the caller', async () => {
+    const { service, prisma } = makeAdmin();
+    const r = await service.createLeave(staff, {
+      kind: 'leave', startDate: '2027-01-05', endDate: '2027-01-07',
+      reason: '  Family trip  ',
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.request).toMatchObject({
+      memberId: 'staff1', memberName: 'Miguel Cruz', kind: 'leave',
+      status: 'pending', reason: 'Family trip',
+    });
+    expect(prisma.leaveRequest.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ memberId: 'staff1', kind: 'LEAVE' }),
+    });
+  });
+
+  it('rejects end<start, empty reason, bad kind and overlaps', async () => {
+    const { service, prisma } = makeAdmin();
+    await expect(service.createLeave(staff, {
+      kind: 'leave', startDate: '2027-01-07', endDate: '2027-01-05',
+      reason: 'x',
+    })).resolves.toMatchObject({ ok: false });
+    await expect(service.createLeave(staff, {
+      kind: 'leave', startDate: '2027-01-05', endDate: '2027-01-05',
+      reason: '  ',
+    })).resolves.toMatchObject({ ok: false });
+    await expect(service.createLeave(staff, {
+      kind: 'vacation', startDate: '2027-01-05', endDate: '2027-01-05',
+      reason: 'x',
+    })).resolves.toMatchObject({ ok: false });
+    prisma.leaveRequest.findMany.mockResolvedValue([{ id: 'lr-x' }]);
+    await expect(service.createLeave(staff, {
+      kind: 'shiftSwap', startDate: '2027-01-05', endDate: '2027-01-05',
+      reason: 'Swap with Ana',
+    })).resolves.toEqual({
+      ok: false,
+      error: 'That overlaps one of your pending or approved requests.',
+    });
+    expect(prisma.leaveRequest.create).not.toHaveBeenCalled();
+  });
+
+  it('withdraws only own pending requests', async () => {
+    const { service, prisma } = makeAdmin();
+    prisma.leaveRequest.findUnique.mockResolvedValue({
+      id: 'lr1', memberId: 'staff1', memberName: 'Miguel Cruz',
+      kind: 'LEAVE', startDate: '2027-01-05', endDate: '2027-01-05',
+      reason: 'x', status: 'PENDING', decidedBy: null, decidedAt: null,
+    });
+    await expect(service.deleteLeave(staff, 'lr1'))
+      .resolves.toEqual({ ok: true, id: 'lr1' });
+    // Someone else's request is indistinguishable from unknown.
+    prisma.leaveRequest.findUnique.mockResolvedValue({
+      id: 'lr2', memberId: 'doc1', memberName: 'Dr. Rafael Alvarez',
+      kind: 'LEAVE', startDate: '2027-01-05', endDate: '2027-01-05',
+      reason: 'x', status: 'PENDING', decidedBy: null, decidedAt: null,
+    });
+    await expect(service.deleteLeave(staff, 'lr2'))
+      .resolves.toMatchObject({ ok: false });
+    prisma.leaveRequest.findUnique.mockResolvedValue({
+      id: 'lr1', memberId: 'staff1', memberName: 'Miguel Cruz',
+      kind: 'LEAVE', startDate: '2027-01-05', endDate: '2027-01-05',
+      reason: 'x', status: 'APPROVED', decidedBy: 'Joanne',
+      decidedAt: new Date(),
+    });
+    await expect(service.deleteLeave(staff, 'lr1'))
+      .resolves.toMatchObject({ ok: false });
+  });
+
+  it('listLeaveFor scopes non-admin to own requests', async () => {
+    const { service, prisma } = makeAdmin();
+    await service.listLeaveFor(staff, false);
+    expect(prisma.leaveRequest.findMany).toHaveBeenCalledWith({
+      where: { memberId: 'staff1' },
+    });
+    await service.listLeaveFor(admin, true);
+    expect(prisma.leaveRequest.findMany).toHaveBeenCalledWith(undefined);
   });
 });
 

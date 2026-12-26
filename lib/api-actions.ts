@@ -30,6 +30,7 @@ import {
   type Invoice,
   type InviteResult,
   type LeaveRequest,
+  type LeaveRequestInput,
   type MessageTemplate,
   type NotificationKind,
   type Order,
@@ -1672,6 +1673,38 @@ export async function savePermissions(
   );
   refresh('/admin/roles');
   refresh('/');
+}
+
+export async function createLeaveRequest(
+  input: LeaveRequestInput,
+): Promise<Result<{ request: LeaveRequest }>> {
+  return result(async () => {
+    const r = await apiPost<Row>('/admin/leave-requests', input);
+    if (r.ok === false) return { ok: false, error: r.error };
+    const request = mapLeaveRequest(r.request);
+    recordInverse(
+      'Leave request filed.',
+      'deleteLeaveRequest',
+      [request.id],
+      'createLeaveRequest',
+      [request.id],
+    );
+    refresh('/my-work');
+    refresh('/admin/leave');
+    return { ok: true, request };
+  });
+}
+
+export async function deleteLeaveRequest(
+  id: string,
+): Promise<Result<Record<never, never>>> {
+  return result(async () => {
+    const r = await apiDelete<Row>(`/admin/leave-requests/${id}`);
+    if (r && r.ok === false) return { ok: false, error: r.error };
+    refresh('/my-work');
+    refresh('/admin/leave');
+    return { ok: true };
+  });
 }
 
 export async function decideLeaveRequest(

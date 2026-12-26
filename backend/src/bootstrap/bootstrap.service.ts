@@ -130,9 +130,9 @@ export class BootstrapService {
       gated('announcements', [] as Awaited<ReturnType<AnnouncementsService['list']>>, () => this.announcements.list()),
       gated('notifications', [] as Awaited<ReturnType<NotificationsService['list']>>, () => this.notifications.list(actor)),
       gated('reminders', [] as Awaited<ReturnType<TemplatesService['list']>>, () => this.templates.list()),
-      gated('teamManage', [] as Awaited<ReturnType<AdminService['listLeave']>>, () =>
-        this.admin.listLeave(),
-      ),
+      // Admin sees every leave request; other staff see only their own
+      // (so the My Work leave form can list what they filed).
+      this.admin.listLeaveFor(actor, allowed('teamManage')),
       this.admin.listBranches(),
       gated('analytics', [] as unknown as Awaited<ReturnType<AdminService['listFeedback']>>, () =>
         this.admin.listFeedback(),

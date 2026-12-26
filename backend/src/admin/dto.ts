@@ -1,6 +1,6 @@
 import {
-  IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Max, MaxLength,
-  Min,
+  IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Matches, Max,
+  MaxLength, Min, MinLength,
 } from 'class-validator';
 
 export class InviteStaffDto {
@@ -27,6 +27,25 @@ export class SavePermissionsDto {
 
 export class DecideLeaveDto {
   @IsString() decision!: string;
+}
+
+/**
+ * Create own leave / shift-swap request. The member is always the
+ * authenticated caller — no memberId is accepted (whitelist), so a
+ * request can never be filed for someone else.
+ */
+export class CreateLeaveRequestDto {
+  @IsIn(['leave', 'shiftSwap', 'LEAVE', 'SHIFT_SWAP'])
+  kind!: string;
+
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Enter a valid start date.' })
+  startDate!: string;
+
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Enter a valid end date.' })
+  endDate!: string;
+
+  @IsString() @MinLength(1) @MaxLength(500)
+  reason!: string;
 }
 
 export class UpdateBranchDto {

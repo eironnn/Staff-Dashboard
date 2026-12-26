@@ -1,12 +1,13 @@
 import {
-  Body, Controller, Get, Param, Patch, Post, Put, Query,
+  Body, Controller, Delete, Get, Param, Patch, Post, Put, Query,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
 import { RequireCapability } from '../auth/decorators/capability.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { AdminService } from './admin.service';
 import {
-  DecideLeaveDto, InviteStaffDto, SavePermissionsDto,
+  CreateLeaveRequestDto, DecideLeaveDto, InviteStaffDto, SavePermissionsDto,
   UpdateBookingPrefsDto, UpdateBranchDto, UpdateClinicalRoleDto,
   UpdateClinicProfileDto, UpdateLegacyNotificationDto,
   UpdateOwnProfileDto,
@@ -62,6 +63,22 @@ export class AdminController {
   @RequireCapability('teamManage')
   @Get('leave-requests')
   listLeave() { return this.admin.listLeave(); }
+
+  /** File your own leave request (member = caller, never client-sent). */
+  @RequireCapability('myWork')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Post('leave-requests')
+  createLeave(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() dto: CreateLeaveRequestDto,
+  ) { return this.admin.createLeave(actor, dto); }
+
+  /** Withdraw your own pending request (undo of create). */
+  @RequireCapability('myWork')
+  @Delete('leave-requests/:id')
+  deleteLeave(
+    @CurrentUser() actor: AuthenticatedUser, @Param('id') id: string,
+  ) { return this.admin.deleteLeave(actor, id); }
 
   @RequireCapability('teamManage')
   @Post('leave-requests/:id/decide')

@@ -44,6 +44,7 @@ import {
   type Invoice,
   type InviteResult,
   type LeaveRequest,
+  type LeaveRequestInput,
   type MessageTemplate,
   type NotificationKind,
   type Order,
@@ -2919,6 +2920,100 @@ type LeaveDecision = { ok: true; request: LeaveRequest } | { ok: false; error: s
  * Approve or decline a leave / shift-swap request (admin only). Logged to the
  * audit trail. The 5-second Undo in the UI calls restoreLeaveRequest.
  */
+let leaveSeq = 0;
+
+/**
+ * File your own leave / shift-swap request (myWork capability, all
+ * roles). Member is the signed-in user; overlap with own
+ * pending/approved requests is refused. Undo withdraws it.
+ */
+async function seed_createLeaveRequest(
+  input: LeaveRequestInput,
+): Promise<LeaveDecision> {
+  await requireCapability('myWork');
+  const me = await currentActor();
+  if (input.kind !== 'leave' && input.kind !== 'shiftSwap') {
+    return { ok: false, error: 'Pick leave or shift swap.' };
+  }
+  const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+  if (!dateRe.test(input.startDate) || !dateRe.test(input.endDate)) {
+    return { ok: false, error: 'Enter valid dates.' };
+  }
+  if (input.endDate < input.startDate) {
+    return { ok: false, error: 'The end date cannot be before the start date.' };
+  }
+  const reason = input.reason.trim();
+  if (!reason) return { ok: false, error: 'Add a reason for the request.' };
+  const memberId = me.staffId ?? 'admin';
+  const overlapping = __store.leaveRequests.some(
+    (r) =>
+      r.memberId === memberId &&
+      (r.status === 'pending' || r.status === 'approved') &&
+      r.startDate <= input.endDate &&
+      r.endDate >= input.startDate,
+  );
+  if (overlapping) {
+    return {
+      ok: false,
+      error: 'That overlaps one of your pending or approved requests.',
+    };
+  }
+  const request: LeaveRequest = {
+    id: `lr-new-${++leaveSeq}`,
+    memberId,
+    memberName: me.name,
+    kind: input.kind,
+    startDate: input.startDate,
+    endDate: input.endDate,
+    reason,
+    status: 'pending',
+  };
+  __store.leaveRequests.push(request);
+  const span =
+    input.endDate === input.startDate
+      ? input.startDate
+      : `${input.startDate} to ${input.endDate}`;
+  logAdminAudit(
+    me.name,
+    'Leave request filed',
+    me.name,
+    `${LEAVE_KIND_LABEL[input.kind]} · ${span} · ${reason}`,
+  );
+  recordInverse(
+    'Leave request filed.',
+    'deleteLeaveRequest',
+    [request.id],
+    'createLeaveRequest',
+    [request.id],
+  );
+  refresh('/my-work');
+  refresh('/admin/leave');
+  return { ok: true, request };
+}
+
+/** Withdraw your own still-pending request — Undo of create. */
+async function seed_deleteLeaveRequest(
+  id: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  await requireCapability('myWork');
+  const me = await currentActor();
+  const memberId = me.staffId ?? 'admin';
+  const i = __store.leaveRequests.findIndex((r) => r.id === id);
+  if (i < 0 || __store.leaveRequests[i].memberId !== memberId) {
+    return { ok: false, error: `Unknown request ${id}.` };
+  }
+  if (__store.leaveRequests[i].status !== 'pending') {
+    return {
+      ok: false,
+      error: 'That request was already decided and cannot be withdrawn.',
+    };
+  }
+  __store.leaveRequests.splice(i, 1);
+  refresh('/my-work');
+  refresh('/admin/leave');
+  return { ok: true };
+}
+
 async function seed_decideLeaveRequest(
   id: string,
   decision: 'approved' | 'declined',
@@ -3471,6 +3566,7 @@ const LAST_CHANGE_REVERSES: Record<
   resumeRecurring,
   pauseRecurring,
   restoreLeaveRequest,
+  deleteLeaveRequest,
   restoreBranch,
   adjustStock,
   updateProduct,
@@ -3772,6 +3868,12 @@ export async function pauseRecurring(...args: Parameters<typeof seed_pauseRecurr
 }
 export async function resumeRecurring(...args: Parameters<typeof seed_resumeRecurring>): ReturnType<typeof seed_resumeRecurring> {
   return seedMode() ? seed_resumeRecurring(...args) : (apiActions.resumeRecurring as typeof seed_resumeRecurring)(...args);
+}
+export async function createLeaveRequest(...args: Parameters<typeof seed_createLeaveRequest>): ReturnType<typeof seed_createLeaveRequest> {
+  return seedMode() ? seed_createLeaveRequest(...args) : (apiActions.createLeaveRequest as typeof seed_createLeaveRequest)(...args);
+}
+export async function deleteLeaveRequest(...args: Parameters<typeof seed_deleteLeaveRequest>): ReturnType<typeof seed_deleteLeaveRequest> {
+  return seedMode() ? seed_deleteLeaveRequest(...args) : (apiActions.deleteLeaveRequest as typeof seed_deleteLeaveRequest)(...args);
 }
 export async function decideLeaveRequest(...args: Parameters<typeof seed_decideLeaveRequest>): ReturnType<typeof seed_decideLeaveRequest> {
   return seedMode() ? seed_decideLeaveRequest(...args) : (apiActions.decideLeaveRequest as typeof seed_decideLeaveRequest)(...args);

@@ -8,7 +8,7 @@ import type {
 import * as bcrypt from 'bcryptjs';
 import { randomBytes } from 'crypto';
 import {
-  can, CAPABILITIES, CAPABILITY_LABEL, CRITICAL_CAPABILITIES,
+  assertCapability, can, CAPABILITIES, CAPABILITY_LABEL, CRITICAL_CAPABILITIES,
   isPermissionEditable, normalizeOverrides,
   type Capability, type PermissionOverrides,
 } from '../access/capabilities';
@@ -19,7 +19,7 @@ import { NotificationsService } from '../comms/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DEFAULT_SETTINGS } from './settings.service';
 import type {
-  InviteStaffDto, SavePermissionsDto, UpdateBranchDto,
+  CreateLeaveRequestDto, InviteStaffDto, SavePermissionsDto, UpdateBranchDto,
 } from './dto';
 
 const ROLE_LABEL: Record<string, string> = {
@@ -378,6 +378,137 @@ export class AdminService {
         return b.startDate.localeCompare(a.startDate);
       })
       .map(mapLeave);
+  }
+
+  /**
+   * Leave list scoped to the caller: teamManage (admin) sees everyone;
+   * anyone else sees only their own requests. Bootstrap uses this so
+   * non-admin staff can see the requests they filed.
+   */
+  async listLeaveFor(actor: AuthenticatedUser, seeAll: boolean) {
+    const rows = await this.prisma.leaveRequest.findMany(
+      seeAll ? undefined : { where: { memberId: actor.id } },
+    );
+    return rows
+      .sort((a, b) => {
+        if (a.status === 'PENDING' && b.status !== 'PENDING') return -1;
+        if (b.status === 'PENDING' && a.status !== 'PENDING') return 1;
+        return b.startDate.localeCompare(a.startDate);
+      })
+      .map(mapLeave);
+  }
+
+  /**
+   * File your own leave / shift-swap request (myWork capability, all
+   * roles; roles-editor denial respected). Dates are inclusive
+   * YYYY-MM-DD; end must not precede start; a new request may not
+   * overlap your own pending/approved requests. Notifies the admin
+   * with the same leave-pending row restoreLeave emits.
+   */
+  async createLeave(actor: AuthenticatedUser, dto: CreateLeaveRequestDto) {
+    await assertCapability(
+      this.prisma, actor, 'myWork',
+      'Leave requests are not available for your role.',
+    );
+    const kind = dto.kind === 'shiftSwap' || dto.kind === 'SHIFT_SWAP'
+      ? 'SHIFT_SWAP' as const
+      : dto.kind === 'leave' || dto.kind === 'LEAVE'
+        ? 'LEAVE' as const
+        : null;
+    if (!kind) {
+      return { ok: false as const, error: 'Pick leave or shift swap.' };
+    }
+    const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+    if (!dateRe.test(dto.startDate) || !dateRe.test(dto.endDate)) {
+      return { ok: false as const, error: 'Enter valid dates.' };
+    }
+    if (dto.endDate < dto.startDate) {
+      return {
+        ok: false as const,
+        error: 'The end date cannot be before the start date.',
+      };
+    }
+    const reason = dto.reason.trim();
+    if (!reason) {
+      return { ok: false as const, error: 'Add a reason for the request.' };
+    }
+    const overlapping = await this.prisma.leaveRequest.findMany({
+      where: {
+        memberId: actor.id,
+        status: { in: ['PENDING', 'APPROVED'] },
+        startDate: { lte: dto.endDate },
+        endDate: { gte: dto.startDate },
+      },
+    });
+    if (overlapping.length > 0) {
+      return {
+        ok: false as const,
+        error: 'That overlaps one of your pending or approved requests.',
+      };
+    }
+    const created = await this.prisma.leaveRequest.create({
+      data: {
+        memberId: actor.id,
+        memberName: actor.name,
+        kind,
+        startDate: dto.startDate,
+        endDate: dto.endDate,
+        reason,
+        status: 'PENDING',
+      },
+    });
+    const span = dto.endDate === dto.startDate
+      ? dto.startDate : `${dto.startDate} to ${dto.endDate}`;
+    await this.audit.record({
+      actorId: actor.id, actorName: actor.name,
+      action: 'Leave request filed',
+      target: actor.name,
+      detail: `${LEAVE_KIND_LABEL[kind]} · ${span} · ${reason}`,
+    });
+    await this.notifications.emitSafe({
+      kind: 'TEAM',
+      title: `${LEAVE_KIND_LABEL[kind]} request pending`,
+      body: `${actor.name} — ${span}. ${reason}`,
+      href: '/admin/leave',
+      actorId: actor.id,
+      recipientRole: 'ADMIN',
+      sourceRef: `leave:${created.id}`,
+      event: 'leave-pending',
+      dedupeKey: `team:leave-pending:${created.id}`,
+    });
+    return { ok: true as const, request: mapLeave(created) };
+  }
+
+  /**
+   * Withdraw your own still-pending request — the Undo path of create.
+   * Decided requests and other people's requests are refused.
+   */
+  async deleteLeave(actor: AuthenticatedUser, id: string) {
+    await assertCapability(
+      this.prisma, actor, 'myWork',
+      'Leave requests are not available for your role.',
+    );
+    const r = await this.prisma.leaveRequest.findUnique({ where: { id } });
+    if (!r || r.memberId !== actor.id) {
+      return { ok: false as const, error: `Unknown request ${id}.` };
+    }
+    if (r.status !== 'PENDING') {
+      return {
+        ok: false as const,
+        error: 'That request was already decided and cannot be withdrawn.',
+      };
+    }
+    await this.prisma.leaveRequest.delete({ where: { id } });
+    await this.audit.record({
+      actorId: actor.id, actorName: actor.name,
+      action: 'Leave request withdrawn',
+      target: actor.name,
+      detail: `${LEAVE_KIND_LABEL[r.kind]} · ${r.startDate} — withdrawn by ${actor.name}.`,
+    });
+    await this.notifications.retractSafe({
+      dedupeKey: `team:leave-pending:${id}`,
+    });
+    return { ok: true as const, id };
   }
 
   async decideLeave(
