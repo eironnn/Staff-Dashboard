@@ -8,7 +8,6 @@
 
 import { useState } from 'react';
 import {
-  ANNOUNCEMENT_AUDIENCE_LABEL,
   formatDateTime,
   type Announcement,
 } from '@/lib/data';
@@ -21,24 +20,58 @@ import {
   undoSendAnnouncement,
   unscheduleAnnouncement,
 } from '@/lib/actions';
-import {
-  AnnouncementStatusBadge,
-  Chip,
-  DataRow,
-  PrimaryButton,
-  RowList,
-  SecondaryButton,
-  SectionHeader,
-} from '@/components/ui';
+import { PrimaryButton, SecondaryButton } from '@/components/ui';
 import { UndoToast } from '@/components/UndoToast';
-import { CARD_PAD, HERO_TITLE } from '@/components/ui/html';
+import {
+  BADGE,
+  BADGE_TONE,
+  CARD_PAD,
+  HERO,
+  HERO_SUB,
+  HERO_TITLE,
+  SECTION_HEAD,
+  SECTION_SUB,
+  SECTION_TITLE,
+  SNAPSHOT,
+} from '@/components/ui/html';
 
 // /announcements — shared route, all three roles (plan §1.2, settled
 // 2026-10-18: every role keeps the full composer). List + composer with
 // 8-second Undo on send / schedule / delete. Demo only: sends are recorded,
 // not delivered.
 
-const inputStyle = { background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 } as const;
+/** HTML .field (10px/720) + .control (15px inherit, 44px target floor). */
+const FIELD10 = 'grid gap-[5px] text-[10px] font-[720] text-[var(--muted)]';
+const CONTROL15 =
+  'min-h-[44px] w-full rounded-[12px] border border-[var(--line)] bg-[var(--field)] px-[10px] py-2 text-[15px] text-[var(--text)] outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-[var(--muted)] focus:border-[var(--brand)] focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--brand)_15%,transparent)]';
+
+/** HTML announcement templates — fill the real title/body fields. */
+const TEMPLATES = [
+  {
+    key: 'hours',
+    label: 'Clinic hours',
+    title: 'Clinic hours update',
+    body: 'Our clinic hours have changed. Please review the updated schedule before your visit or call the clinic if you need to reschedule.',
+  },
+  {
+    key: 'delay',
+    label: 'Service delay',
+    title: 'Service delay today',
+    body: 'We\u2019re running behind schedule today. If you have an appointment, please allow extra time and watch for a direct update from our team.',
+  },
+  {
+    key: 'reminder',
+    label: 'Appointment reminder',
+    title: 'Appointment reminder',
+    body: 'Please check your upcoming appointment details and arrive 10 minutes early for intake. Contact the clinic if you need to make a change.',
+  },
+] as const;
+
+/** HTML audience labels mapped to the stored audience values. */
+const AUDIENCE_TEXT: Record<Announcement['audience'], string> = {
+  all: 'All customers',
+  'app-users': 'Customers with appointments',
+};
 
 interface Toast {
   message: string;
@@ -114,44 +147,48 @@ function AnnouncementRow({
     });
   };
 
+  const statusTone =
+    a.status === 'sent' ? 'green' : a.status === 'scheduled' ? 'blue' : 'amber';
+  const statusLabel =
+    a.status === 'sent' ? 'Sent' : a.status === 'scheduled' ? 'Scheduled' : 'Draft';
+
   return (
-    <div className="py-1">
-      <DataRow
-        icon="send"
-        title={a.title}
-        wrapTitle
-        subtitle={`${ANNOUNCEMENT_AUDIENCE_LABEL[a.audience]} · ${timeLine(a)}`}
-        label={`Announcement: ${a.title}`}
-        trailing={<AnnouncementStatusBadge status={a.status} />}
-      />
-      <p className="t-body break-words px-4 min-[560px]:px-5 pb-1 pt-0.5" style={{ color: 'var(--muted)' }}>
-        {a.body}
-      </p>
+    <div className="border-b border-[var(--line)] py-[13px] last:border-b-0 last:pb-0">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
+        <div className="min-w-0">
+          <strong className="block text-[12px] font-[700] text-[var(--title)] [overflow-wrap:anywhere]">
+            {a.title}
+          </strong>
+          <p className="mb-0 mt-[3px] text-[10px] text-[var(--muted)]">
+            {AUDIENCE_TEXT[a.audience]} · {timeLine(a)}
+          </p>
+          <p className="mb-0 mt-[3px] whitespace-pre-wrap text-[10px] text-[var(--muted)] [overflow-wrap:anywhere]">
+            {a.body}
+          </p>
+        </div>
+        <span className={`${BADGE} ${BADGE_TONE[statusTone]} shrink-0`}>
+          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+          {statusLabel}
+        </span>
+      </div>
       {a.status !== 'sent' ? (
-        <div className="flex flex-wrap gap-2 px-4 min-[560px]:px-5 pb-2">
-          <PrimaryButton
-            compact
-            label="Send now"
-            disabled={busy}
-            onClick={() => setConfirm('send')}
-          />
+        <div className="mt-3 flex flex-wrap gap-[7px]">
+          <PrimaryButton label="Send now" disabled={busy} onClick={() => setConfirm('send')} />
           {a.status === 'draft' ? (
             <SecondaryButton
-              compact
               label="Schedule"
               disabled={busy}
               onClick={() => setConfirm('schedule')}
             />
           ) : (
             <SecondaryButton
-              compact
               label="Unschedule"
               disabled={busy}
               onClick={() => run(() => unscheduleAnnouncement(a.id), onUpdated)}
             />
           )}
-          <SecondaryButton
-            compact
+          <PrimaryButton
+            destructive
             label="Delete"
             disabled={busy}
             onClick={() => setConfirm('delete')}
@@ -160,59 +197,62 @@ function AnnouncementRow({
       ) : null}
       {confirm ? (
         <div
-          className="mx-4 mb-3 rounded-[16px] p-4"
-          style={{ background: 'var(--field)', border: '1px solid var(--line)' }}
+          className="mt-3 rounded-[11px] bg-[var(--field)] p-[13px]"
           role="alertdialog"
           aria-label={`${confirm === 'send' ? 'Send' : confirm === 'schedule' ? 'Schedule' : 'Delete'} announcement: ${a.title}`}
         >
-          <p className="t-headline break-words">
+          <strong className="block text-[12px] text-[var(--title)] [overflow-wrap:anywhere]">
             {confirm === 'send'
               ? `Send \u201C${a.title}\u201D now?`
               : confirm === 'schedule'
                 ? `Schedule \u201C${a.title}\u201D?`
                 : `Delete \u201C${a.title}\u201D?`}
-          </p>
-          <p className="t-footnote pt-1" style={{ color: 'var(--muted)' }}>
+          </strong>
+          <p className="mb-0 mt-[3px] text-[10px] text-[var(--muted)]">
             {confirm === 'send'
-              ? `Goes to ${ANNOUNCEMENT_AUDIENCE_LABEL[a.audience]}. Recorded in the system. You have 8 seconds to undo.`
+              ? `Goes to ${AUDIENCE_TEXT[a.audience]}. Recorded in the system. You have 8 seconds to undo.`
               : confirm === 'schedule'
                 ? 'Pick when it should go out. You can unschedule it any time before then.'
                 : 'Drafts and scheduled announcements can be deleted. Sent ones stay in the record.'}
           </p>
           {confirm === 'schedule' ? (
-            <div className="pt-3">
-              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`sched-${a.id}`}>
-                Send at
-              </label>
+            <label className={`${FIELD10} mt-3`} htmlFor={`sched-${a.id}`}>
+              Send at
               <input
                 id={`sched-${a.id}`}
                 type="datetime-local"
                 value={scheduleAt}
                 onChange={(e) => setScheduleAt(e.target.value)}
-                className="t-body mt-1 block min-h-[44px] w-full px-3 outline-none"
-                style={inputStyle}
+                className={CONTROL15}
+                style={{ colorScheme: 'light dark' }}
               />
-            </div>
+            </label>
           ) : null}
           {error ? (
-            <p role="alert" className="t-footnote pt-2 font-semibold" style={{ color: 'var(--red)' }}>
+            <p role="alert" className="mb-0 mt-3 text-[11px] font-[700] text-[var(--red)]">
               {error}
             </p>
           ) : null}
-          <div className="flex flex-wrap gap-2 pt-3">
+          <div className="mt-3 flex flex-wrap gap-[7px]">
             {confirm === 'send' ? (
-              <PrimaryButton compact label="Send now" disabled={busy} onClick={doSend} />
+              <PrimaryButton label="Send now" disabled={busy} onClick={doSend} />
             ) : confirm === 'schedule' ? (
-              <PrimaryButton compact label="Schedule" disabled={busy || !scheduleAt} onClick={doSchedule} />
+              <PrimaryButton label="Schedule" disabled={busy || !scheduleAt} onClick={doSchedule} />
             ) : (
-              <PrimaryButton compact destructive label="Delete" disabled={busy} onClick={doDelete} />
+              <PrimaryButton destructive label="Delete" disabled={busy} onClick={doDelete} />
             )}
-            <SecondaryButton compact label="Cancel" onClick={() => { setConfirm(null); setError(null); }} />
+            <SecondaryButton
+              label="Cancel"
+              onClick={() => {
+                setConfirm(null);
+                setError(null);
+              }}
+            />
           </div>
         </div>
       ) : null}
       {error && !confirm ? (
-        <p role="alert" className="t-footnote px-4 min-[560px]:px-5 pb-2 font-semibold" style={{ color: 'var(--red)' }}>
+        <p role="alert" className="mb-0 mt-3 text-[11px] font-[700] text-[var(--red)]">
           {error}
         </p>
       ) : null}
@@ -241,6 +281,7 @@ export default function AnnouncementsScreen({
   const [audience, setAudience] = useState<Announcement['audience']>('all');
   const [scheduleAt, setScheduleAt] = useState('');
   const [confirmSend, setConfirmSend] = useState(false);
+  const [previewed, setPreviewed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -262,6 +303,34 @@ export default function AnnouncementsScreen({
     setBody('');
     setScheduleAt('');
     setConfirmSend(false);
+    setPreviewed(false);
+  }
+
+  function doPreview() {
+    if (!title.trim() || !body.trim()) {
+      setError('Add a title and message to preview.');
+      document
+        .getElementById(!title.trim() ? 'an-title' : 'an-body')
+        ?.focus();
+      return;
+    }
+    setError(null);
+    setPreviewed(true);
+    document
+      .getElementById('announcement-preview')
+      ?.scrollIntoView({ block: 'nearest' });
+  }
+
+  async function doCopy() {
+    try {
+      await navigator.clipboard.writeText(`${title.trim()}\n\n${body.trim()}`);
+      setToast({
+        message: 'Announcement copied — ready to paste.',
+        undo: async () => {},
+      });
+    } catch {
+      setError('Copy failed — select the preview text and copy it manually.');
+    }
   }
 
   async function run<T>(fn: () => Promise<T>, done: (value: T) => void) {
@@ -323,88 +392,125 @@ export default function AnnouncementsScreen({
 
   return (
     <>
-      <h1 className={`${HERO_TITLE} pt-6`}>Announcements</h1>
-      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
-        Messages to app users — holiday hours, new slots, health reminders.
-      </p>
+      <div className={HERO}>
+        <div>
+          <h1 className={HERO_TITLE}>Announcements</h1>
+          <p className={HERO_SUB}>Prepare clear clinic updates for customers.</p>
+        </div>
+        <span className={SNAPSHOT}>Draft and copy</span>
+      </div>
 
-      <SectionHeader title="New announcement" />
-      <div className="grid grid-cols-1 items-start gap-[17px] min-[900px]:grid-cols-[minmax(0,1.15fr)_minmax(280px,.85fr)]">
-      <div className={`${CARD_PAD}`}>
-        <div className="flex flex-col gap-3">
-          <div>
-            <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="an-title">
-              Title
-            </label>
-            <input
-              id="an-title"
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="t-body mt-1 block min-h-[44px] w-full px-3 outline-none"
-              style={inputStyle}
-              maxLength={80}
-            />
+      <div className="grid grid-cols-1 items-start gap-[17px] min-[861px]:grid-cols-[minmax(0,1.15fr)_minmax(280px,.85fr)]">
+        <article className="rounded-[20px] border border-[var(--line)] bg-[var(--card)] p-[15px] shadow-[var(--glass-sheen),var(--shadow)] [backdrop-filter:var(--glass-blur)] min-[621px]:p-5">
+          <div className={SECTION_HEAD}>
+            <div>
+              <h2 className={SECTION_TITLE}>Compose an announcement</h2>
+              <p className={SECTION_SUB}>Start with a template or write your own.</p>
+            </div>
           </div>
-          <div>
-            <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="an-body">
-              Message
-            </label>
-            <textarea
-              id="an-body"
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              rows={4}
-              className="t-body mt-1 block min-h-[44px] w-full px-3 py-2 outline-none"
-              style={inputStyle}
-            />
+          <div className="mt-[7px] flex flex-wrap gap-[7px]" aria-label="Announcement templates">
+            {TEMPLATES.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => {
+                  setTitle(t.title);
+                  setBody(t.body);
+                  setPreviewed(false);
+                  setError(null);
+                }}
+                className="inline-flex min-h-[44px] items-center rounded-full border border-[var(--line)] bg-[var(--chip-bg)] px-[10px] py-[7px] text-[10px] font-[760] text-[var(--chip-text)] transition-[border-color,transform] duration-150 hover:border-[var(--taupe)] active:scale-[.98]"
+              >
+                {t.label}
+              </button>
+            ))}
           </div>
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <div className="flex-1">
-              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="an-audience">
-                Audience
-              </label>
+          <div className="mt-[17px] grid grid-cols-1 gap-3 min-[621px]:grid-cols-2">
+            <label className={FIELD10} htmlFor="an-audience">
+              Audience
               <select
                 id="an-audience"
                 value={audience}
                 onChange={(e) => setAudience(e.target.value as Announcement['audience'])}
-                className="t-body mt-1 block min-h-[44px] w-full px-3 outline-none"
-                style={inputStyle}
+                className={CONTROL15}
               >
-                <option value="all">{ANNOUNCEMENT_AUDIENCE_LABEL.all}</option>
-                <option value="app-users">{ANNOUNCEMENT_AUDIENCE_LABEL['app-users']}</option>
+                <option value="all">All customers</option>
+                <option value="app-users">Customers with appointments</option>
+                <option
+                  value="awaiting-pickup"
+                  disabled
+                  title="Not available yet — announcements can only go to all customers or customers with appointments."
+                >
+                  Customers awaiting pickup
+                </option>
               </select>
-            </div>
-            <div className="flex-1">
-              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="an-at">
-                Send at <span style={{ color: 'var(--muted)' }}>(for scheduling)</span>
-              </label>
+            </label>
+            <label className={FIELD10} htmlFor="an-channel">
+              Channel
+              <select
+                id="an-channel"
+                value="banner"
+                disabled
+                title="Channel choice is not available yet — announcements go out as a customer app banner."
+                className={`${CONTROL15} opacity-60`}
+              >
+                <option value="banner">Customer app banner</option>
+                <option value="push">Push notification</option>
+                <option value="both">Banner and push</option>
+              </select>
+            </label>
+            <label className={`${FIELD10} min-[621px]:col-span-2`} htmlFor="an-title">
+              Title
+              <input
+                id="an-title"
+                type="text"
+                value={title}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  setPreviewed(false);
+                }}
+                maxLength={60}
+                placeholder="Short, specific headline"
+                className={CONTROL15}
+              />
+            </label>
+            <label className={`${FIELD10} min-[621px]:col-span-2`} htmlFor="an-body">
+              Message
+              <textarea
+                id="an-body"
+                value={body}
+                onChange={(e) => {
+                  setBody(e.target.value);
+                  setPreviewed(false);
+                }}
+                maxLength={280}
+                placeholder="Explain what changed and what customers should do."
+                className={`${CONTROL15} min-h-[70px] resize-y`}
+              />
+            </label>
+            <label className={`${FIELD10} min-[621px]:col-span-2`} htmlFor="an-at">
+              Send at (for scheduling)
               <input
                 id="an-at"
                 type="datetime-local"
                 value={scheduleAt}
                 onChange={(e) => setScheduleAt(e.target.value)}
-                className="t-body mt-1 block min-h-[44px] w-full px-3 outline-none"
-                style={inputStyle}
+                className={CONTROL15}
+                style={{ colorScheme: 'light dark' }}
               />
-            </div>
+            </label>
           </div>
           {error ? (
-            <p role="alert" className="t-footnote font-semibold" style={{ color: 'var(--red)' }}>
+            <p role="alert" className="mb-0 mt-3 text-[11px] font-[700] text-[var(--red)]">
               {error}
             </p>
           ) : null}
-          <div className="flex flex-wrap gap-2 pt-1">
-            <SecondaryButton label="Save draft" disabled={busy} onClick={doSaveDraft} />
-            <SecondaryButton label="Schedule" disabled={busy || !scheduleAt} onClick={doComposerSchedule} />
-            <PrimaryButton label="Send now" disabled={busy} onClick={() => setConfirmSend(true)} />
+          <div className="mt-3 flex flex-wrap gap-[7px]">
+            <PrimaryButton label="Preview announcement" disabled={busy} onClick={doPreview} />
             <SecondaryButton
               label="Clear"
               disabled={busy || (!title && !body && !scheduleAt)}
               onClick={() => {
-                // Phase C: clearing the composer is reversible — snapshot
-                // the draft first; toast Undo (and the shell control)
-                // restore it exactly.
                 const snapshot = { title, body, audience, scheduleAt };
                 clearForm();
                 setToast({
@@ -419,83 +525,157 @@ export default function AnnouncementsScreen({
               }}
             />
           </div>
+          <div className="mt-[7px] flex flex-wrap gap-[7px]">
+            <SecondaryButton label="Save draft" disabled={busy} onClick={doSaveDraft} />
+            <SecondaryButton
+              label="Schedule"
+              disabled={busy || !scheduleAt}
+              onClick={doComposerSchedule}
+            />
+            <PrimaryButton label="Send now" disabled={busy} onClick={() => setConfirmSend(true)} />
+          </div>
           {confirmSend ? (
             <div
-              className="rounded-[16px] p-4"
-              style={{ background: 'var(--field)', border: '1px solid var(--line)' }}
+              className="mt-3 rounded-[11px] bg-[var(--field)] p-[13px]"
               role="alertdialog"
               aria-label="Send announcement now?"
             >
-              <p className="t-headline">Send this announcement now?</p>
-              <p className="t-footnote pt-1" style={{ color: 'var(--muted)' }}>
-                Goes to {ANNOUNCEMENT_AUDIENCE_LABEL[audience]}. Recorded in the
-                system. You have 8 seconds to undo.
+              <strong className="block text-[12px] text-[var(--title)]">
+                Send this announcement now?
+              </strong>
+              <p className="mb-0 mt-[3px] text-[10px] text-[var(--muted)]">
+                Goes to {AUDIENCE_TEXT[audience]}. Recorded in the system. You
+                have 8 seconds to undo.
               </p>
-              <div className="flex flex-wrap gap-2 pt-3">
-                <PrimaryButton compact label="Send now" disabled={busy} onClick={doComposerSend} />
-                <SecondaryButton compact label="Cancel" onClick={() => setConfirmSend(false)} />
+              <div className="mt-3 flex flex-wrap gap-[7px]">
+                <PrimaryButton label="Send now" disabled={busy} onClick={doComposerSend} />
+                <SecondaryButton label="Cancel" onClick={() => setConfirmSend(false)} />
               </div>
             </div>
           ) : null}
+        </article>
+
+        <div className="grid gap-[11px] min-[621px]:gap-[17px]">
+          <article
+            id="announcement-preview"
+            className="rounded-[20px] border border-[var(--line)] bg-[var(--card)] p-[15px] shadow-[var(--glass-sheen),var(--shadow)] [backdrop-filter:var(--glass-blur)] min-[621px]:p-5"
+            aria-label="Customer preview"
+          >
+            <div className={SECTION_HEAD}>
+              <div>
+                <h2 className={SECTION_TITLE}>Customer preview</h2>
+                <p className={SECTION_SUB}>Review the exact message before sharing it.</p>
+              </div>
+            </div>
+            <div
+              className="mt-[15px] rounded-[16px] border border-[var(--line)] p-[15px]"
+              style={{
+                background:
+                  'linear-gradient(160deg, var(--field), color-mix(in srgb, var(--brand-soft) 60%, var(--field)))',
+              }}
+              aria-live="polite"
+            >
+              <div className="text-[9px] font-[800] uppercase tracking-[.06em] text-[var(--taupe)]">
+                Customer app banner
+              </div>
+              <div className="mt-2 break-words text-[15px] font-[820] text-[var(--title)]">
+                {title.trim() || 'Your announcement preview will appear here'}
+              </div>
+              <p className="mb-0 mt-[5px] whitespace-pre-wrap break-words text-[11px] text-[var(--muted)]">
+                {body.trim() || 'Choose a template or enter a title and message.'}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                <span className={`${BADGE} ${BADGE_TONE.blue}`}>
+                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+                  {AUDIENCE_TEXT[audience]}
+                </span>
+                {scheduleAt ? (
+                  <span className={`${BADGE} ${BADGE_TONE.blue}`}>
+                    {scheduleAt.replace('T', ' ')}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-[7px]">
+              <PrimaryButton
+                label="Copy announcement"
+                disabled={!previewed || !title.trim() || !body.trim()}
+                onClick={() => void doCopy()}
+              />
+            </div>
+            <p className="mb-0 mt-3 text-[10px] text-[var(--muted)]">
+              Copy creates a ready-to-paste message for the customer app.
+            </p>
+          </article>
+
+          <article className={CARD_PAD}>
+            <div className={SECTION_HEAD}>
+              <div>
+                <h2 className={SECTION_TITLE}>Keep it easy to act on</h2>
+                <p className={SECTION_SUB}>One update, one next step.</p>
+              </div>
+            </div>
+            {[
+              ['Lead with the change', 'Say what is different before adding context.', 'Clear'],
+              [
+                'Name the next step',
+                'Tell customers whether to wait, call, or keep their appointment.',
+                'Useful',
+              ],
+            ].map(([titleText, bodyText, badge]) => (
+              <div
+                key={badge}
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-b border-[var(--line)] py-[13px] last:border-b-0 last:pb-0"
+              >
+                <div className="min-w-0">
+                  <strong className="block text-[12px] font-[700] text-[var(--title)]">
+                    {titleText}
+                  </strong>
+                  <p className="mb-0 mt-[3px] text-[10px] text-[var(--muted)]">{bodyText}</p>
+                </div>
+                <span className={`${BADGE} ${BADGE_TONE.green} shrink-0`}>
+                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+                  {badge}
+                </span>
+              </div>
+            ))}
+          </article>
         </div>
-      </div>
-      {/* HTML .announcement-preview / .preview-device — live draft only. */}
-      <div className={`${CARD_PAD}`} aria-label="Customer preview">
-        <h2 className="text-[19px] font-[700] leading-[1.2] tracking-[-.018em] text-[var(--title)]">
-          Customer preview
-        </h2>
-        <p className="mt-1 text-[12px] text-[var(--muted)]">Review the exact message before sharing it.</p>
-        <div
-          className="mt-[15px] rounded-[16px] border border-[var(--line)] p-[15px]"
-          style={{ background: 'linear-gradient(160deg, var(--field), color-mix(in srgb, var(--brand-soft) 60%, var(--field)))' }}
-        >
-          <p className="text-[9px] font-[800] uppercase tracking-[.06em] text-[var(--taupe)]">
-            Customer app banner
-          </p>
-          <p className="mt-2 break-words text-[15px] font-[820] text-[var(--title)]">
-            {title.trim() || 'Your announcement preview will appear here'}
-          </p>
-          <p className="mt-[5px] whitespace-pre-wrap break-words text-[11px] leading-[1.55] text-[var(--muted)]">
-            {body.trim() || 'Enter a title and message.'}
-          </p>
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            <Chip label={ANNOUNCEMENT_AUDIENCE_LABEL[audience]} compact />
-            {scheduleAt ? <Chip label={scheduleAt.replace('T', ' ')} compact /> : null}
-          </div>
-        </div>
-        <p className="mt-3 text-[10px] leading-[1.5] text-[var(--muted)]">
-          One update, one next step — lead with the change, then name what customers should do.
-        </p>
-      </div>
       </div>
 
-      <SectionHeader title={items.length > 0 ? `All announcements (${items.length})` : 'All announcements'} />
-      {items.length === 0 ? (
-        <p className="t-body pt-1" style={{ color: 'var(--muted)' }}>
-          No announcements yet — compose one above.
-        </p>
-      ) : (
-        <RowList>
-          {items.map((a) => (
-            <AnnouncementRow
-              key={a.id}
-              a={a}
-              onUpdated={updateItem}
-              onRemoved={removeItem}
-              onAdded={addItem}
-              notify={setToast}
-            />
-          ))}
-        </RowList>
-      )}
+      <article className={`${CARD_PAD} mt-[17px]`}>
+        <div className={SECTION_HEAD}>
+          <div>
+            <h2 className={SECTION_TITLE}>
+              {items.length > 0 ? `All announcements (${items.length})` : 'All announcements'}
+            </h2>
+            <p className={SECTION_SUB}>Drafts, scheduled, and sent updates.</p>
+          </div>
+        </div>
+        {items.length === 0 ? (
+          <p className="m-0 text-[12px] text-[var(--muted)]">
+            No announcements yet — compose one above.
+          </p>
+        ) : (
+          <div>
+            {items.map((a) => (
+              <AnnouncementRow
+                key={a.id}
+                a={a}
+                onUpdated={updateItem}
+                onRemoved={removeItem}
+                onAdded={addItem}
+                notify={setToast}
+              />
+            ))}
+          </div>
+        )}
+      </article>
 
       {toast ? (
         <UndoToast message={toast.message} onUndo={undoToast} onDone={() => setToast(null)} />
       ) : null}
 
-      <p className="t-caption pt-4" style={{ color: 'var(--muted)' }}>
-        Announcements are recorded in the system.
-      </p>
     </>
   );
 }

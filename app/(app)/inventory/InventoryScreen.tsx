@@ -5,11 +5,10 @@
 // mutations.
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
   EXPIRY_STATUS_LABEL,
-  LOW_STOCK_AT,
   PURCHASE_ORDER_STATUS_LABEL,
   batchExpiryStatus,
   daysUntilExpiry,
@@ -18,7 +17,6 @@ import {
   type Product,
   type ProductBatch,
   type PurchaseOrder,
-  type PurchaseOrderStatus,
   type StaffMember,
   type Supplier,
 } from '@/lib/data';
@@ -37,16 +35,11 @@ import {
   updateProduct,
 } from '@/lib/actions';
 import {
-  Chip,
-  DataRow,
   FadeIn,
-  FilterPill,
   Icon,
   PrimaryButton,
   ProductPhoto,
-  RowList,
   SecondaryButton,
-  SectionHeader,
 } from '@/components/ui';
 import { UndoToast } from '@/components/UndoToast';
 import {
@@ -55,21 +48,57 @@ import {
   PRODUCT_CATEGORY_LABEL,
   productPhoto,
 } from '@/lib/data';
-import { CARD_PAD, HERO_TITLE, REQUEST_CARD } from '@/components/ui/html';
+import {
+  BADGE,
+  BADGE_TONE,
+  CARD,
+  CARD_PAD,
+  EMPTY_STATE,
+  HERO,
+  HERO_SUB,
+  HERO_TITLE,
+  REQUEST_CARD,
+  SECTION_HEAD,
+  SECTION_SUB,
+  SECTION_TITLE,
+  SEGMENTED,
+  SEG_BTN,
+  SEG_BTN_ACTIVE,
+  SNAPSHOT,
+} from '@/components/ui/html';
 
-const fieldBox = { background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 } as const;
+/** HTML .field (10px/720) + .control (15px inherit, 44px target floor). */
+const FIELD10 = 'grid gap-[5px] text-[10px] font-[720] text-[var(--muted)]';
+const CONTROL15 =
+  'min-h-[44px] w-full rounded-[12px] border border-[var(--line)] bg-[var(--field)] px-[10px] py-2 text-[15px] text-[var(--text)] outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-[var(--muted)] focus:border-[var(--brand)] focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--brand)_15%,transparent)]';
 
-const PO_TONE: Record<PurchaseOrderStatus, string> = {
-  draft: 'var(--muted)',
-  sent: 'var(--brand-strong)',
-  received: 'var(--title)',
+/** HTML inventory category labels. */
+const CATEGORY_LABEL: Record<string, string> = {
+  food: 'Food & nutrition',
+  vaccines: 'Vaccines',
+  'vitamins & supplements': 'Vitamins & supplements',
+  'shampoo & grooming': 'Shampoo & grooming',
+  'flea & tick': 'Flea & tick',
+  'ear & eye care': 'Ear & eye care',
+  dental: 'Dental care',
+  toys: 'Toys & accessories',
 };
+function categoryLabel(c: string): string {
+  return CATEGORY_LABEL[c] ?? PRODUCT_CATEGORY_LABEL[c] ?? c;
+}
 
-const EXPIRY_TONE = {
-  expired: 'var(--red)',
-  expiring: 'var(--brand-strong)',
-  ok: 'var(--muted)',
-} as const;
+/** HTML .section-head without an icon tile. */
+function Head({ title, sub, trailing }: { title: string; sub?: string; trailing?: ReactNode }) {
+  return (
+    <div className={SECTION_HEAD}>
+      <div>
+        <h2 className={SECTION_TITLE}>{title}</h2>
+        {sub ? <p className={SECTION_SUB}>{sub}</p> : null}
+      </div>
+      {trailing}
+    </div>
+  );
+}
 
 function ProductCard({
   p,
@@ -94,7 +123,7 @@ function ProductCard({
   const [editPrice, setEditPrice] = useState(String(p.price));
   const [editStock, setEditStock] = useState(String(p.stock));
   const out = p.stock === 0;
-  const low = !out && p.stock <= LOW_STOCK_AT;
+  const low = !out && p.stock < 8;
 
   async function signOff() {
     setBusy(true);
@@ -196,8 +225,11 @@ function ProductCard({
   }
 
   return (
-    <div className={`${REQUEST_CARD}`}>
-      <div className="flex flex-wrap items-start gap-3">
+    <div
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[10px] border-b border-[var(--line)] px-[17px] py-[14px] last:border-b-0 min-[621px]:grid-cols-[minmax(190px,1.25fr)_minmax(120px,.55fr)_auto] min-[621px]:gap-4"
+      aria-label={`${p.name}, ${p.stock} units, ${out ? 'out of stock' : low ? 'low stock' : 'in stock'}`}
+    >
+      <div className="flex min-w-0 items-center gap-[10px]">
         <ProductPhoto
           photoUrl={productPhoto(p)}
           fallback={
@@ -206,122 +238,148 @@ function ProductCard({
             </span>
           }
         />
-        <div className="min-w-[140px] flex-1">
-          <p className="break-words text-[12px] font-[800] text-[var(--title)]">{p.name}</p>
-          <p className="mt-[2px] text-[10px] text-[var(--muted)]">
-            {PRODUCT_CATEGORY_LABEL[p.category] ?? p.category} · {peso(p.price)}
+        <div className="min-w-0">
+          <strong className="block text-[12px] font-[700] text-[var(--title)] [overflow-wrap:anywhere]">
+            {p.name}
+          </strong>
+          <p className="mb-0 mt-[2px] text-[9px] text-[var(--muted)]">
+            {categoryLabel(p.category)}
           </p>
+          <span className="mt-[3px] block text-[11px] font-[800] text-[var(--title)]">
+            {peso(p.price)}
+          </span>
         </div>
-        <div className="ml-auto flex shrink-0 flex-col items-end gap-1">
-          <span className="text-[12px] font-[800] text-[var(--title)]">{out ? 'Out of stock' : `${p.stock} in stock`}</span>
-          {out ? (
-            <Chip label="Out of stock" compact />
-          ) : low ? (
-            <Chip label="Low stock" compact icon="alert" />
-          ) : null}
-        </div>
+        {p.restricted && !p.signoff ? (
+          <span className={`${BADGE} ${BADGE_TONE.red} shrink-0`}>Rx required</span>
+        ) : null}
       </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <SecondaryButton label="−1" compact disabled={busy || p.stock === 0} onClick={() => void bump(-1)} />
-        <SecondaryButton label="+1" compact disabled={busy} onClick={() => void bump(1)} />
-        {!editing ? (
-          <SecondaryButton label="Edit" icon="pencil" compact disabled={busy} onClick={openEdit} />
-        ) : null}
-        {error && !editing ? (
-          <p className="t-body" role="alert" style={{ color: 'var(--red)' }}>
-            {error}
-          </p>
-        ) : null}
+      <div className="col-start-1 min-[621px]:col-start-auto">
+        <strong className="block text-[12px] font-[700] text-[var(--title)]">
+          {p.stock} units
+        </strong>
+        <span
+          className={`${BADGE} ${out ? BADGE_TONE.red : low ? BADGE_TONE.amber : BADGE_TONE.green} mt-1`}
+        >
+          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+          {out ? 'Out of stock' : low ? 'Low stock' : 'In stock'}
+        </span>
+      </div>
+      <div className="col-start-2 row-span-2 flex flex-col items-center gap-[7px] self-center min-[621px]:col-start-auto min-[621px]:row-span-1 min-[621px]:flex-row">
+        <div className="flex items-center overflow-hidden rounded-[10px] border border-[var(--line)] bg-[var(--field)]">
+          <button
+            type="button"
+            aria-label={`Decrease ${p.name} stock`}
+            disabled={busy || p.stock === 0}
+            onClick={() => void bump(-1)}
+            className="grid h-[44px] w-[44px] place-items-center text-[18px] disabled:opacity-40"
+          >
+            −
+          </button>
+          <output className="min-w-[35px] text-center text-[11px] font-[800]">
+            {p.stock}
+          </output>
+          <button
+            type="button"
+            aria-label={`Increase ${p.name} stock`}
+            disabled={busy}
+            onClick={() => void bump(1)}
+            className="grid h-[44px] w-[44px] place-items-center text-[18px] disabled:opacity-40"
+          >
+            +
+          </button>
+        </div>
+        <button
+          type="button"
+          aria-label={`Edit ${p.name}`}
+          aria-expanded={editing}
+          disabled={busy}
+          onClick={() => (editing ? setEditing(false) : openEdit())}
+          className="grid h-[44px] w-[44px] place-items-center rounded-[11px] border border-[var(--line)] bg-[var(--card)] text-[var(--text)] transition-[border-color,transform] duration-150 hover:border-[var(--taupe)] active:scale-[.98] disabled:opacity-50"
+        >
+          <Icon name="pencil" size={16} />
+        </button>
       </div>
 
       {editing ? (
-        <div className="mt-3 flex flex-col gap-3 rounded-[11px] bg-[var(--field)] p-[13px]">
-          <div>
-            <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`editp-name-${p.id}`}>
+        <div className="col-span-full -mx-[3px] -mb-[2px] rounded-[11px] bg-[var(--field)] p-[13px]">
+          <div className="grid grid-cols-1 items-end gap-[9px] min-[621px]:grid-cols-[1.15fr_.95fr_.55fr_.55fr]">
+            <label className={FIELD10} htmlFor={`editp-name-${p.id}`}>
               Product name
+              <input
+                id={`editp-name-${p.id}`}
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                className={CONTROL15}
+              />
             </label>
-            <input
-              id={`editp-name-${p.id}`}
-              value={editName}
-              onChange={(e) => setEditName(e.target.value)}
-              className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
-              style={fieldBox}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3 min-[560px]:grid-cols-3">
-            <div className="col-span-2 min-w-0 min-[560px]:col-span-1">
-              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`editp-cat-${p.id}`}>
-                Category
-              </label>
+            <label className={FIELD10} htmlFor={`editp-cat-${p.id}`}>
+              Category
               <select
                 id={`editp-cat-${p.id}`}
                 value={editCategory}
                 onChange={(e) => setEditCategory(e.target.value)}
-                className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
-                style={fieldBox}
+                className={CONTROL15}
               >
                 {[...new Set([...PRODUCT_CATEGORIES, p.category])].map((c) => (
                   <option key={c} value={c}>
-                    {PRODUCT_CATEGORY_LABEL[c] ?? c}
+                    {categoryLabel(c)}
                   </option>
                 ))}
               </select>
-            </div>
-            <div className="min-w-0 flex-1">
-              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`editp-price-${p.id}`}>
-                Price (₱)
-              </label>
-              <input
-                id={`editp-price-${p.id}`}
-                inputMode="decimal"
-                value={editPrice}
-                onChange={(e) => setEditPrice(e.target.value)}
-                className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
-                style={fieldBox}
-              />
-            </div>
-            <div className="min-w-0 flex-1">
-              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`editp-stock-${p.id}`}>
-                Stock
-              </label>
+            </label>
+            <label className={FIELD10} htmlFor={`editp-stock-${p.id}`}>
+              Stock
               <input
                 id={`editp-stock-${p.id}`}
-                inputMode="numeric"
+                type="number"
+                min="0"
                 value={editStock}
                 onChange={(e) => setEditStock(e.target.value)}
-                className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
-                style={fieldBox}
+                className={CONTROL15}
               />
-            </div>
+            </label>
+            <label className={FIELD10} htmlFor={`editp-price-${p.id}`}>
+              Price (₱)
+              <input
+                id={`editp-price-${p.id}`}
+                type="number"
+                min="0"
+                value={editPrice}
+                onChange={(e) => setEditPrice(e.target.value)}
+                className={CONTROL15}
+              />
+            </label>
           </div>
           {error ? (
-            <p className="t-body" role="alert" style={{ color: 'var(--red)' }}>
+            <p className="mb-0 mt-3 text-[11px] font-[700] text-[var(--red)]" role="alert">
               {error}
             </p>
           ) : null}
-          <div className="flex gap-2">
-            <PrimaryButton label="Save changes" compact disabled={busy} onClick={saveEdit} />
-            <SecondaryButton label="Cancel" compact disabled={busy} onClick={() => setEditing(false)} />
+          <div className="mt-3 flex flex-wrap gap-[7px]">
+            <PrimaryButton label="Save changes" disabled={busy} onClick={saveEdit} />
+            <SecondaryButton label="Cancel" disabled={busy} onClick={() => setEditing(false)} />
           </div>
         </div>
+      ) : error ? (
+        <p className="col-span-full mb-0 text-[11px] font-[700] text-[var(--red)]" role="alert">
+          {error}
+        </p>
       ) : null}
 
       {p.restricted ? (
-        <div className="mt-3">
+        <div className="col-span-full">
           {p.signoff ? (
             <div className="flex flex-wrap items-center gap-2">
-              <p className="t-footnote flex items-center gap-2" style={{ color: 'var(--green)' }}>
+              <p className="mb-0 flex items-center gap-2 text-[11px] text-[var(--green)]">
                 <Icon name="checkCircle" size={16} />
-                Released by {p.signoff.byName ?? staff.find((s) => s.id === p.signoff!.by)?.name ?? 'vet'}
+                Released by {p.signoff.byName ?? staff.find((st) => st.id === p.signoff!.by)?.name ?? 'vet'}
               </p>
               {maySignOff ? (
                 <button
                   type="button"
                   onClick={() => void undoSignOff()}
                   disabled={busy}
-                  className="pressable t-footnote min-h-[44px] font-semibold underline"
-                  style={{ color: 'var(--brand-strong)' }}
+                  className="min-h-[44px] text-[11px] font-[800] text-[var(--accent-text)] underline"
                 >
                   Undo sign-off
                 </button>
@@ -329,55 +387,40 @@ function ProductCard({
             </div>
           ) : signing ? (
             <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-2">
-                <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`sign-${p.id}`}>
+              <div className="flex flex-wrap items-end gap-2">
+                <label className={FIELD10} htmlFor={`sign-${p.id}`} style={{ flex: '1 1 220px' }}>
                   Vet sign-off
+                  <select
+                    id={`sign-${p.id}`}
+                    value={staffId}
+                    onChange={(e) => setStaffId(e.target.value)}
+                    className={CONTROL15}
+                  >
+                    {staff
+                      .filter((st) => st.role === 'vet')
+                      .map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {st.name}
+                        </option>
+                      ))}
+                  </select>
                 </label>
-                <select
-                  id={`sign-${p.id}`}
-                  value={staffId}
-                  onChange={(e) => setStaffId(e.target.value)}
-                  className="t-body min-h-[44px] min-w-0 flex-1 px-3 py-2 outline-none"
-                  style={fieldBox}
-                >
-                  {staff
-                    .filter((s) => s.role === 'vet')
-                    .map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                </select>
-              </div>
-              {error ? (
-                <p className="t-body" role="alert" style={{ color: 'var(--red)' }}>
-                  {error}
-                </p>
-              ) : null}
-              <div className="flex gap-2">
-                <PrimaryButton label="Sign off release" compact disabled={busy} onClick={signOff} />
-                <SecondaryButton label="Cancel" compact disabled={busy} onClick={() => setSigning(false)} />
+                <PrimaryButton label="Sign off release" disabled={busy} onClick={signOff} />
+                <SecondaryButton label="Cancel" disabled={busy} onClick={() => setSigning(false)} />
               </div>
             </div>
           ) : maySignOff ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Chip label="Restricted" compact icon="lock" />
-              <button
-                type="button"
-                onClick={() => setSigning(true)}
-                className="pressable t-footnote min-h-[44px] font-semibold underline"
-                style={{ color: 'var(--brand-strong)' }}
-              >
-                Vet sign-off to release
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setSigning(true)}
+              className="min-h-[44px] text-[11px] font-[800] text-[var(--accent-text)] underline"
+            >
+              Vet sign-off to release
+            </button>
           ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              <Chip label="Restricted" compact icon="lock" />
-              <span className="t-footnote" style={{ color: 'var(--muted)' }}>
-                A vet or admin must sign off to release this.
-              </span>
-            </div>
+            <span className="text-[11px] text-[var(--muted)]">
+              A vet or admin must sign off to release this.
+            </span>
           )}
         </div>
       ) : null}
@@ -385,15 +428,22 @@ function ProductCard({
   );
 }
 
-function AddProductForm({ onAdded }: { onAdded: (p: Product, b?: ProductBatch) => void }) {
+function AddProductForm({
+  open,
+  onClose,
+  onAdded,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onAdded: (p: Product, b?: ProductBatch) => void;
+}) {
   const [name, setName] = useState('');
   const [category, setCategory] = useState<string>(PRODUCT_CATEGORIES[0]);
   const [price, setPrice] = useState('');
-  const [stock, setStock] = useState('');
+  const [stock, setStock] = useState('0');
   const [expiry, setExpiry] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
 
   async function submit() {
     setBusy(true);
@@ -414,130 +464,152 @@ function AddProductForm({ onAdded }: { onAdded: (p: Product, b?: ProductBatch) =
     onAdded(res.product, res.batch);
     setName('');
     setPrice('');
-    setStock('');
+    setStock('0');
     setExpiry('');
-    setOpen(false);
+    onClose();
   }
 
-  if (!open) {
-    return (
-      <SecondaryButton
-        label="Add product"
-        icon="plus"
-        compact
-        onClick={() => setOpen(true)}
-      />
-    );
-  }
+  if (!open) return null;
 
   return (
-    <div className={`${CARD_PAD}`}>
-      <div className="flex flex-col gap-3">
+    <section className={`${CARD} mb-[14px] p-[17px]`} aria-labelledby="add-product-title">
+      <div className={SECTION_HEAD}>
         <div>
-          <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="addp-name">
-            Product name
-          </label>
+          <h2 id="add-product-title" className={SECTION_TITLE}>
+            Add product
+          </h2>
+          <p className={SECTION_SUB}>Enter the product details and starting stock.</p>
+        </div>
+      </div>
+      <div className="grid grid-cols-1 items-end gap-[10px] min-[621px]:grid-cols-[1.15fr_.95fr_.55fr_.55fr]">
+        <label className={FIELD10} htmlFor="addp-name">
+          Product name
           <input
             id="addp-name"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
-            style={fieldBox}
+            placeholder="e.g. Dental chews"
+            className={CONTROL15}
           />
-        </div>
-        <div className="grid grid-cols-2 gap-3 min-[560px]:grid-cols-3">
-          <div className="col-span-2 min-w-0 min-[560px]:col-span-1">
-            <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="addp-need">
-              Category
-            </label>
-            <select
-              id="addp-need"
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
-              style={fieldBox}
-            >
-              {PRODUCT_CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {PRODUCT_CATEGORY_LABEL[c]}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="min-w-0 flex-1">
-            <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="addp-price">
-              Price (₱)
-            </label>
-            <input
-              id="addp-price"
-              inputMode="decimal"
-              value={price}
-              onChange={(e) => setPrice(e.target.value)}
-              className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
-              style={fieldBox}
-            />
-          </div>
-          <div className="min-w-0 flex-1">
-            <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="addp-stock">
-              Stock
-            </label>
-            <input
-              id="addp-stock"
-              inputMode="numeric"
-              value={stock}
-              onChange={(e) => setStock(e.target.value)}
-              className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
-              style={fieldBox}
-            />
-          </div>
-        </div>
-        <div>
-          <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="addp-expiry">
-            Expiry date (optional)
-          </label>
+        </label>
+        <label className={FIELD10} htmlFor="addp-need">
+          Category
+          <select
+            id="addp-need"
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            className={CONTROL15}
+          >
+            {PRODUCT_CATEGORIES.map((c) => (
+              <option key={c} value={c}>
+                {categoryLabel(c)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className={FIELD10} htmlFor="addp-price">
+          Price (₱)
+          <input
+            id="addp-price"
+            type="number"
+            min="0"
+            value={price}
+            onChange={(e) => setPrice(e.target.value)}
+            placeholder="e.g. 450"
+            className={CONTROL15}
+          />
+        </label>
+        <label className={FIELD10} htmlFor="addp-stock">
+          Starting stock
+          <input
+            id="addp-stock"
+            type="number"
+            min="0"
+            value={stock}
+            onChange={(e) => setStock(e.target.value)}
+            className={CONTROL15}
+          />
+        </label>
+        <label className={FIELD10} htmlFor="addp-expiry">
+          Expiry date · optional
           <input
             id="addp-expiry"
             type="date"
             value={expiry}
             onChange={(e) => setExpiry(e.target.value)}
-            className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
-            style={fieldBox}
+            className={CONTROL15}
+            style={{ colorScheme: 'light dark' }}
           />
-          <p className="t-footnote mt-1" style={{ color: 'var(--muted)' }}>
-            Adds a batch to Expiry watch.
-          </p>
-        </div>
-        {error ? (
-          <p className="t-body" role="alert" style={{ color: 'var(--red)' }}>
-            {error}
-          </p>
-        ) : null}
-        <div className="flex gap-2">
-          <PrimaryButton label="Add product" compact disabled={busy} onClick={submit} />
-          <SecondaryButton label="Cancel" compact disabled={busy} onClick={() => setOpen(false)} />
-        </div>
+        </label>
       </div>
-    </div>
+      <div className="mt-[13px] flex flex-wrap items-center gap-3">
+        <span
+          aria-hidden="true"
+          className="grid h-[54px] w-[54px] shrink-0 place-items-center rounded-[13px] border-[1.5px] border-dashed border-[var(--taupe)] bg-[var(--field)] text-[var(--taupe)]"
+        >
+          <Icon name="image" size={22} />
+        </span>
+        <span className="grid min-w-0 gap-[2px]">
+          <strong className="text-[11px] text-[var(--title)]">
+            Product photo · optional
+          </strong>
+          <span className="text-[9.5px] text-[var(--muted)]">
+            No photo chosen — the product will show the standard box icon.
+          </span>
+        </span>
+        <span className="ml-auto flex flex-wrap gap-[7px] max-[620px]:ml-0">
+          <button
+            type="button"
+            disabled
+            title="Product photo upload is not available yet — the standard box icon will show."
+            className="inline-flex min-h-[44px] items-center justify-center gap-[7px] rounded-[11px] border border-[var(--line)] bg-[var(--card)] px-[15px] text-[12px] font-[800] text-[var(--text)] opacity-50"
+          >
+            <Icon name="upload" size={15} />
+            Choose photo
+          </button>
+        </span>
+      </div>
+      {error ? (
+        <p className="mb-0 mt-3 text-[11px] font-[700] text-[var(--red)]" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="mt-[13px] flex flex-wrap gap-[7px]">
+        <PrimaryButton label="Add to inventory" disabled={busy} onClick={submit} />
+        <SecondaryButton label="Cancel" disabled={busy} onClick={onClose} />
+      </div>
+    </section>
   );
 }
 
 function ExpiryRow({ batch, product }: { batch: ProductBatch; product?: Product }) {
   const status = batchExpiryStatus(batch.expiry);
   const days = daysUntilExpiry(batch.expiry);
+  const tone = status === 'expired' ? 'red' : status === 'expiring' ? 'amber' : 'green';
+  const badgeLabel =
+    status === 'expired'
+      ? `Expired ${formatDate(batch.expiry)}`
+      : status === 'expiring'
+        ? `Expires ${formatDate(batch.expiry)} · ${days} ${days === 1 ? 'day' : 'days'} left`
+        : `Expires ${formatDate(batch.expiry)}`;
   return (
-    <DataRow
-      icon="calendar"
-      title={`${product?.name ?? 'Unknown product'} · Batch ${batch.batchCode}`}
-      subtitle={`Expires ${formatDate(batch.expiry)} · ${batch.qty} units`}
-      label={`Batch ${batch.batchCode} of ${product?.name ?? 'unknown product'}: ${EXPIRY_STATUS_LABEL[status]}`}
-      trailing={
-        <span className="t-footnote-emph shrink-0 text-right" style={{ color: EXPIRY_TONE[status] }}>
-          {status === 'expiring'
-            ? `${EXPIRY_STATUS_LABEL[status]} (${days}d)`
-            : EXPIRY_STATUS_LABEL[status]}
+    <div
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[10px] border-b border-[var(--line)] py-[10px] last:border-b-0"
+      aria-label={`Batch ${batch.batchCode} of ${product?.name ?? 'unknown product'}: ${EXPIRY_STATUS_LABEL[status]}`}
+    >
+      <div className="min-w-0">
+        <strong className="block text-[11.5px] font-[700] text-[var(--title)] [overflow-wrap:anywhere]">
+          {product?.name ?? 'Unknown product'} · Batch {batch.batchCode}
+        </strong>
+        <span className="mt-[2px] block text-[9.5px] text-[var(--muted)]">
+          {product ? categoryLabel(product.category) : 'Inventory'} · {batch.qty} units
         </span>
-      }
-    />
+      </div>
+      <span className={`${BADGE} ${BADGE_TONE[tone]} shrink-0`}>
+        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+        {badgeLabel}
+      </span>
+    </div>
   );
 }
 
@@ -613,41 +685,52 @@ function PurchaseOrderCard({
     <div className={`${REQUEST_CARD}`}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="t-headline">PO {po.id}</p>
-          <p className="t-footnote mt-0.5">
+          <h3 className="m-0 font-[family-name:var(--font-display)] text-[15px] font-[700] leading-[1.25] text-[var(--title)]">
+            PO {po.id}
+          </h3>
+          <p className="mb-0 mt-[7px] text-[11px] text-[var(--muted)]">
             {supplier?.name ?? 'Unknown supplier'} · {formatDate(po.createdAt)}
           </p>
         </div>
-        <span className="t-footnote-emph shrink-0" style={{ color: PO_TONE[po.status] }}>
+        <span
+          className={`${BADGE} ${po.status === 'received' ? BADGE_TONE.green : po.status === 'sent' ? BADGE_TONE.blue : BADGE_TONE.amber} shrink-0`}
+        >
+          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
           {PURCHASE_ORDER_STATUS_LABEL[po.status]}
         </span>
       </div>
-      <div className="mt-[13px] flex flex-col gap-1.5 rounded-[11px] bg-[var(--field)] p-[11px]">
+      <div className="mt-[13px] rounded-[11px] bg-[var(--field)] p-[11px]">
         {po.lines.map((l, i) => (
-          <div key={i} className="flex items-baseline justify-between gap-2">
-            <span className="t-body min-w-0">
-              {productName(l.productId)} × {l.qty} <span style={{ color: 'var(--muted)' }}>@ {peso(l.unitPrice)}</span>
+          <div
+            key={i}
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 py-[3px] text-[10px]"
+          >
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              {productName(l.productId)} × {l.qty}{' '}
+              <span className="text-[var(--muted)]">@ {peso(l.unitPrice)}</span>
             </span>
-            <span className="t-body shrink-0">{peso(l.qty * l.unitPrice)}</span>
+            <strong className="whitespace-nowrap text-right">
+              {peso(l.qty * l.unitPrice)}
+            </strong>
           </div>
         ))}
       </div>
-      <div className="mt-2 flex items-baseline justify-between">
-        <span className="t-footnote-emph">Total</span>
-        <span className="t-headline">{peso(total)}</span>
+      <div className="mt-[11px] flex items-baseline justify-between">
+        <span className="text-[11px] font-[700] text-[var(--title)]">Total</span>
+        <strong className="text-[11px] text-[var(--title)]">{peso(total)}</strong>
       </div>
       {error ? (
-        <p className="t-body mt-2" role="alert" style={{ color: 'var(--red)' }}>
+        <p className="mb-0 mt-2 text-[11px] font-[700]" role="alert" style={{ color: 'var(--red)' }}>
           {error}
         </p>
       ) : null}
       {po.status === 'draft' ? (
         <div className="mt-3">
-          <SecondaryButton label="Send to supplier" icon="send" compact disabled={busy} onClick={doSend} />
+          <SecondaryButton label="Send to supplier" disabled={busy} onClick={doSend} />
         </div>
       ) : po.status === 'sent' ? (
         <div className="mt-3">
-          <PrimaryButton label="Mark received" icon="check" compact disabled={busy} onClick={doReceive} />
+          <PrimaryButton label="Mark received" disabled={busy} onClick={doReceive} />
         </div>
       ) : null}
     </div>
@@ -705,8 +788,6 @@ function NewPurchaseOrderForm({
     return (
       <SecondaryButton
         label="New purchase order"
-        icon="plus"
-        compact
         onClick={() => {
           setOpen(true);
           if (lines.length === 0) addLine();
@@ -716,18 +797,18 @@ function NewPurchaseOrderForm({
   }
 
   return (
-    <div className={`${CARD_PAD}`}>
+    <section className={`${CARD} p-[17px]`} aria-label="New purchase order">
+      <Head title="New purchase order" sub="Draft an order to a supplier." />
       <div className="flex flex-col gap-3">
         <div>
-          <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="npo-supplier">
+          <label className="text-[10px] font-[720] text-[var(--muted)]" htmlFor="npo-supplier">
             Supplier
           </label>
           <select
             id="npo-supplier"
             value={supplierId}
             onChange={(e) => setSupplierId(e.target.value)}
-            className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
-            style={fieldBox}
+            className={`${CONTROL15} mt-[5px]`}
           >
             {suppliers.map((s) => (
               <option key={s.id} value={s.id}>
@@ -739,15 +820,14 @@ function NewPurchaseOrderForm({
         {lines.map((l) => (
           <div key={l.key} className="flex flex-wrap items-end gap-2">
             <div className="min-w-[160px] flex-[2]">
-              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`npo-prod-${l.key}`}>
+              <label className="text-[10px] font-[720] text-[var(--muted)]" htmlFor={`npo-prod-${l.key}`}>
                 Product
               </label>
               <select
                 id={`npo-prod-${l.key}`}
                 value={l.productId}
                 onChange={(e) => patchLine(l.key, { productId: e.target.value })}
-                className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
-                style={fieldBox}
+                className={`${CONTROL15} mt-[5px]`}
               >
                 {products.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -757,7 +837,7 @@ function NewPurchaseOrderForm({
               </select>
             </div>
             <div className="min-w-[72px] flex-1">
-              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`npo-qty-${l.key}`}>
+              <label className="text-[10px] font-[720] text-[var(--muted)]" htmlFor={`npo-qty-${l.key}`}>
                 Qty
               </label>
               <input
@@ -765,12 +845,11 @@ function NewPurchaseOrderForm({
                 inputMode="numeric"
                 value={l.qty}
                 onChange={(e) => patchLine(l.key, { qty: e.target.value })}
-                className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
-                style={fieldBox}
+                className={`${CONTROL15} mt-[5px]`}
               />
             </div>
             <div className="min-w-[72px] flex-1">
-              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`npo-price-${l.key}`}>
+              <label className="text-[10px] font-[720] text-[var(--muted)]" htmlFor={`npo-price-${l.key}`}>
                 Unit ₱
               </label>
               <input
@@ -778,35 +857,33 @@ function NewPurchaseOrderForm({
                 inputMode="decimal"
                 value={l.unitPrice}
                 onChange={(e) => patchLine(l.key, { unitPrice: e.target.value })}
-                className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
-                style={fieldBox}
+                className={`${CONTROL15} mt-[5px]`}
               />
             </div>
             <button
               type="button"
               aria-label="Remove line"
               onClick={() => setLines((prev) => prev.filter((x) => x.key !== l.key))}
-              className="pressable mb-0.5 inline-flex min-h-[44px] min-w-[44px] items-center justify-center"
-              style={{ color: 'var(--red)' }}
+              className="grid h-[44px] w-[44px] shrink-0 place-items-center rounded-[11px] border border-[var(--line)] bg-[var(--card)] text-[var(--muted)] transition-[border-color,color,transform] duration-150 hover:border-[color-mix(in_srgb,var(--red)_35%,var(--line))] hover:text-[var(--red)] active:scale-[.98]"
             >
-              <Icon name="trash" size={18} />
+              <Icon name="close" size={16} />
             </button>
           </div>
         ))}
         <div>
-          <SecondaryButton label="Add line" icon="plus" compact onClick={addLine} />
+          <SecondaryButton label="Add line" onClick={addLine} />
         </div>
         {error ? (
-          <p className="t-body" role="alert" style={{ color: 'var(--red)' }}>
+          <p className="mb-0 text-[11px] font-[700]" role="alert" style={{ color: 'var(--red)' }}>
             {error}
           </p>
         ) : null}
         <div className="flex gap-2">
-          <PrimaryButton label="Create draft" compact disabled={busy} onClick={submit} />
-          <SecondaryButton label="Cancel" compact disabled={busy} onClick={() => setOpen(false)} />
+          <PrimaryButton label="Create draft" disabled={busy} onClick={submit} />
+          <SecondaryButton label="Cancel" disabled={busy} onClick={() => setOpen(false)} />
         </div>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -864,24 +941,39 @@ export default function InventoryScreen({
   const [toast, setToast] = useState<{ message: string; undo?: () => Promise<void> } | null>(null);
 
   const [catFilter, setCatFilter] = useState<string>('all');
+  const [search, setSearch] = useState('');
+  const [stockFilter, setStockFilter] = useState<
+    'attention' | 'all' | 'instock'
+  >('attention');
+  const [addOpen, setAddOpen] = useState(false);
 
-  const lowCount = products.filter((p) => p.stock > 0 && p.stock <= LOW_STOCK_AT).length;
+  // HTML summary/filter thresholds: needs attention = stock < 8.
+  const attentionCount = products.filter((p) => p.stock < 8).length;
   const outCount = products.filter((p) => p.stock === 0).length;
   const expiredCount = batches.filter((b) => batchExpiryStatus(b.expiry) === 'expired').length;
   const expiringCount = batches.filter((b) => batchExpiryStatus(b.expiry) === 'expiring').length;
 
-  // Phase L: category filter + grouped headers. Counts stay computed from
-  // data. Products with an unknown category land in "Other" (never dropped).
-  // Phase B focus landing: a valid focus id narrows the list to that one
-  // product, overriding the category filter (invalid ids are ignored).
+  // Category + search + stock filters, grouped headers. Products with an
+  // unknown category land in "Other" (never dropped). Phase B focus
+  // landing: a valid focus id narrows the list to that one product,
+  // overriding the filters (invalid ids are ignored).
   const focusedProduct = focusId
     ? products.find((p) => p.id === focusId)
     : undefined;
+  const query = search.trim().toLowerCase();
   const visibleProducts = focusedProduct
     ? [focusedProduct]
-    : catFilter === 'all'
-      ? products
-      : products.filter((p) => p.category === catFilter);
+    : products.filter((p) => {
+        const statusMatch =
+          stockFilter === 'all' ||
+          (stockFilter === 'attention' && p.stock < 8) ||
+          (stockFilter === 'instock' && p.stock > 0);
+        const categoryMatch = catFilter === 'all' || p.category === catFilter;
+        const searchMatch =
+          !query ||
+          `${p.name} ${categoryLabel(p.category)}`.toLowerCase().includes(query);
+        return statusMatch && categoryMatch && searchMatch;
+      });
 
   useEffect(() => {
     if (!focusedProduct) return;
@@ -892,7 +984,7 @@ export default function InventoryScreen({
   const categoryGroups = [
     ...PRODUCT_CATEGORIES.map((c) => ({
       key: c,
-      label: PRODUCT_CATEGORY_LABEL[c],
+      label: categoryLabel(c),
       items: visibleProducts.filter((p) => p.category === c),
     })),
     {
@@ -921,67 +1013,147 @@ export default function InventoryScreen({
 
   return (
     <>
-      <h1 className={`${HERO_TITLE} pt-6`}>Inventory</h1>
-      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
-        {lowCount} low on stock · {outCount} out of stock · {expiredCount} expired batch{expiredCount === 1 ? '' : 'es'} ·{' '}
-        {expiringCount} expiring soon. Restricted products need vet sign-off.
-      </p>
+      <div className={HERO}>
+        <div>
+          <h1 className={HERO_TITLE}>Inventory</h1>
+          <p className={HERO_SUB}>
+            Start with items that need attention, then search the full catalog.
+          </p>
+        </div>
+        <span className={SNAPSHOT}>Current stock levels</span>
+      </div>
 
-      {/* HTML .inventory-summary: 3 stat tiles from live counts. */}
-      <div className="mb-[14px] grid grid-cols-2 gap-[10px] min-[621px]:grid-cols-3">
+      {/* .inventory-summary */}
+      <div
+        className="mb-[14px] grid grid-cols-2 gap-[10px] min-[621px]:grid-cols-3"
+        aria-label="Inventory summary"
+      >
         {[
           ['Products tracked', products.length],
-          ['Need attention', lowCount + outCount + expiredCount],
+          ['Need attention', attentionCount],
           ['Out of stock', outCount],
         ].map(([label, value], i) => (
           <div
             key={label}
             className={`rounded-[14px] border border-[var(--line)] bg-[var(--card)] px-4 py-[14px] shadow-[var(--glass-sheen)] [backdrop-filter:var(--glass-blur)] ${i === 0 ? 'max-[620px]:col-span-2' : ''}`}
           >
-            <span className="text-[10px] font-[760] text-[var(--muted)]">{label}</span>
-            <strong className="mt-1 block font-[family-name:var(--font-display)] text-[21px] leading-none text-[var(--title)]">
+            <span className="text-[9px] font-[760] text-[var(--muted)]">{label}</span>
+            <strong className="mt-1 block font-[family-name:var(--font-display)] text-[21px] font-[700] leading-none text-[var(--title)]">
               {value}
             </strong>
           </div>
         ))}
       </div>
-      <SectionHeader title="Products" />
+
+      <article className={`${CARD_PAD} mb-[14px]`}>
+        <Head
+          title="Expiry watch"
+          sub="Batches are flagged before they pass their shelf date."
+          trailing={
+            <span
+              className={`${BADGE} ${expiredCount > 0 ? BADGE_TONE.red : expiringCount > 0 ? BADGE_TONE.amber : BADGE_TONE.green} shrink-0`}
+            >
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+              {expiredCount} expired · {expiringCount} expiring soon
+            </span>
+          }
+        />
+        <div>
+          {batches.map((b) => (
+            <ExpiryRow
+              key={b.id}
+              batch={b}
+              product={products.find((p) => p.id === b.productId)}
+            />
+          ))}
+        </div>
+      </article>
+
+      {/* .inventory-tools */}
+      <div className="mb-[14px] flex flex-col gap-[10px] min-[621px]:flex-row min-[621px]:items-center min-[621px]:justify-between">
+        <label className="relative flex-1 min-[621px]:max-w-[340px]">
+          <span className="sr-only">Search inventory</span>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute left-[11px] top-1/2 -translate-y-1/2 text-[var(--taupe)]"
+          >
+            <Icon name="search" size={16} />
+          </span>
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search products or categories"
+            autoComplete="off"
+            className={`${CONTROL15} pl-[35px]`}
+          />
+        </label>
+        <label className="min-[621px]:flex-[0_1_180px]">
+          <span className="sr-only">Filter by category</span>
+          <select
+            value={catFilter}
+            onChange={(e) => setCatFilter(e.target.value)}
+            className={CONTROL15}
+          >
+            <option value="all">All categories</option>
+            {PRODUCT_CATEGORIES.map((c) => (
+              <option key={c} value={c}>
+                {categoryLabel(c)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="flex flex-col gap-2 min-[621px]:flex-row min-[621px]:items-center">
+          <div className={SEGMENTED} role="group" aria-label="Inventory filter">
+            {(
+              [
+                ['attention', 'Needs attention'],
+                ['all', 'All'],
+                ['instock', 'In stock'],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={stockFilter === value}
+                onClick={() => setStockFilter(value)}
+                className={`${SEG_BTN} ${stockFilter === value ? SEG_BTN_ACTIVE : ''}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <PrimaryButton label="Add product" onClick={() => setAddOpen(true)} />
+        </div>
+      </div>
+
+      <AddProductForm
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        onAdded={(p, b) => {
+          setProducts((prev) => [...prev, p]);
+          if (b) setBatches((prev) => [...prev, b].sort((a, x) => a.expiry.localeCompare(x.expiry)));
+          showToast(`Product \u201C${p.name}\u201D added.`, async () => {
+            await deleteProduct(p.id);
+            setProducts((prev) => prev.filter((x) => x.id !== p.id));
+            setBatches((prev) => prev.filter((x) => x.productId !== p.id));
+          });
+        }}
+      />
+
       {focusedProduct ? (
-        <p className="t-footnote pb-2" style={{ color: 'var(--muted)' }}>
+        <p className="mb-2 mt-0 text-[11px] text-[var(--muted)]">
           Showing {focusedProduct.name} from search.{' '}
-          <Link href="/inventory" className="font-semibold" style={{ color: 'var(--brand-strong)' }}>
+          <Link href="/inventory" className="font-[800] text-[var(--accent-text)]">
             Show all products
           </Link>
         </p>
       ) : null}
-      <div
-        className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none]"
-        role="group"
-        aria-label="Filter products by category"
-      >
-        <FilterPill
-          label="All"
-          selected={catFilter === 'all'}
-          onSelect={() => setCatFilter('all')}
-        />
-        {PRODUCT_CATEGORIES.map((c) => (
-          <FilterPill
-            key={c}
-            label={PRODUCT_CATEGORY_LABEL[c]}
-            selected={catFilter === c}
-            onSelect={() => setCatFilter(c)}
-          />
-        ))}
-      </div>
-      {categoryGroups.map((g) => (
-        <div key={g.key}>
-          <h2 className="pb-[5px] pt-[13px] text-[10px] font-[800] uppercase tracking-[.06em] text-[var(--taupe)]">
-            {g.label}{' '}
-            <span className="t-footnote" style={{ color: 'var(--muted)' }}>
-              {g.items.length}
-            </span>
-          </h2>
-          <div className="grid gap-[10px]">
+      <article className={`${CARD} overflow-hidden`}>
+        {categoryGroups.map((g) => (
+          <div key={g.key}>
+            <div className="px-[17px] pb-[5px] pt-[13px] text-[10px] font-[800] text-[var(--taupe)]">
+              {g.label}
+            </div>
             {g.items.map((p, i) => (
               <div
                 key={p.id}
@@ -1000,63 +1172,40 @@ export default function InventoryScreen({
               </div>
             ))}
           </div>
-        </div>
-      ))}
-      {visibleProducts.length === 0 ? (
-        <p className="t-footnote pt-4 text-center">No products in this category yet.</p>
-      ) : null}
-
-      <div className="mt-4">
-        <AddProductForm
-          onAdded={(p, b) => {
-            setProducts((prev) => [...prev, p]);
-            if (b) setBatches((prev) => [...prev, b].sort((a, x) => a.expiry.localeCompare(x.expiry)));
-            showToast(`Product “${p.name}” added.`, async () => {
-              await deleteProduct(p.id);
-              setProducts((prev) => prev.filter((x) => x.id !== p.id));
-              setBatches((prev) => prev.filter((x) => x.productId !== p.id));
-            });
-          }}
-        />
-      </div>
-
-      <SectionHeader title="Expiry watch" icon="calendar" />
-      <p className="t-footnote pb-2" style={{ color: 'var(--muted)' }}>
-        Batches sorted by expiry. Expired batches are flagged for removal —
-        flagging a batch does not change stock on its own.
-      </p>
-      <RowList>
-        {batches.map((b) => (
-          <ExpiryRow
-            key={b.id}
-            batch={b}
-            product={products.find((p) => p.id === b.productId)}
-          />
         ))}
-      </RowList>
+        {visibleProducts.length === 0 ? (
+          <div className={`${EMPTY_STATE} m-4 border-0 text-[11px]`}>
+            No products match this search and filter.
+          </div>
+        ) : null}
+      </article>
 
-      <SectionHeader title="Suppliers" icon="truck" />
+      <div className="mt-[17px]">
+        <Head title="Suppliers" sub="Who each product comes from." />
+      </div>
       <div className="grid gap-[10px]">
-        {suppliers.map((s) => (
-          <div key={s.id} className={`${REQUEST_CARD}`}>
-            <p className="t-headline">{s.name}</p>
-            <p className="t-footnote mt-0.5">
-              {s.contact} · {s.phone}
+        {suppliers.map((sup) => (
+          <div key={sup.id} className={REQUEST_CARD}>
+            <strong className="block text-[12px] font-[700] text-[var(--title)]">
+              {sup.name}
+            </strong>
+            <p className="mb-0 mt-[2px] text-[9.5px] text-[var(--muted)]">
+              {sup.contact} · {sup.phone}
             </p>
-            <p className="t-footnote break-all" style={{ color: 'var(--muted)' }}>
-              {s.email}
+            <p className="mb-0 mt-[2px] break-all text-[9.5px] text-[var(--muted)]">
+              {sup.email}
             </p>
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {s.productIds.map((pid) => {
-                const p = products.find((x) => x.id === pid);
+              {sup.productIds.map((pid) => {
+                const prod = products.find((x) => x.id === pid);
                 return (
                   <a
                     key={pid}
                     href={`#product-${pid}`}
-                    className="pressable chip chip-compact inline-flex min-h-[44px] items-center"
-                    aria-label={`Go to ${p?.name ?? 'product'} in inventory`}
+                    className="inline-flex min-h-[44px] items-center rounded-full bg-[var(--brand-soft)] px-[9px] py-[6px] text-[10px] font-[850] text-[var(--brand-strong)]"
+                    aria-label={`Go to ${prod?.name ?? 'product'} in inventory`}
                   >
-                    {p?.name ?? pid}
+                    {prod?.name ?? pid}
                   </a>
                 );
               })}
@@ -1065,16 +1214,18 @@ export default function InventoryScreen({
         ))}
       </div>
 
-      <SectionHeader title="Purchase orders" icon="doc" />
-      <p className="t-footnote pb-2" style={{ color: 'var(--muted)' }}>
-        Marking an order received adds its quantities to product stock.
-      </p>
+      <div className="mt-[17px]">
+        <Head
+          title="Purchase orders"
+          sub="Marking an order received adds its quantities to product stock."
+        />
+      </div>
       <div className="grid gap-[10px]">
         {pos.map((po) => (
           <PurchaseOrderCard
             key={po.id}
             po={po}
-            supplier={suppliers.find((s) => s.id === po.supplierId)}
+            supplier={suppliers.find((sup) => sup.id === po.supplierId)}
             products={products}
             onChanged={replacePO}
             onProducts={applyProducts}
@@ -1094,7 +1245,7 @@ export default function InventoryScreen({
               if (back.ok) {
                 setPOs((prev) => prev.filter((x) => x.id !== po.id));
               } else {
-                showToast(back.error); // error toast: no undo, never clobbers shell offer
+                showToast(back.error);
               }
             });
           }}

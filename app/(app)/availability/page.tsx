@@ -1,4 +1,9 @@
-import { getActiveTeamMembers, getWeeklyHours, type DayHours } from '@/lib/data';
+import {
+  getActiveTeamMembers,
+  getAppointments,
+  getWeeklyHours,
+  type DayHours,
+} from '@/lib/data';
 import { can } from '@/lib/access';
 import { pageGate } from '@/lib/page-gate';
 import { getCurrentDemoUser } from '@/lib/session';
@@ -30,11 +35,24 @@ export default async function AvailabilityPage() {
       daysByStaff[m.id] = [];
     }
   }
+  // Booked visits per staff member per weekday (Mon = 0), for the
+  // week-row "N booked visits" line — live appointments only.
+  const bookedByStaff: Record<string, number[]> = {};
+  for (const m of staff) bookedByStaff[m.id] = [0, 0, 0, 0, 0, 0, 0];
+  for (const a of getAppointments()) {
+    if (!bookedByStaff[a.staffId]) continue;
+    if (!['confirmed', 'booked', 'beingGroomed', 'readyForPickup'].includes(a.status)) {
+      continue;
+    }
+    const day = new Date(`${a.start.slice(0, 10)}T12:00:00Z`).getUTCDay();
+    bookedByStaff[a.staffId][(day + 6) % 7] += 1;
+  }
   return (
     <AvailabilityScreen
       initialStaff={staff}
       initialDaysByStaff={daysByStaff}
       editableStaffIds={editableStaffIds}
+      bookedByStaff={bookedByStaff}
     />
   );
 }

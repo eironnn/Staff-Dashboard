@@ -10,9 +10,9 @@
 
 import { useCallback, useState } from 'react';
 import {
-  APPT_STATUS_LABEL,
   QUEUE_STAGE_LABEL,
   formatTime,
+  getStaffMember,
   peso,
   type Appointment,
   type Pet,
@@ -32,21 +32,13 @@ import {
   undoQueueAdvance,
   unnotifyWaitlist,
 } from '@/lib/actions';
-import {
-  Chip,
-  PrimaryButton,
-  SecondaryButton,
-  StatStrip,
-  PetPhoto,
-} from '@/components/ui';
+import { PrimaryButton, SecondaryButton, PetPhoto } from '@/components/ui';
 import {
   BADGE,
   BADGE_TONE,
   CARD,
   CARD_PAD,
-  CONTROL,
   EMPTY_STATE,
-  FIELD,
   HERO,
   HERO_SUB,
   HERO_TITLE,
@@ -69,12 +61,26 @@ function QueueNumber({ n }: { n: number }) {
   return (
     <span
       aria-hidden="true"
-      className="text-[21px] font-[820] leading-none tracking-[-.02em] text-[var(--title,var(--ink))]"
+      className="text-[21px] font-[820] leading-none tracking-[-.02em] text-[var(--title)]"
     >
-      #{n}
+      Q{n}
     </span>
   );
 }
+
+/** HTML .field (10px/720) + .control (15px inherit, 44px target floor). */
+const FIELD10 = 'grid gap-[5px] text-[10px] font-[720] text-[var(--muted)]';
+const CONTROL15 =
+  'min-h-[44px] w-full rounded-[12px] border border-[var(--line)] bg-[var(--field)] px-[10px] py-2 text-[15px] text-[var(--text)] outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-[var(--muted)] focus:border-[var(--brand)] focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--brand)_15%,transparent)]';
+
+/** HTML waitlist service options; stored as the entry note. */
+const WAITLIST_SERVICES = [
+  'Wellness check',
+  'Grooming',
+  'Vaccination',
+  'Dental check',
+  'Sick-pet consult',
+];
 
 const STAGE_TONE: Record<QueueStage, keyof typeof BADGE_TONE> = {
   waiting: 'amber',
@@ -83,18 +89,12 @@ const STAGE_TONE: Record<QueueStage, keyof typeof BADGE_TONE> = {
 };
 
 const NEXT_STAGE_ACTION: Record<'waiting' | 'inRoom', { label: string; stage: QueueStage }> = {
-  waiting: { label: 'Call in', stage: 'inRoom' },
-  inRoom: { label: 'Mark done', stage: 'done' },
+  waiting: { label: 'Call to room', stage: 'inRoom' },
+  inRoom: { label: 'Complete visit', stage: 'done' },
 };
 
 function petOf(pets: Pet[], petId: string): Pet | undefined {
   return pets.find((p) => p.id === petId);
-}
-
-function apptLine(pets: Pet[], services: Service[], a: Appointment): string {
-  const pet = petOf(pets, a.petId);
-  const service = services.find((x) => x.id === a.serviceId);
-  return `${formatTime(a.start)} · ${service?.name ?? 'Visit'}${pet ? ` · ${pet.name}` : ''}`;
 }
 
 export default function CheckinScreen({
@@ -137,12 +137,11 @@ export default function CheckinScreen({
   const [error, setError] = useState<string | null>(null);
   const [wlPet, setWlPet] = useState('');
   const [wlContact, setWlContact] = useState('');
-  const [wlNote, setWlNote] = useState('');
+  const [wlService, setWlService] = useState(WAITLIST_SERVICES[0]);
   const [wlBusy, setWlBusy] = useState(false);
   const [wlError, setWlError] = useState<string | null>(null);
 
   const checkedInIds = new Set(entries.map((e) => e.appointmentId));
-  const arrivals = todayAppts.filter((a) => !checkedInIds.has(a.id));
   const waitingCount = entries.filter((e) => e.stage !== 'done').length;
 
   async function run<T>(id: string, fn: () => Promise<T>, done: (value: T) => void) {
@@ -173,7 +172,7 @@ export default function CheckinScreen({
         [...prev, r.entry].sort((x, y) => x.queueNumber - y.queueNumber),
       );
       setToast({
-        message: `${petOf(pets, a.petId)?.name ?? 'Pet'} checked in — queue #${r.entry.queueNumber}.`,
+        message: `${petOf(pets, a.petId)?.name ?? 'Pet'} checked in — queue Q${r.entry.queueNumber}.`,
         undo: () =>
           undoCheckIn(a.id).then(() => {
             setEntries((prev) => prev.filter((e) => e.appointmentId !== a.id));
@@ -222,7 +221,7 @@ export default function CheckinScreen({
     setWlBusy(true);
     setWlError(null);
     try {
-      const r = await joinWaitlist({ petName: wlPet, contact: wlContact, note: wlNote });
+      const r = await joinWaitlist({ petName: wlPet, contact: wlContact, note: wlService });
       if (!r.ok) {
         setWlError(r.error);
         return;
@@ -237,7 +236,7 @@ export default function CheckinScreen({
       });
       setWlPet('');
       setWlContact('');
-      setWlNote('');
+      setWlService(WAITLIST_SERVICES[0]);
     } catch (e) {
       setWlError(e instanceof Error ? e.message : 'Something went wrong.');
     } finally {
@@ -287,15 +286,7 @@ export default function CheckinScreen({
         </p>
       ) : null}
 
-      <StatStrip
-        stats={[
-          { icon: 'clock', value: String(arrivals.length), label: 'Arrivals today', hint: 'Confirmed, not checked in yet' },
-          { icon: 'checkCircle', value: String(waitingCount), label: 'In the clinic', hint: 'Waiting or in a room' },
-          { icon: 'bell', value: String(waitlist.filter((w) => !w.notified).length), label: 'On waitlist', hint: 'Not notified yet' },
-        ]}
-      />
-
-      <div className="grid grid-cols-1 items-start gap-[11px] min-[901px]:grid-cols-[minmax(0,1.45fr)_minmax(300px,.78fr)] min-[901px]:gap-[17px]">
+      <div className="grid grid-cols-1 items-start gap-[11px] min-[621px]:gap-[17px] min-[1121px]:grid-cols-[minmax(0,1.45fr)_minmax(300px,.78fr)]">
         <article className={`${CARD} overflow-hidden`}>
           <div className="px-5 pt-5">
             <div className={SECTION_HEAD}>
@@ -305,23 +296,34 @@ export default function CheckinScreen({
               </div>
             </div>
           </div>
-          {arrivals.length === 0 ? (
+          {todayAppts.length === 0 ? (
             <p className="m-0 px-5 pb-5 text-[12px] text-[var(--muted)]">
-              No more arrivals today — everyone expected is checked in.
+              No arrivals expected today.
             </p>
           ) : (
             <div>
-              {todayAppts.map((a) =>
-                checkedInIds.has(a.id) ? null : (
+              {todayAppts.map((a) => {
+                const svc = services.find((x) => x.id === a.serviceId);
+                const staffName =
+                  a.staffName ??
+                  (() => {
+                    try {
+                      return getStaffMember(a.staffId).name;
+                    } catch {
+                      return '';
+                    }
+                  })();
+                const checkedIn = checkedInIds.has(a.id);
+                return (
                   <div
                     key={a.id}
-                    aria-label={`Check in ${petOf(pets, a.petId)?.name ?? 'pet'}, ${apptLine(pets, services, a)}`}
+                    aria-label={`${petOf(pets, a.petId)?.name ?? 'Pet'}, ${svc?.name ?? 'Visit'}, ${formatTime(a.start)}${checkedIn ? ', checked in' : ''}`}
                     className="grid grid-cols-[53px_34px_minmax(0,1fr)] items-center gap-[14px] border-b border-[var(--line)] p-[14px] last:border-b-0 min-[621px]:grid-cols-[70px_36px_minmax(0,1fr)_auto]"
                   >
-                    <div className="text-[11px] font-[820] text-[var(--text,var(--ink))]">
+                    <div className="text-[11px] font-[820] text-[var(--text)]">
                       {formatTime(a.start)}
                       <span className="mt-[2px] block text-[9px] font-[650] text-[var(--taupe)]">
-                        {APPT_STATUS_LABEL[a.status]}
+                        {a.durationMinutes} min
                       </span>
                     </div>
                     <PetPhoto
@@ -332,27 +334,33 @@ export default function CheckinScreen({
                       decorative
                     />
                     <div className="min-w-0">
-                      <strong className="block truncate text-[12px] font-[800] text-[var(--title,var(--ink))]">
+                      <strong className="block truncate text-[12px] font-[800] text-[var(--title)]">
                         {petOf(pets, a.petId)?.name ?? 'Pet'}
                       </strong>
-                      <span className="mt-px block text-[11px] font-[720] text-[var(--text,var(--ink))] [overflow-wrap:anywhere]">
-                        {services.find((x) => x.id === a.serviceId)?.name ?? 'Visit'}
+                      <span className="mt-px block text-[10px] font-[720] text-[var(--text)] [overflow-wrap:anywhere]">
+                        {a.serviceName ?? svc?.name ?? 'Visit'}
                       </span>
                       <span className="mt-[3px] block truncate text-[10px] text-[var(--muted)]">
-                        {apptLine(pets, services, a)}
+                        {staffName}
                       </span>
                     </div>
                     <span className="col-start-3 justify-self-start min-[621px]:col-start-auto min-[621px]:justify-self-end">
-                      <PrimaryButton
-                        compact
-                        label="Check in"
-                        disabled={busyId === a.id}
-                        onClick={() => doCheckIn(a)}
-                      />
+                      {checkedIn ? (
+                        <span className={`${BADGE} ${BADGE_TONE.green}`}>
+                          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+                          Checked in
+                        </span>
+                      ) : (
+                        <PrimaryButton
+                          label="Check in"
+                          disabled={busyId === a.id}
+                          onClick={() => doCheckIn(a)}
+                        />
+                      )}
                     </span>
                   </div>
-                ),
-              )}
+                );
+              })}
             </div>
           )}
         </article>
@@ -362,12 +370,12 @@ export default function CheckinScreen({
             <div>
               <h2 className={SECTION_TITLE}>Waitlist</h2>
               <p className={SECTION_SUB}>
-                For fully booked days — join the waitlist and we will call if a slot opens.
+                Today is fully booked — families waiting for a slot to open.
               </p>
             </div>
             <span className={`${BADGE} ${BADGE_TONE.amber} shrink-0`}>
               <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
-              {waitlist.filter((w) => !w.notified).length} waiting
+              {waitlist.length} waiting
             </span>
           </div>
           {waitlist.length > 0 ? (
@@ -379,20 +387,22 @@ export default function CheckinScreen({
                   className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[10px] border-b border-[var(--line)] py-[10px] last:border-b-0"
                 >
                   <div className="min-w-0">
-                    <strong className="block text-[11.5px] font-[800] text-[var(--title,var(--ink))] [overflow-wrap:anywhere]">
+                    <strong className="block text-[11.5px] font-[700] text-[var(--title)] [overflow-wrap:anywhere]">
                       {w.petName}
                     </strong>
-                    <span className="mt-[2px] block text-[10px] text-[var(--muted)] [overflow-wrap:anywhere]">
+                    <span className="mt-[2px] block text-[9.5px] text-[var(--muted)] [overflow-wrap:anywhere]">
                       {w.contact}
                       {w.note ? ` · ${w.note}` : ''}
                     </span>
                   </div>
-                  <span className="flex shrink-0 flex-col items-end gap-2">
+                  <span className="flex shrink-0 flex-wrap items-center justify-end gap-[7px]">
                     {w.notified ? (
                       <>
-                        <Chip label="Notified" />
+                        <span className={`${BADGE} ${BADGE_TONE.green}`}>
+                          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+                          Notified
+                        </span>
                         <SecondaryButton
-                          compact
                           label="Undo notify"
                           disabled={busyId === `notify-${w.id}`}
                           onClick={() =>
@@ -404,14 +414,12 @@ export default function CheckinScreen({
                       </>
                     ) : (
                       <SecondaryButton
-                        compact
                         label="Notify"
                         disabled={busyId === `notify-${w.id}`}
                         onClick={() => doNotify(w)}
                       />
                     )}
                     <SecondaryButton
-                      compact
                       label="Remove"
                       disabled={busyId === `remove-${w.id}`}
                       onClick={() => doRemoveWaitlist(w)}
@@ -419,52 +427,53 @@ export default function CheckinScreen({
                   </span>
                 </div>
               ))}
-              <p className="mb-0 mt-2 text-[11px] text-[var(--taupe)]">Notifying is recorded here.</p>
             </div>
           ) : null}
-          <div className="mt-[14px] grid gap-3">
-            <label className={FIELD} htmlFor="wl-pet">
-              Pet&apos;s name
+          <div className="mt-[14px] grid grid-cols-1 gap-3 min-[621px]:grid-cols-2">
+            <label className={FIELD10} htmlFor="wl-pet">
+              Pet name
               <input
                 id="wl-pet"
                 type="text"
                 value={wlPet}
                 onChange={(e) => setWlPet(e.target.value)}
-                className={CONTROL}
+                className={CONTROL15}
                 autoComplete="off"
                 placeholder="e.g. Rocky"
               />
             </label>
-            <label className={FIELD} htmlFor="wl-contact">
+            <label className={FIELD10} htmlFor="wl-service">
+              Service
+              <select
+                id="wl-service"
+                value={wlService}
+                onChange={(e) => setWlService(e.target.value)}
+                className={CONTROL15}
+              >
+                {WAITLIST_SERVICES.map((svc) => (
+                  <option key={svc}>{svc}</option>
+                ))}
+              </select>
+            </label>
+            <label className={`${FIELD10} min-[621px]:col-span-2`} htmlFor="wl-contact">
               Contact number
               <input
                 id="wl-contact"
                 type="tel"
                 value={wlContact}
                 onChange={(e) => setWlContact(e.target.value)}
-                className={CONTROL}
+                className={CONTROL15}
                 autoComplete="tel"
               />
             </label>
-            <label className={FIELD} htmlFor="wl-note">
-              Note (optional)
-              <input
-                id="wl-note"
-                type="text"
-                value={wlNote}
-                onChange={(e) => setWlNote(e.target.value)}
-                className={CONTROL}
-                autoComplete="off"
-              />
-            </label>
-            {wlError ? (
-              <p role="alert" className="m-0 text-[12px] font-[700] text-[var(--red,var(--destructive))]">
-                {wlError}
-              </p>
-            ) : null}
-            <div>
-              <PrimaryButton label="Join waitlist" disabled={wlBusy} onClick={doJoinWaitlist} />
-            </div>
+          </div>
+          {wlError ? (
+            <p role="alert" className="mb-0 mt-3 text-[11px] font-[700] text-[var(--red)]">
+              {wlError}
+            </p>
+          ) : null}
+          <div className="mt-3 flex flex-wrap gap-[7px]">
+            <PrimaryButton label="Add to waitlist" disabled={wlBusy} onClick={doJoinWaitlist} />
           </div>
         </article>
       </div>
@@ -481,24 +490,38 @@ export default function CheckinScreen({
           </span>
         </div>
         {entries.length === 0 ? (
-          <div className={EMPTY_STATE}>
+          <div className={`${EMPTY_STATE} text-[15px]`}>
             <strong className="text-[var(--title,var(--ink))]">The waiting room is clear.</strong>
             <br />
             Checked-in pets will appear here.
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3 min-[621px]:grid-cols-2 min-[901px]:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 min-[621px]:grid-cols-2 min-[861px]:grid-cols-3">
             {entries.map((e) => {
               const a = todayAppts.find((x) => x.id === e.appointmentId);
               const petName = a ? (petOf(pets, a.petId)?.name ?? 'Pet') : 'Pet';
-              const line = a ? apptLine(pets, services, a) : 'Checked in';
+              const svcName = a
+                ? (a.serviceName ??
+                  services.find((x) => x.id === a.serviceId)?.name ??
+                  'Visit')
+                : 'Visit';
+              const staffName = a
+                ? (a.staffName ??
+                  (() => {
+                    try {
+                      return getStaffMember(a.staffId).name;
+                    } catch {
+                      return '';
+                    }
+                  })())
+                : '';
               const next =
                 e.stage === 'waiting' || e.stage === 'inRoom' ? NEXT_STAGE_ACTION[e.stage] : null;
               return (
                 <article
                   key={e.id}
-                  aria-label={`${petName}, queue number ${e.queueNumber}, ${QUEUE_STAGE_LABEL[e.stage]}`}
-                  className={`${CARD} p-[15px] ${e.stage === 'done' ? 'opacity-60' : ''}`}
+                  aria-label={`${petName}, queue Q${e.queueNumber}, ${QUEUE_STAGE_LABEL[e.stage]}`}
+                  className={`${CARD} p-[15px] ${e.stage === 'done' ? 'opacity-65' : ''}`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <QueueNumber n={e.queueNumber} />
@@ -507,31 +530,38 @@ export default function CheckinScreen({
                       {QUEUE_STAGE_LABEL[e.stage]}
                     </span>
                   </div>
-                  <div className="mt-2 flex items-center gap-[10px]">
-                    <PetPhoto
-                      name={petName}
-                      photoUrl={a ? petOf(pets, a.petId)?.photoUrl : undefined}
-                      size={36}
-                      radius={11}
-                      decorative
-                    />
-                    <h3 className="m-0 min-w-0 text-[15px] font-[700] leading-[1.25] text-[var(--title,var(--ink))] [overflow-wrap:anywhere]">
-                      {petName}
-                    </h3>
-                  </div>
-                  <p className="mb-0 mt-2 text-[12px] text-[var(--muted)] [overflow-wrap:anywhere]">{line}</p>
+                  <h3 className="mb-0 mt-2 font-[family-name:var(--font-display)] text-[15px] font-[700] leading-[1.25] text-[var(--title)] [overflow-wrap:anywhere]">
+                    {petName}
+                  </h3>
+                  <p className="mb-0 mt-1 text-[12px] text-[var(--muted)] [overflow-wrap:anywhere]">
+                    {svcName}
+                    {staffName ? ` · ${staffName}` : ''}
+                  </p>
+                  <p className="mb-0 mt-1 text-[12px] text-[var(--muted)]">
+                    {e.stage === 'inRoom'
+                      ? `In progress · checked in ${formatTime(e.checkedInAt)}`
+                      : e.stage === 'done'
+                        ? `Completed · checked in ${formatTime(e.checkedInAt)}`
+                        : `Checked in ${formatTime(e.checkedInAt)}`}
+                  </p>
                   <div className="mt-3 flex flex-wrap gap-[7px]">
                     {next ? (
-                      <SecondaryButton
-                        compact
-                        label={next.label}
-                        disabled={busyId === e.id}
-                        onClick={() => doAdvance(e)}
-                      />
+                      e.stage === 'waiting' ? (
+                        <PrimaryButton
+                          label={next.label}
+                          disabled={busyId === e.id}
+                          onClick={() => doAdvance(e)}
+                        />
+                      ) : (
+                        <SecondaryButton
+                          label={next.label}
+                          disabled={busyId === e.id}
+                          onClick={() => doAdvance(e)}
+                        />
+                      )
                     ) : (
                       <SecondaryButton
-                        compact
-                        label="Undo completion"
+                        label="Bring back"
                         disabled={busyId === e.id}
                         onClick={() =>
                           run(`undo-${e.id}`, () => undoQueueAdvance(e.id), (back) => {
@@ -541,28 +571,12 @@ export default function CheckinScreen({
                         }
                       />
                     )}
-                    {e.stage === 'inRoom' ? (
-                      <SecondaryButton
-                        compact
-                        label="Back to waiting"
-                        disabled={busyId === e.id}
-                        onClick={() =>
-                          run(`undo-${e.id}`, () => undoQueueAdvance(e.id), (back) => {
-                            if (back.ok) setEntries((prev) => prev.map((x) => (x.id === back.entry.id ? back.entry : x)));
-                            else setError(back.error);
-                          })
-                        }
-                      />
-                    ) : null}
                   </div>
                 </article>
               );
             })}
           </div>
         )}
-        <p className="mb-0 mt-3 text-[11px] text-[var(--taupe)]">
-          Queue numbers are handed out in check-in order. Waiting → In room → Done.
-        </p>
       </article>
 
       {toast ? (

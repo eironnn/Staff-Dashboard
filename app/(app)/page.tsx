@@ -31,14 +31,10 @@ import { ACCESS_ROLE_LABEL, can } from '@/lib/access';
 import { pageGate } from '@/lib/page-gate';
 import { pickDoNext } from '@/lib/doNext';
 import { tasksFor } from './my-work/tasks';
+import { ApptStatusBadge, FadeIn, PetPhoto } from '@/components/ui';
 import {
-  ApptStatusBadge,
-  FadeIn,
-  StatStrip,
-  UrgencyBadge,
-  PetPhoto,
-} from '@/components/ui';
-import {
+  BADGE,
+  BADGE_TONE,
   BTN_PRIMARY,
   BTN_SECONDARY,
   CARD_PAD,
@@ -58,6 +54,50 @@ import {
 // (.review-card) on the left, Awaiting pickup (.order-compact) +
 // Upcoming (.upcoming-item) on the right. Every number is a live
 // aggregate from the store; nothing is faked to match the mock.
+
+/** HTML hero date: "Thursday, October 16" (long weekday + month). */
+function longDate(isoDay: string): string {
+  return new Intl.DateTimeFormat('en-PH', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(`${isoDay}T12:00:00Z`));
+}
+
+/** HTML .role-scope copy per role (profiles.scope in the source file). */
+const ROLE_SCOPE: Record<string, string> = {
+  admin:
+    'Full clinic oversight, team access, settings, announcements, analytics, and every operational workspace.',
+  vet: 'Clinical decisions plus the full staff toolkit: inbox, order handoffs, inventory, reminders, grooming service tools, announcements, clinic analytics, and your own availability.',
+  staffGroomer:
+    'One combined operations and grooming workspace for bookings, inbox, orders, inventory, reminders, announcements, and your own availability.',
+};
+
+/** HTML review-card urgency badge: "High urgency" / "Moderate" (no
+ *  suffix on moderate), dot + tone pair, outline on the urgent ring. */
+function urgencyBadge(urgency: string) {
+  const tone =
+    urgency === 'low' ? 'green' : urgency === 'moderate' ? 'amber' : 'red';
+  const label =
+    urgency === 'moderate'
+      ? 'Moderate'
+      : `${URGENCY_LABEL[urgency as keyof typeof URGENCY_LABEL]} urgency`;
+  const urgent = urgency === 'high' || urgency === 'urgent';
+  return (
+    <span
+      className={`${BADGE} ${BADGE_TONE[tone as keyof typeof BADGE_TONE]}`}
+      style={
+        urgent
+          ? { border: '1px solid var(--red)', background: 'transparent' }
+          : undefined
+      }
+    >
+      <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+      {label}
+    </span>
+  );
+}
 
 /** .appt row: time + duration, pet tile, name/service/staff, badge. */
 function apptRow(a: Appointment, showDate = false) {
@@ -82,7 +122,7 @@ function apptRow(a: Appointment, showDate = false) {
           {pet ? pet.name : svc.name}
         </strong>
         <span className="mt-px block text-[11px] font-[720] text-[var(--text,var(--ink))] [overflow-wrap:anywhere]">
-          {svc.name} · {peso(a.price)}
+          {svc.name}
         </span>
         <span className="mt-[3px] block truncate text-[10px] text-[var(--muted)]">{stf.name}</span>
       </div>
@@ -116,7 +156,7 @@ export default async function OverviewPage() {
     .filter(
       (a) =>
         ['confirmed', 'booked'].includes(a.status) &&
-        a.start.slice(0, 10) >= today,
+        a.start.slice(0, 10) > today,
     )
     .sort((a, b) => a.start.localeCompare(b.start));
 
@@ -150,23 +190,36 @@ export default async function OverviewPage() {
         : doNextThread?.subtitle;
   const doNextTarget =
     doNext?.kind === 'triage'
-      ? 'Review triage'
+      ? doNext.urgent
+        ? 'Review urgent triage'
+        : 'Review triage'
       : doNext?.kind === 'booking'
         ? 'Review booking'
         : doNext?.kind === 'order'
           ? 'Open orders'
           : 'Open inbox';
 
-  // .dayflow steps in the HTML's order, wired to live counts.
+  // .dayflow steps in the HTML's order, wired to live counts. Check-in
+  // counts arrivals still to arrive; step 6 is Close the day for roles
+  // with billing access (Staff & Groomer get My work instead).
+  const checkedInIds = new Set(waiting.map((w) => w.appointmentId));
+  const toArrive = todays.filter(
+    (a) =>
+      (a.status === 'confirmed' || a.status === 'booked') &&
+      !checkedInIds.has(a.id),
+  ).length;
+  const canBilling = can(user.role, 'billing');
   const flowSteps = [
-    { label: 'Requests', sub: 'Confirm new bookings', href: '/bookings', count: pending.length, unit: 'waiting' },
+    { label: 'Requests', sub: 'Confirm new bookings', href: '/bookings', count: pending.length as number | null, unit: 'waiting' },
     ...(canTriage
-      ? [{ label: 'Triage', sub: 'Give a verdict', href: '/triage', count: urgentTriage.length > 0 ? urgentTriage.length : newTriage.length, unit: urgentTriage.length > 0 ? 'urgent' : 'new' }]
+      ? [{ label: 'Triage', sub: 'Give a verdict', href: '/triage', count: (urgentTriage.length > 0 ? urgentTriage.length : newTriage.length) as number | null, unit: urgentTriage.length > 0 ? 'urgent' : 'new' }]
       : []),
-    { label: 'Check-in', sub: 'Arrivals & waiting room', href: '/checkin', count: waiting.length, unit: 'waiting' },
-    { label: 'Messages', sub: 'Reply to families', href: '/inbox', count: unreadThreads.length, unit: 'new' },
-    { label: 'Pickups', sub: 'Verify codes at handoff', href: '/orders', count: awaitingPickup.length, unit: 'ready' },
-    { label: 'My work', sub: 'Your assigned actions', href: '/my-work', count: myWork.length, unit: 'open' },
+    { label: 'Check-in', sub: 'Arrivals & waiting room', href: '/checkin', count: toArrive as number | null, unit: 'to arrive' },
+    { label: 'Messages', sub: 'Reply to families', href: '/inbox', count: unreadThreads.length as number | null, unit: 'new' },
+    { label: 'Pickups', sub: 'Verify codes at handoff', href: '/orders', count: awaitingPickup.length as number | null, unit: 'ready' },
+    canBilling
+      ? { label: 'Close the day', sub: 'Billing & reconciliation', href: '/billing', count: null as number | null, unit: '' }
+      : { label: 'My work', sub: 'Your assigned actions', href: '/my-work', count: myWork.length as number | null, unit: 'open' },
   ].map((s, i) => ({ ...s, n: i + 1 }));
 
   return (
@@ -176,10 +229,16 @@ export default async function OverviewPage() {
         <div>
           <h1 className={HERO_TITLE}>Today</h1>
           <p className={HERO_SUB}>
-            {formatDate(today)} · CarePaws Veterinary Clinic
+            {longDate(today)} · {user.name}
           </p>
         </div>
         <span className={SNAPSHOT}>{ACCESS_ROLE_LABEL[user.role]} workspace</span>
+      </div>
+
+      {/* .role-scope */}
+      <div className="-mt-[6px] mb-4 rounded-[12px] bg-[var(--blue-bg)] px-3 py-[10px] text-[10px] text-[var(--blue)]">
+        <strong>{ACCESS_ROLE_LABEL[user.role]} access:</strong>{' '}
+        {ROLE_SCOPE[user.role]}
       </div>
 
       {/* .donext */}
@@ -198,8 +257,7 @@ export default async function OverviewPage() {
           >
             <div className="min-w-0">
               <h2 className="m-0 font-[family-name:var(--font-display)] text-[17px] font-[700] leading-[1.2] tracking-[-.018em] text-[var(--title,var(--ink))] [overflow-wrap:anywhere]">
-                {doNext.urgent ? 'Urgent — do this next' : 'Do this next'}: {doNextName ?? doNext.kind}
-                {doNextTriage ? ` · ${URGENCY_LABEL[doNextTriage.urgency]} urgency` : ''}
+                Do this next: {doNextName ?? doNext.kind}
               </h2>
               <p className="mb-0 mt-[5px] text-[12px] text-[var(--muted)] [overflow-wrap:anywhere]">
                 {doNext.reason}
@@ -241,7 +299,11 @@ export default async function OverviewPage() {
               key={s.href}
               href={s.href}
               role="listitem"
-              aria-label={`Step ${s.n}: ${s.label}, ${s.count} ${s.unit}`}
+              aria-label={
+                s.count === null
+                  ? `Step ${s.n}: ${s.label}`
+                  : `Step ${s.n}: ${s.label}, ${s.count} ${s.unit}`
+              }
               className="flex min-h-[52px] flex-[1_1_calc(50%-8px)] items-center gap-[9px] rounded-[14px] border border-[var(--line)] bg-[var(--card,var(--surface))] px-3 py-[11px] text-left shadow-[var(--glass-sheen)] transition-[border-color,transform] duration-150 hover:border-[var(--taupe)] active:scale-[.99] min-[621px]:flex-[1_1_140px]"
             >
               <span
@@ -254,37 +316,81 @@ export default async function OverviewPage() {
                 <strong className="block text-[12px] leading-[1.2] text-[var(--title,var(--ink))]">{s.label}</strong>
                 <span className="mt-px block text-[10px] text-[var(--muted)]">{s.sub}</span>
               </span>
-              <span className="ml-auto whitespace-nowrap rounded-full bg-[var(--brand-soft)] px-2 py-[3px] text-[11px] font-[850] text-[var(--brand-strong)]">
-                {s.count} {s.unit}
-              </span>
+              {s.count !== null ? (
+                <span className="ml-auto whitespace-nowrap rounded-full bg-[var(--brand-soft)] px-2 py-[3px] text-[11px] font-[850] text-[var(--brand-strong)]">
+                  {s.count} {s.unit}
+                </span>
+              ) : null}
             </Link>
           ))}
         </div>
       </FadeIn>
 
-      {/* .stats */}
+      {/* .stats — HTML-exact local markup (no icon; shared StatStrip
+          adds one). Grid 4 cols, 2 cols <=1120px, gap 12 (8 mobile). */}
       <FadeIn index={0}>
-        <StatStrip
-          stats={[
-            { icon: 'calendar', value: String(todays.length), label: "Today's appointments", href: '/appointments', hint: 'Tap to open Appointments' },
-            { icon: 'clock', value: String(pending.length), label: 'Pending requests', href: '/bookings', hint: 'Tap to confirm or decline' },
+        <div className="mb-5 grid grid-cols-2 gap-2 min-[621px]:gap-3 min-[1121px]:grid-cols-4">
+          {[
+            {
+              label: "Today's appointments",
+              value: todays.length,
+              hint: 'Tap to open Appointments',
+              href: '/appointments',
+            },
+            {
+              label: 'Pending requests',
+              value: pending.length,
+              hint: 'Tap to confirm or decline',
+              href: '/bookings',
+            },
             ...(canTriage
-              ? [{ icon: 'alert' as const, value: String(newTriage.length), label: 'Triage queue', href: '/triage', hint: `${urgentTriage.length} high urgency · tap to review` }]
+              ? [
+                  {
+                    label: 'Triage queue',
+                    value: newTriage.length,
+                    hint: `${urgentTriage.length} high urgency · tap to review`,
+                    href: '/triage',
+                  },
+                ]
               : []),
-            { icon: 'bag', value: String(awaitingPickup.length), label: 'Awaiting pickup', href: '/orders', hint: 'Tap to verify a pickup code' },
-          ]}
-        />
+            {
+              label: 'Awaiting pickup',
+              value: awaitingPickup.length,
+              hint: 'Tap to verify a pickup code',
+              href: '/orders',
+            },
+          ].map((st) => (
+            <Link
+              key={st.label}
+              href={st.href}
+              aria-label={`${st.label}: ${st.value}`}
+              className="block w-full rounded-[14px] border border-[var(--line)] bg-[linear-gradient(165deg,var(--card)_52%,color-mix(in_srgb,var(--brand-soft)_68%,var(--card)))] p-[14px] text-left shadow-[var(--glass-sheen),var(--shadow)] transition-[border-color] duration-150 [backdrop-filter:var(--glass-blur)] hover:border-[var(--taupe)] min-[621px]:rounded-[20px] min-[621px]:p-[17px]"
+            >
+              <span className="text-[11px] font-[720] text-[var(--muted)]">
+                {st.label}
+              </span>
+              <strong className="mt-3 block font-[family-name:var(--font-display)] text-[25px] font-[700] leading-[1] tracking-[-.04em] text-[var(--title)] min-[621px]:text-[29px]">
+                {st.value}
+              </strong>
+              <small className="mt-[7px] block text-[10px] text-[var(--taupe)]">
+                {st.hint}
+              </small>
+            </Link>
+          ))}
+        </div>
       </FadeIn>
 
-      {/* .grid-main */}
-      <div className="grid grid-cols-1 items-start gap-[11px] min-[901px]:grid-cols-[minmax(0,1.45fr)_minmax(300px,.78fr)] min-[901px]:gap-[17px]">
-        <div className="grid gap-[11px] min-[901px]:gap-[17px]">
+      {/* .grid-main — 1.45fr / minmax(300px,.78fr), 1 col <=1120px */}
+      <div className="grid grid-cols-1 items-start gap-[11px] min-[621px]:gap-[17px] min-[1121px]:grid-cols-[minmax(0,1.45fr)_minmax(300px,.78fr)]">
+        <div className="grid gap-[11px] min-[621px]:gap-[17px]">
           <FadeIn index={1}>
             <article className={CARD_PAD}>
               <div className={SECTION_HEAD}>
                 <div>
-                  <h2 className={SECTION_TITLE}>Today&rsquo;s schedule</h2>
-                  <p className={SECTION_SUB}>In time order · {todays.length} today</p>
+                  <h2 className={SECTION_TITLE}>Today&rsquo;s appointments</h2>
+                  <p className={SECTION_SUB}>
+                    Clinic hours 9:00 AM–6:00 PM · in time order
+                  </p>
                 </div>
                 <Link href="/appointments" className={LINK_BTN}>
                   View all
@@ -307,7 +413,7 @@ export default async function OverviewPage() {
                     <p className={SECTION_SUB}>Triage submissions awaiting a staff verdict</p>
                   </div>
                   <Link href="/triage" className={LINK_BTN}>
-                    Review all
+                    Open queue
                   </Link>
                 </div>
                 {newTriage.length === 0 ? (
@@ -321,22 +427,23 @@ export default async function OverviewPage() {
                           key={t.id}
                           href="/triage"
                           aria-label={`Review triage for ${pet?.name}`}
-                          className="block rounded-[14px] border border-[var(--line)] bg-[var(--raised,var(--surface-2))] p-[13px] transition-[border-color,transform] duration-150 hover:border-[var(--taupe)] active:scale-[.99]"
+                          className="block rounded-[14px] border border-[var(--line)] bg-[var(--raised)] p-[13px] transition-[border-color] duration-150 hover:border-[var(--taupe)]"
                         >
                           <span className="flex flex-wrap items-center gap-2">
-                            <span className="mr-auto flex min-w-0 items-center gap-[10px]">
-                              <PetPhoto name={pet?.name ?? 'Pet'} photoUrl={pet?.photoUrl} size={36} radius={11} decorative />
-                              <strong className="min-w-0 text-[13px] font-[800] text-[var(--title,var(--ink))] [overflow-wrap:anywhere]">
-                                {pet?.name} <span className="font-[650] text-[var(--taupe)]">· {pet?.petCode}</span>
-                              </strong>
-                            </span>
-                            <UrgencyBadge urgency={t.urgency} />
-                            <span className="inline-flex items-center rounded-full bg-[var(--blue-bg,var(--brand-softer))] px-[9px] py-[6px] text-[10px] font-[850] text-[var(--blue,var(--brand-strong))]">
+                            <strong className="mr-auto min-w-0 font-[family-name:var(--font-display)] text-[15px] font-[700] leading-[1.25] text-[var(--title)] [overflow-wrap:anywhere]">
+                              {pet?.name}
+                            </strong>
+                            {urgencyBadge(t.urgency)}
+                            <span className="inline-flex items-center rounded-full bg-[var(--blue-bg)] px-[9px] py-[6px] text-[10px] font-[850] text-[var(--blue)]">
                               {ROUTE_LABEL[t.route]}
                             </span>
                           </span>
                           <span className="mt-2 block text-[11px] text-[var(--muted)] [overflow-wrap:anywhere]">
                             {t.summary}
+                          </span>
+                          <span className="mt-2 block text-[10px] text-[var(--taupe)]">
+                            Submitted {formatDateTime(t.createdAt)}
+                            {pet?.petCode ? ` · ${pet.petCode}` : ''}
                           </span>
                         </Link>
                       );
@@ -348,7 +455,7 @@ export default async function OverviewPage() {
           ) : null}
         </div>
 
-        <div className="grid gap-[11px] min-[901px]:gap-[17px]">
+        <div className="grid gap-[11px] min-[621px]:gap-[17px]">
           <FadeIn index={2}>
             <article className={CARD_PAD}>
               <div className={SECTION_HEAD}>
@@ -357,7 +464,7 @@ export default async function OverviewPage() {
                   <p className={SECTION_SUB}>Verify the customer code at handoff</p>
                 </div>
                 <Link href="/orders" className={LINK_BTN}>
-                  View all
+                  All orders
                 </Link>
               </div>
               {awaitingPickup.length === 0 ? (
@@ -368,19 +475,20 @@ export default async function OverviewPage() {
                     <Link
                       key={o.id}
                       href="/orders"
-                      aria-label={`Order ${o.pickupCode}, ${peso(orderTotal(o))}`}
-                      className={`grid min-h-[44px] grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-[11px] transition-transform duration-150 active:scale-[.99] ${i < awaitingPickup.length - 1 ? 'border-b border-[var(--line)]' : 'pb-0'}`}
+                      aria-label={`Order ${o.id}, pickup code ${o.pickupCode}, ${peso(orderTotal(o))}`}
+                      className={`grid min-h-[44px] grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-[11px] ${i < awaitingPickup.length - 1 ? 'border-b border-[var(--line)]' : 'pb-0'}`}
                     >
                       <span className="min-w-0">
-                        <strong className="block truncate text-[12px] font-[800] text-[var(--title,var(--ink))]">
-                          Pickup {o.pickupCode}
+                        <strong className="block truncate text-[12px] font-[700] text-[var(--title)]">
+                          Order {o.id}
                         </strong>
                         <span className="mt-[2px] block text-[10px] text-[var(--muted)]">
-                          {o.lines.length} items · {o.method}
+                          {o.lines.length} {o.lines.length === 1 ? 'item' : 'items'} ·{' '}
+                          {o.method} · {peso(orderTotal(o))}
                         </span>
                       </span>
                       <span className="rounded-full bg-[var(--brand-soft)] px-[9px] py-[6px] text-[10px] font-[850] tracking-[.12em] text-[var(--brand-strong)]">
-                        {peso(orderTotal(o))}
+                        {o.pickupCode}
                       </span>
                     </Link>
                   ))}
@@ -390,24 +498,44 @@ export default async function OverviewPage() {
           </FadeIn>
 
           <FadeIn index={3}>
-            <article className={CARD_PAD}>
-              <div className={SECTION_HEAD}>
-                <div>
-                  <h2 className={SECTION_TITLE}>Upcoming</h2>
-                  <p className={SECTION_SUB}>{upcoming.length} upcoming visits</p>
-                </div>
-                <Link href="/appointments" className={LINK_BTN}>
-                  View all
-                </Link>
+            <details className="overflow-hidden rounded-[20px] border border-[var(--line)] bg-[var(--card)] shadow-[var(--glass-sheen),var(--shadow)] [backdrop-filter:var(--glass-blur)]">
+              <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 px-5 py-[17px] text-[12px] font-[820] text-[var(--title)] [&::-webkit-details-marker]:hidden">
+                <span>
+                  Later this week{' '}
+                  <span className="mt-[2px] font-[500] text-[var(--muted)]">
+                    {upcoming.length} upcoming {upcoming.length === 1 ? 'visit' : 'visits'}
+                  </span>
+                </span>
+                <span aria-hidden="true" className="text-[18px] leading-none text-[var(--brand)]">
+                  +
+                </span>
+              </summary>
+              <div className="px-5 pb-5">
+                {upcoming.length === 0 ? (
+                  <p className="m-0 text-[12px] text-[var(--muted)]">No upcoming visits booked.</p>
+                ) : (
+                  <div className="grid grid-cols-1 gap-[9px] min-[621px]:grid-cols-2">
+                    {upcoming.slice(0, 6).map((a) => {
+                      const pet = getPet(a.petId);
+                      const svc = getService(a.serviceId);
+                      return (
+                        <div
+                          key={a.id}
+                          className="rounded-[13px] bg-[var(--field)] p-3"
+                        >
+                          <span className="block text-[10px] text-[var(--muted)]">
+                            {formatDate(a.start)} · {formatTime(a.start)}
+                          </span>
+                          <strong className="mt-[3px] block text-[12px] font-[700] text-[var(--title)] [overflow-wrap:anywhere]">
+                            {pet?.name ?? svc.name} · {svc.name}
+                          </strong>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-              {upcoming.length === 0 ? (
-                <p className="m-0 text-[12px] text-[var(--muted)]">No upcoming visits booked.</p>
-              ) : (
-                <div className="grid gap-2">
-                  {upcoming.slice(0, 3).map((a) => apptRow(a, true))}
-                </div>
-              )}
-            </article>
+            </details>
           </FadeIn>
         </div>
       </div>

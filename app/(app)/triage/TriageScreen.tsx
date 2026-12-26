@@ -19,22 +19,60 @@ import {
   type Verdict,
 } from '@/lib/data';
 import { escalateTriage, overrideUrgency, recordVerdict, undoTriageVerdict } from '@/lib/actions';
-import {
-  Chip,
-  DataRow,
-  FadeIn,
-  PrimaryButton,
-  RowList,
-  SecondaryButton,
-  SectionHeader,
-  UrgencyBadge,
-  PetPhoto,
-} from '@/components/ui';
+import { FadeIn, PrimaryButton, SecondaryButton, PetPhoto } from '@/components/ui';
 import { UndoToast } from '@/components/UndoToast';
-import { PetAllergyFlag } from '@/components/PetAllergyFlag';
-import { HERO_TITLE, REQUEST_CARD } from '@/components/ui/html';
+import {
+  BADGE,
+  BADGE_TONE,
+  CARD_PAD,
+  EMPTY_STATE,
+  HERO,
+  HERO_SUB,
+  HERO_TITLE,
+  REQUEST_CARD,
+  SECTION_HEAD,
+  SECTION_SUB,
+  SECTION_TITLE,
+  SNAPSHOT,
+} from '@/components/ui/html';
 
 const URGENCIES: Urgency[] = ['low', 'moderate', 'high', 'urgent'];
+
+/** HTML .field (10px/720) + .control (15px inherit, 44px target floor). */
+const FIELD10 = 'grid flex-1 gap-[5px] text-[10px] font-[720] text-[var(--muted)]';
+const CONTROL15 =
+  'min-h-[44px] w-full rounded-[12px] border border-[var(--line)] bg-[var(--field)] px-[10px] py-2 text-[15px] text-[var(--text)] outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-[var(--muted)] focus:border-[var(--brand)] focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--brand)_15%,transparent)]';
+
+/** HTML urgency badge: "High urgency" / "Moderate", outline when urgent. */
+function urgencyBadge(urgency: Urgency, urgent: boolean) {
+  const tone =
+    urgency === 'low' ? 'green' : urgency === 'moderate' ? 'amber' : 'red';
+  const label =
+    urgency === 'moderate' ? 'Moderate' : `${URGENCY_LABEL[urgency]} urgency`;
+  return (
+    <span
+      className={`${BADGE} ${BADGE_TONE[tone]}`}
+      style={
+        urgent
+          ? { border: '1px solid var(--red)', background: 'transparent' }
+          : undefined
+      }
+    >
+      <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+      {label}
+    </span>
+  );
+}
+
+/** HTML .rx allergy chips (red on red-bg, no icon). */
+function allergyChips(pet: Pet | undefined) {
+  if (!pet || pet.allergyFlags.length === 0) return null;
+  return pet.allergyFlags.map((f) => (
+    <span key={f.allergen} title={f.note} className={`${BADGE} ${BADGE_TONE.red}`}>
+      Allergy: {f.allergen}
+    </span>
+  ));
+}
 
 function ReviewedRow({
   t,
@@ -49,30 +87,32 @@ function ReviewedRow({
 }) {
   const pet = pets.find((x) => x.id === t.petId);
   const staffName = t.verdictBy ? (staff.find((x) => x.id === t.verdictBy)?.name ?? 'Staff') : 'Staff';
+  const tone =
+    t.verdict === 'dismissed' ? 'red' : t.verdict === 'adjusted' ? 'amber' : 'green';
   return (
-    <div>
-      <DataRow
-        leading={<PetPhoto name={pet?.name ?? 'Unknown pet'} photoUrl={pet?.photoUrl} decorative />}
-        title={`${pet?.name ?? 'Unknown pet'} — ${t.verdict ? VERDICT_LABEL[t.verdict] : 'Reviewed'}`}
-        subtitle={`${staffName}${t.verdictAt ? ` · ${formatDateTime(t.verdictAt)}` : ''}`}
-        label={`Reviewed triage for ${pet?.name}: ${t.verdict ? VERDICT_LABEL[t.verdict] : ''}`}
-        trailing={
-          t.verdict ? <Chip label={VERDICT_LABEL[t.verdict]} compact /> : undefined
-        }
-      />
-      {/* Allergy flag below the row, not in trailing: the long chip plus
-          the verdict chip overflowed/clipped at 375px (audit item 8). */}
-      <div className="px-4 min-[560px]:px-5 pb-1">
-        <PetAllergyFlag petId={t.petId} />
-      </div>
-      {t.verdictNote ? (
-        <p className="t-footnote px-4 min-[560px]:px-5 pb-2" style={{ color: 'var(--muted)' }}>
-          {t.verdictNote}
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 border-b border-[var(--line)] py-3 last:border-b-0">
+      <div className="min-w-0">
+        <strong className="block text-[12px] font-[700] text-[var(--title)] [overflow-wrap:anywhere]">
+          {pet?.name ?? 'Unknown pet'} · {t.summary}
+        </strong>
+        <p className="mb-0 mt-[3px] text-[10px] text-[var(--muted)] [overflow-wrap:anywhere]">
+          {staffName}
+          {t.verdictNote ? ` · \u201C${t.verdictNote}\u201D` : ''}
+          {t.verdictAt ? ` · ${formatDateTime(t.verdictAt)}` : ''}
         </p>
-      ) : null}
-      <div className="px-4 min-[560px]:px-5 pb-2">
-        <SecondaryButton compact label="Reopen this case" onClick={() => onReopen(t.id)} />
+        {allergyChips(pet) ? (
+          <span className="mt-2 flex flex-wrap gap-1.5">{allergyChips(pet)}</span>
+        ) : null}
       </div>
+      {t.verdict ? (
+        <span className={`${BADGE} ${BADGE_TONE[tone]} self-start`}>
+          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+          {VERDICT_LABEL[t.verdict]}
+        </span>
+      ) : null}
+      <span className="col-span-full justify-self-start">
+        <SecondaryButton label="Reopen this case" onClick={() => onReopen(t.id)} />
+      </span>
     </div>
   );
 }
@@ -172,16 +212,18 @@ function TriageCard({
     }
   }
 
-  const fieldStyle = { background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 } as const;
+  const urgent = t.urgency === 'high' || t.urgency === 'urgent';
 
   return (
-    <div
+    <article
       className={REQUEST_CARD}
+      aria-label={`Triage case: ${pet?.name}, ${URGENCY_LABEL[t.urgency]} urgency`}
       style={
-        t.urgency === 'urgent'
+        urgent
           ? {
               borderColor: 'color-mix(in srgb, var(--red) 72%, var(--line))',
-              boxShadow: '0 0 0 1px color-mix(in srgb, var(--red) 18%, transparent), var(--shadow)',
+              boxShadow:
+                '0 0 0 1px color-mix(in srgb, var(--red) 18%, transparent), var(--shadow)',
             }
           : undefined
       }
@@ -189,43 +231,99 @@ function TriageCard({
       <div className="grid grid-cols-1 items-start gap-3 min-[621px]:grid-cols-[minmax(0,1fr)_auto]">
         <div className="flex min-w-0 items-center gap-[11px]">
           <PetPhoto name={pet?.name ?? 'Pet'} photoUrl={pet?.photoUrl} size={36} radius={11} decorative />
-          <p className="min-w-0">
-            <span className="block truncate text-[13px] font-[800] leading-[1.25] text-[var(--title)]">
-              {pet?.name} <span className="font-[650] text-[var(--taupe)]">· {pet?.petCode}</span>
-            </span>
-            <span className="mt-[2px] block text-[10px] text-[var(--taupe)]">
-              Submitted {formatDateTime(t.createdAt)}
-            </span>
-          </p>
+          <div className="min-w-0">
+            <h3 className="m-0 font-[family-name:var(--font-display)] text-[15px] font-[700] leading-[1.25] text-[var(--title)] [overflow-wrap:anywhere]">
+              {pet?.name} · {pet?.petCode}
+            </h3>
+            <small className="mt-[2px] block text-[9px] text-[var(--taupe)]">
+              {pet?.breed} · submitted {formatDateTime(t.createdAt)}
+            </small>
+          </div>
         </div>
         <div className="flex flex-wrap gap-1.5 min-[621px]:justify-end">
-          <UrgencyBadge urgency={t.urgency} />
-          <Chip label={ROUTE_LABEL[t.route]} compact />
+          {urgencyBadge(t.urgency, urgent)}
+          {urgent ? (
+            <span className="inline-flex items-center rounded-full bg-[var(--red)] px-[9px] py-[6px] text-[10px] font-[850] text-white">
+              Emergency — call now
+            </span>
+          ) : null}
+          {allergyChips(pet)}
+          {t.route !== 'emergency' ? (
+            <span className="inline-flex items-center rounded-full bg-[var(--blue-bg)] px-[9px] py-[6px] text-[10px] font-[850] text-[var(--blue)]">
+              {ROUTE_LABEL[t.route]}
+            </span>
+          ) : null}
         </div>
       </div>
-      <div className="mt-2">
-        <PetAllergyFlag petId={t.petId} />
-      </div>
-      <p className="mt-[7px] text-[12px] leading-[1.5] text-[var(--muted)]">{t.summary}</p>
-      <p className="mt-2 rounded-[11px] border border-[var(--line)] bg-[var(--raised)] px-3 py-[9px] text-[12px] font-[700] leading-[1.45] text-[var(--title)]">
-        {t.recommendation}
+      <p className="mb-0 mt-[7px] text-[11px] text-[var(--muted)] [overflow-wrap:anywhere]">
+        {t.summary}
       </p>
+      <div
+        className="mt-[11px] rounded-[11px] p-[11px] text-[11px]"
+        style={
+          urgent
+            ? {
+                background: 'var(--red-bg)',
+                border:
+                  '1px solid color-mix(in srgb, var(--red) 30%, var(--line))',
+                color: 'var(--text)',
+                fontWeight: 760,
+              }
+            : { background: 'var(--field)' }
+        }
+      >
+        <strong
+          className="mb-[2px] block"
+          style={urgent ? { color: 'var(--red)' } : undefined}
+        >
+          {urgent ? 'Call the family now' : 'Recommendation'}
+        </strong>
+        {t.recommendation}
+      </div>
+      <div className="mt-[10px] text-[10px] text-[var(--taupe)]">
+        Submitted {formatDateTime(t.createdAt)} · linked to {pet?.name}
+        &rsquo;s record
+      </div>
 
       {error ? (
-        <p className="t-body pt-2" role="alert" style={{ color: 'var(--red)' }}>
+        <p className="mb-0 mt-3 text-[11px] font-[700] text-[var(--red)]" role="alert">
           {error}
         </p>
       ) : null}
 
-      {mode === 'idle' ? (
-        <div className="flex flex-wrap gap-2 pt-3">
-          <PrimaryButton label="Confirm" compact onClick={() => submit('confirmed')} disabled={busy} />
-          <SecondaryButton label="Adjust" compact onClick={() => setMode('adjust')} disabled={busy} />
-          <SecondaryButton label="Escalate" compact onClick={() => setMode('escalate')} disabled={busy} />
-          <SecondaryButton label="Dismiss" compact onClick={() => setMode('dismiss')} disabled={busy} />
-        </div>
-      ) : mode === 'escalate' ? (
-        <div className="flex flex-col gap-2 pt-3">
+      <div
+        className="mt-3 flex flex-wrap gap-[7px]"
+        style={
+          urgent
+            ? {
+                paddingTop: 12,
+                borderTop:
+                  '1px solid color-mix(in srgb, var(--red) 24%, var(--line))',
+              }
+            : undefined
+        }
+      >
+        <PrimaryButton label="Confirm" onClick={() => submit('confirmed')} disabled={busy} />
+        <SecondaryButton
+          label="Adjust"
+          disabled={busy}
+          onClick={() => setMode(mode === 'adjust' ? 'idle' : 'adjust')}
+        />
+        <PrimaryButton
+          destructive
+          label="Dismiss"
+          disabled={busy}
+          onClick={() => setMode(mode === 'dismiss' ? 'idle' : 'dismiss')}
+        />
+        <SecondaryButton
+          label="Escalate"
+          disabled={busy}
+          onClick={() => setMode(mode === 'escalate' ? 'idle' : 'escalate')}
+        />
+      </div>
+
+      {mode === 'escalate' ? (
+        <div className="mt-3 flex flex-col gap-2 border-t border-[var(--line)] pt-3">
           <div className="inline-flex max-w-full gap-[2px] self-start overflow-x-auto rounded-[12px] border border-[var(--line)] bg-[var(--field)] p-[3px]" role="group" aria-label="Escalation type">
             {(['booking', 'callback'] as const).map((k) => (
               <button
@@ -233,7 +331,7 @@ function TriageCard({
                 type="button"
                 onClick={() => setEscKind(k)}
                 aria-pressed={escKind === k}
-                className="pressable min-h-[44px] rounded-[9px] px-[14px] text-[12px] font-[780]"
+                className="min-h-[44px] rounded-[9px] px-[14px] text-[12px] font-[780]"
                 style={{
                   background: escKind === k ? 'var(--card)' : 'transparent',
                   color: escKind === k ? 'var(--text)' : 'var(--muted)',
@@ -244,34 +342,29 @@ function TriageCard({
               </button>
             ))}
           </div>
-          <div className="flex min-h-[48px] items-center px-4" style={fieldStyle}>
-            <input
-              type="text"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Escalation note (required)"
-              aria-label="Escalation note"
-              className="t-body w-full bg-transparent py-3 outline-none placeholder:text-[var(--taupe)]"
-            />
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <PrimaryButton label="Escalate case" compact onClick={submitEscalate} disabled={busy} />
-            <SecondaryButton label="Cancel" compact onClick={reset} disabled={busy} />
+          <div className="flex flex-col gap-2 min-[621px]:flex-row min-[621px]:items-end">
+            <label className={FIELD10}>
+              Escalation note · required
+              <textarea
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Note is required"
+                aria-label="Escalation note"
+                className={`${CONTROL15} min-h-[70px] resize-y`}
+              />
+            </label>
+            <PrimaryButton label="Escalate case" onClick={submitEscalate} disabled={busy} />
           </div>
         </div>
-      ) : (
-        <div className="flex flex-col gap-2 pt-3">
+      ) : mode !== 'idle' ? (
+        <div className="mt-3 flex flex-col gap-2 border-t border-[var(--line)] pt-3 min-[621px]:flex-row min-[621px]:items-end">
           {mode === 'adjust' ? (
-            <div className="flex items-center gap-2">
-              <label className="t-footnote" htmlFor={`urg-${t.id}`}>
-                Urgency
-              </label>
+            <label className={FIELD10} style={{ flex: '0 1 180px' }}>
+              Urgency
               <select
-                id={`urg-${t.id}`}
                 value={urgency}
                 onChange={(e) => setUrgency(e.target.value as Urgency)}
-                className="t-body min-h-[44px] px-3 py-2 outline-none"
-                style={{ background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 }}
+                className={CONTROL15}
                 aria-label="Override urgency level"
               >
                 {URGENCIES.map((u) => (
@@ -280,29 +373,26 @@ function TriageCard({
                   </option>
                 ))}
               </select>
-            </div>
+            </label>
           ) : null}
-          <div className="flex min-h-[48px] items-center px-4" style={fieldStyle}>
-            <input
-              type="text"
+          <label className={FIELD10}>
+            {mode === 'adjust' ? 'Adjustment note · required' : 'Dismissal note · required'}
+            <textarea
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder={mode === 'adjust' ? 'What should change? (required)' : 'Why is this dismissed? (required)'}
+              placeholder="Note is required"
               aria-label="Verdict note"
-              className="t-body w-full bg-transparent py-3 outline-none placeholder:text-[var(--taupe)]"
+              className={`${CONTROL15} min-h-[70px] resize-y`}
             />
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {mode === 'dismiss' ? (
-              <PrimaryButton destructive label="Dismiss case" compact onClick={() => submit('dismissed')} disabled={busy} />
-            ) : (
-              <PrimaryButton label="Save adjustment" compact onClick={() => submit('adjusted')} disabled={busy} />
-            )}
-            <SecondaryButton label="Cancel" compact onClick={reset} disabled={busy} />
-          </div>
+          </label>
+          <PrimaryButton
+            label="Record verdict"
+            disabled={busy}
+            onClick={() => submit(mode === 'dismiss' ? 'dismissed' : 'adjusted')}
+          />
         </div>
-      )}
-    </div>
+      ) : null}
+    </article>
   );
 }
 
@@ -380,66 +470,78 @@ export default function TriageScreen({
 
   return (
     <>
-      <h1 className={`${HERO_TITLE} pt-6`}>Triage queue</h1>
-      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
-        What to do: work the queue highest urgency first. For each case,
-        confirm the assessment, override the urgency if you disagree, or
-        escalate it to a booking or callback. Urgency is always shown as
-        text, never color alone.
-      </p>
-      <div className="flex flex-wrap items-center gap-2 pb-2">
-        <label className="t-footnote shrink-0" htmlFor="reviewer" style={{ color: 'var(--muted)' }}>
+      <div className={HERO}>
+        <div>
+          <h1 className={HERO_TITLE}>Triage queue</h1>
+          <p className={HERO_SUB}>
+            Urgent cases sit at the top — start there. Confirm when you agree
+            with the route, Adjust to change it, Dismiss when no visit is
+            needed.
+          </p>
+        </div>
+        <span className={SNAPSHOT}>{awaiting} awaiting review</span>
+      </div>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <label className="shrink-0 text-[10px] font-[720] text-[var(--muted)]" htmlFor="reviewer">
           Reviewing as
         </label>
         <select
           id="reviewer"
           value={reviewerId}
           onChange={(e) => setReviewerId(e.target.value)}
-          className="t-body min-h-[44px] min-w-0 flex-1 px-3 py-2 outline-none min-[560px]:flex-none"
-          style={{ background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 }}
+          className="min-h-[44px] min-w-0 flex-1 rounded-[12px] border border-[var(--line)] bg-[var(--field)] px-[10px] py-2 text-[15px] text-[var(--text)] outline-none min-[621px]:flex-none"
           aria-label="Staff member recording verdicts"
         >
-          {staff.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
+          {staff.map((st) => (
+            <option key={st.id} value={st.id}>
+              {st.name}
             </option>
           ))}
         </select>
       </div>
-      <SectionHeader title={`${awaiting} awaiting review`} />
-      <div className="grid gap-[10px]">
-        {queue
-          .filter((t) => t.reviewStatus === 'new')
-          .map((t, i) => (
-            <FadeIn key={t.id} index={Math.min(i, 4)}>
-              <TriageCard
-                t={t}
-                pets={pets}
-                staffId={reviewerId}
-                onVerdict={handleVerdict}
-                notify={(message, undoId) => setToast({ message, undoId })}
-              />
-            </FadeIn>
-          ))}
-      </div>
       {awaiting === 0 ? (
-        <p className="t-body pt-2" style={{ color: 'var(--muted)' }}>
-          Queue clear — every case has a verdict.
-        </p>
-      ) : null}
+        <div className={`${EMPTY_STATE} text-[15px]`}>
+          <strong className="text-[var(--title)]">
+            All triage submissions are reviewed.
+          </strong>
+          <br />
+          New app submissions will appear here for a clinic verdict.
+        </div>
+      ) : (
+        <div className="grid gap-[10px]">
+          {queue
+            .filter((t) => t.reviewStatus === 'new')
+            .map((t, i) => (
+              <FadeIn key={t.id} index={Math.min(i, 4)}>
+                <TriageCard
+                  t={t}
+                  pets={pets}
+                  staffId={reviewerId}
+                  onVerdict={handleVerdict}
+                  notify={(message, undoId) => setToast({ message, undoId })}
+                />
+              </FadeIn>
+            ))}
+        </div>
+      )}
       {awaiting < queue.length ? (
-        <>
-          <SectionHeader title="Reviewed" />
-          <FadeIn index={5}>
-            <RowList>
+        <FadeIn index={5}>
+          <article className={`${CARD_PAD} mt-[17px]`}>
+            <div className={SECTION_HEAD}>
+              <div>
+                <h2 className={SECTION_TITLE}>Reviewed</h2>
+                <p className={SECTION_SUB}>Completed triage verdicts</p>
+              </div>
+            </div>
+            <div>
               {queue
                 .filter((t) => t.reviewStatus === 'reviewed')
                 .map((t) => (
                   <ReviewedRow key={t.id} t={t} pets={pets} staff={staff} onReopen={(id) => void reopen(id)} />
                 ))}
-            </RowList>
-          </FadeIn>
-        </>
+            </div>
+          </article>
+        </FadeIn>
       ) : null}
       {toast ? <UndoToast message={toast.message} onUndo={undo} onDone={() => setToast(null)} /> : null}
     </>

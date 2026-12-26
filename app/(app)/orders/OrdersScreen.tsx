@@ -8,9 +8,11 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
+  ORDER_STATUS_LABEL,
   formatDateTime,
   orderTotal,
   peso,
+  productPhoto,
   type Order,
   type OrderStatus,
   type Product,
@@ -25,19 +27,39 @@ import {
 } from '@/lib/actions';
 import {
   FadeIn,
-  Icon,
-  OrderStatusBadge,
   PrimaryButton,
+  ProductPhoto,
   SecondaryButton,
-  SectionHeader,
 } from '@/components/ui';
 import { UndoToast } from '@/components/UndoToast';
-import { HERO_TITLE, REQUEST_CARD } from '@/components/ui/html';
+import {
+  BADGE,
+  BADGE_TONE,
+  HERO,
+  HERO_SUB,
+  HERO_TITLE,
+  REQUEST_CARD,
+  SNAPSHOT,
+} from '@/components/ui/html';
 
 const NEXT_LABEL: Partial<Record<OrderStatus, string>> = {
   paid: 'Start preparing',
   preparing: 'Mark ready for pickup',
-  readyForPickup: 'Complete pickup',
+};
+
+/** HTML .field (10px/720) + .control (15px inherit, 44px target floor). */
+const FIELD10 = 'grid flex-1 gap-[5px] text-[10px] font-[720] text-[var(--muted)]';
+const CONTROL15 =
+  'min-h-[44px] w-full rounded-[12px] border border-[var(--line)] bg-[var(--field)] px-[10px] py-2 text-[15px] text-[var(--text)] outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-[var(--muted)] focus:border-[var(--brand)] focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--brand)_15%,transparent)]';
+
+/** HTML order badge tones: ready/picked up = green. */
+const STATUS_TONE: Record<OrderStatus, keyof typeof BADGE_TONE> = {
+  pendingPayment: 'amber',
+  paid: 'green',
+  preparing: 'blue',
+  readyForPickup: 'green',
+  pickedUp: 'green',
+  cancelled: 'red',
 };
 
 function stockMessage(
@@ -67,7 +89,8 @@ function OrderCard({
   onToast: (message: string, undo: () => Promise<void>) => void;
 }) {
   const [code, setCode] = useState('');
-  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [panel, setPanel] = useState<'none' | 'verify' | 'refund'>('none');
+  const [refundReason, setRefundReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -88,117 +111,121 @@ function OrderCard({
   }
 
   const advanceable = NEXT_LABEL[o.status] !== undefined;
-  const cancellable = canCancelRefund && o.status !== 'cancelled';
-  const verifiable = o.status !== 'pickedUp' && o.status !== 'cancelled';
+  const cancellable =
+    canCancelRefund && o.status !== 'cancelled' && o.status !== 'pickedUp';
+  const verifiable = o.status === 'readyForPickup';
+  const firstProduct = products.find((pr) => pr.id === o.lines[0]?.productId);
 
   return (
-    <div className={`${REQUEST_CARD}`}>
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="text-[13px] font-[800] text-[var(--title)]">Order {o.id}</p>
-          <p className="mt-[2px] text-[10px] text-[var(--muted)]">{formatDateTime(o.placedAt)}</p>
+    <article
+      className={`${REQUEST_CARD} ${o.status === 'pickedUp' ? 'opacity-65' : ''}`}
+      aria-label={`Order ${o.id}, ${ORDER_STATUS_LABEL[o.status]}`}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-[11px]">
+          <ProductPhoto
+            photoUrl={firstProduct ? productPhoto(firstProduct) : undefined}
+            size={36}
+            radius={11}
+            fallback={
+              <span aria-hidden="true" className="text-[11px] font-[850] text-[var(--pet-icon)]">
+                {o.id.slice(0, 2).toUpperCase()}
+              </span>
+            }
+          />
+          <div className="min-w-0">
+            <h3 className="m-0 font-[family-name:var(--font-display)] text-[15px] font-[700] leading-[1.25] text-[var(--title)] [overflow-wrap:anywhere]">
+              Order {o.id}
+            </h3>
+            <p className="mb-0 mt-[7px] text-[11px] text-[var(--muted)]">
+              {o.method} order · {formatDateTime(o.placedAt)}
+            </p>
+          </div>
         </div>
-        <OrderStatusBadge status={o.status} />
+        <span className={`${BADGE} ${BADGE_TONE[STATUS_TONE[o.status]]} shrink-0`}>
+          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+          {ORDER_STATUS_LABEL[o.status]}
+        </span>
       </div>
       <div className="mt-[13px] rounded-[11px] bg-[var(--field)] p-[11px]">
         {o.lines.map((l) => {
-          const name = products.find((p) => p.id === l.productId)?.name ?? 'Unknown product';
+          const name = products.find((pr) => pr.id === l.productId)?.name ?? 'Unknown product';
           return (
-            <div key={l.productId} className="flex items-center justify-between gap-2 py-1">
-              <p className="min-w-0 text-[12px] text-[var(--text)]">
-                {name} <span className="text-[10px] text-[var(--muted)]">× {l.qty}</span>
-              </p>
-              <p className="shrink-0 text-[12px] font-[700] text-[var(--title)]">{peso(l.qty * l.unitPrice)}</p>
+            <div
+              key={l.productId}
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 py-[3px] text-[10px]"
+            >
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                {name} × {l.qty}
+              </span>
+              <strong className="whitespace-nowrap text-right">
+                {peso(l.qty * l.unitPrice)}
+              </strong>
             </div>
           );
         })}
       </div>
-      <div className="mt-[11px] grid grid-cols-3 gap-2 max-[620px]:grid-cols-2">
+      <div className="mt-[11px] grid grid-cols-2 gap-2 min-[621px]:grid-cols-3">
         <div className="rounded-[10px] border border-[var(--line)] bg-[var(--raised)] p-[9px]">
-          <span className="block text-[10px] text-[var(--muted)]">Total</span>
-          <strong className="mt-[2px] block text-[12px] text-[var(--title)]">{peso(orderTotal(o))}</strong>
+          <span className="block text-[9px] text-[var(--muted)]">Total</span>
+          <strong className="mt-[2px] block text-[11px] text-[var(--title)]">
+            {peso(orderTotal(o))}
+          </strong>
         </div>
         <div className="rounded-[10px] border border-[var(--line)] bg-[var(--raised)] p-[9px]">
-          <span className="block text-[10px] text-[var(--muted)]">Pickup code</span>
-          <strong className="mt-[2px] block text-[12px] text-[var(--title)]">{o.pickupCode}</strong>
+          <span className="block text-[9px] text-[var(--muted)]">Payment</span>
+          <strong className="mt-[2px] block text-[11px] text-[var(--title)]">
+            {o.method} ·{' '}
+            {o.status === 'pendingPayment'
+              ? 'unpaid'
+              : o.status === 'cancelled'
+                ? 'refunded'
+                : 'paid'}
+          </strong>
         </div>
-        <div className="rounded-[10px] border border-[var(--line)] bg-[var(--raised)] p-[9px] max-[620px]:col-span-2">
-          <span className="block text-[10px] text-[var(--muted)]">Payment</span>
-          <strong className="mt-[2px] block text-[12px] text-[var(--title)]">{o.method}</strong>
+        <div className="col-span-2 rounded-[10px] border border-[var(--line)] bg-[var(--raised)] p-[9px] min-[621px]:col-span-1">
+          <span className="block text-[9px] text-[var(--muted)]">Pickup code</span>
+          <strong className="mt-[2px] inline-flex rounded-full bg-[var(--brand-soft)] px-[9px] py-[6px] text-[10px] font-[850] tracking-[.12em] text-[var(--brand-strong)]">
+            {o.pickupCode}
+          </strong>
         </div>
       </div>
 
-      {error ? (
-        <p className="t-body pt-2" role="alert" style={{ color: 'var(--red)' }}>
-          {error}
-        </p>
-      ) : null}
-      {done ? (
-        <p className="t-body flex items-center gap-2 pt-2" role="status" style={{ color: 'var(--green)' }}>
-          <Icon name="checkCircle" size={18} />
-          {done}
-        </p>
-      ) : null}
-
-      <div className="flex flex-wrap gap-2 pt-3">
+      <div className="mt-3 flex flex-wrap gap-[7px]">
         {advanceable ? (
           <PrimaryButton
             label={NEXT_LABEL[o.status]!}
-            compact
             disabled={busy}
             onClick={async () => {
-              const isPickup = o.status === 'readyForPickup';
               await run(async () => {
                 const r = await advanceOrder(o.id);
-                if (isPickup) {
-                  onToast(`Pickup complete. ${stockMessage(r.deducted, r.skipped)}`, async () => {
-                    const back = await undoPickupOrder(o.id);
-                    onChanged(back.order);
-                  });
-                } else {
-                  onToast(`${NEXT_LABEL[o.status]!} — done.`, async () => {
-                    const back = await stepBackOrder(o.id);
-                    onChanged(back.order);
-                  });
-                }
+                onToast(`${NEXT_LABEL[o.status]!} — done.`, async () => {
+                  const back = await stepBackOrder(o.id);
+                  onChanged(back.order);
+                });
                 return r.order;
-              }, isPickup ? 'Pickup complete.' : `${NEXT_LABEL[o.status]!} — done.`);
+              }, `${NEXT_LABEL[o.status]!} — done.`);
             }}
           />
         ) : null}
+        {verifiable ? (
+          <PrimaryButton
+            label="Verify pickup"
+            disabled={busy}
+            onClick={() => setPanel(panel === 'verify' ? 'none' : 'verify')}
+          />
+        ) : null}
         {cancellable ? (
-          confirmingCancel ? (
-            <>
-              <PrimaryButton
-                destructive
-                label="Confirm cancel & refund"
-                compact
-                disabled={busy}
-                onClick={() =>
-                  run(async () => {
-                    const r = await cancelOrder(o.id);
-                    onToast('Order cancelled and refunded — see Billing refund history.', async () => {
-                      const back = await undoCancelOrder(o.id);
-                      if (!back.ok) {
-                        setError(back.error);
-                        return;
-                      }
-                      onChanged(back.order);
-                    });
-                    return r.order;
-                  }, 'Order cancelled and refunded.').then(() => setConfirmingCancel(false))
-                }
-              />
-              <SecondaryButton label="Keep order" compact disabled={busy} onClick={() => setConfirmingCancel(false)} />
-            </>
-          ) : (
-            <SecondaryButton label="Cancel / refund" compact disabled={busy} onClick={() => setConfirmingCancel(true)} />
-          )
+          <PrimaryButton
+            destructive
+            label="Cancel / refund"
+            disabled={busy}
+            onClick={() => setPanel(panel === 'refund' ? 'none' : 'refund')}
+          />
         ) : null}
         {o.status === 'pickedUp' ? (
           <SecondaryButton
             label="Undo this pickup"
-            compact
             disabled={busy}
             onClick={() =>
               run(async () => {
@@ -211,7 +238,6 @@ function OrderCard({
         {canCancelRefund && o.status === 'cancelled' ? (
           <SecondaryButton
             label="Undo this refund"
-            compact
             disabled={busy}
             onClick={() =>
               run(async () => {
@@ -224,45 +250,92 @@ function OrderCard({
         ) : null}
       </div>
 
-      {verifiable ? (
-        <div className="flex flex-col gap-2 pt-3">
-          <label className="t-footnote" htmlFor={`pickup-${o.id}`}>
-            Verify pickup code at handoff
-          </label>
-          <div className="flex gap-2">
-            <div
-              className="flex min-h-[48px] min-w-0 flex-1 items-center px-4"
-              style={{ background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 }}
-            >
-              <input
-                id={`pickup-${o.id}`}
-                type="text"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="e.g. PC-4820"
-                autoComplete="off"
-                className="t-body w-full bg-transparent py-3 uppercase outline-none placeholder:text-[var(--taupe)] placeholder:normal-case"
-              />
-            </div>
-            <PrimaryButton
-              label="Verify"
-              compact
-              disabled={busy || !code.trim()}
-              onClick={() =>
-                run(async () => {
-                  const r = await verifyPickupCode(o.id, code);
-                  onToast(`Pickup verified. ${stockMessage(r.deducted, r.skipped)}`, async () => {
-                    const back = await undoPickupOrder(o.id);
-                    onChanged(back.order);
-                  });
-                  return r.order;
-                }, 'Pickup verified — order complete.').then(() => setCode(''))
-              }
+      {verifiable && panel === 'verify' ? (
+        <div className="mt-3 flex flex-col gap-2 border-t border-[var(--line)] pt-3 min-[621px]:flex-row min-[621px]:items-end">
+          <label className={FIELD10} htmlFor={`pickup-${o.id}`}>
+            Customer code
+            <input
+              id={`pickup-${o.id}`}
+              type="text"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="e.g. PC-4820"
+              autoComplete="off"
+              className={`${CONTROL15} uppercase placeholder:normal-case`}
             />
-          </div>
+          </label>
+          <PrimaryButton
+            label="Mark picked up"
+            disabled={busy || !code.trim()}
+            onClick={() =>
+              run(async () => {
+                const r = await verifyPickupCode(o.id, code);
+                onToast(`Pickup verified. ${stockMessage(r.deducted, r.skipped)}`, async () => {
+                  const back = await undoPickupOrder(o.id);
+                  onChanged(back.order);
+                });
+                return r.order;
+              }, 'Pickup verified — order complete.').then(() => {
+                setCode('');
+                setPanel('none');
+              })
+            }
+          />
         </div>
       ) : null}
-    </div>
+      {cancellable && panel === 'refund' ? (
+        <div className="mt-3 flex flex-col gap-2 border-t border-[var(--line)] pt-3 min-[621px]:flex-row min-[621px]:items-end">
+          <label className={FIELD10} htmlFor={`refund-${o.id}`}>
+            Refund reason
+            <input
+              id={`refund-${o.id}`}
+              type="text"
+              value={refundReason}
+              onChange={(e) => setRefundReason(e.target.value)}
+              placeholder="Reason required"
+              autoComplete="off"
+              className={CONTROL15}
+            />
+          </label>
+          <PrimaryButton
+            destructive
+            label="Confirm refund"
+            disabled={busy}
+            onClick={() => {
+              if (!refundReason.trim()) {
+                setError('Add a refund reason first.');
+                return;
+              }
+              void run(async () => {
+                const r = await cancelOrder(o.id);
+                onToast('Order cancelled and refunded — see Billing refund history.', async () => {
+                  const back = await undoCancelOrder(o.id);
+                  if (!back.ok) {
+                    setError(back.error);
+                    return;
+                  }
+                  onChanged(back.order);
+                });
+                return r.order;
+              }, 'Order cancelled and refunded.').then(() => {
+                setRefundReason('');
+                setPanel('none');
+              });
+            }}
+          />
+        </div>
+      ) : null}
+      {error ? (
+        <p className="mb-0 mt-2 text-[10px] text-[var(--red)]" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {done ? (
+        <p className="mb-0 mt-2 text-[10px] text-[var(--green)]" role="status">
+          {done}
+        </p>
+      ) : null}
+    </article>
   );
 }
 
@@ -302,15 +375,37 @@ export default function OrdersScreen({
   const updateOrder = (next: Order) =>
     setOrders((prev) => prev.map((x) => (x.id === next.id ? next : x)));
 
+  const awaitingPickup = orders.filter((o) => o.status === 'readyForPickup').length;
+
   return (
     <>
-      <h1 className={`${HERO_TITLE} pt-6`}>Orders</h1>
-      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
-        What to do: work each order through Paid → Preparing → Ready, then
-        verify the pickup code at handoff before handing anything over.
-        Pickup deducts the ordered items from Inventory stock.
-      </p>
-      <SectionHeader title="Pickup and payment status" />
+      <div className={HERO}>
+        <div>
+          <h1 className={HERO_TITLE}>Orders</h1>
+          <p className={HERO_SUB}>Prepare, verify, and hand off clinic purchases.</p>
+        </div>
+        <span className={SNAPSHOT}>{awaitingPickup} awaiting pickup</span>
+      </div>
+      <div className="mb-[14px] flex flex-wrap gap-2" aria-label="Pickup handoff steps">
+        {[
+          ['1 · Ask for the code', 'The family gives you their pickup code.'],
+          ['2 · Tap Verify pickup', 'Type the code in — it must match the order.'],
+          [
+            '3 · Mark picked up',
+            "Hand over the items — stock in Inventory drops and Today's pickup count updates automatically.",
+          ],
+        ].map(([title, body]) => (
+          <span
+            key={title}
+            className="flex-[1_1_150px] rounded-[12px] border border-[var(--line)] bg-[var(--field)] px-3 py-[10px] text-[11px] text-[var(--muted)]"
+          >
+            <strong className="mb-[2px] block text-[12px] text-[var(--title)]">
+              {title}
+            </strong>
+            {body}
+          </span>
+        ))}
+      </div>
       <div className="grid gap-[10px]">
         {orders.map((o, i) => (
           <FadeIn key={o.id} index={i}>
