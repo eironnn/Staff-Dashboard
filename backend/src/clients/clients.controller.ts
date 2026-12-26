@@ -1,10 +1,12 @@
 import { Body, Controller, Get, Param, Post } from '@nestjs/common';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
+import { RequireCapability } from '../auth/decorators/capability.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ClientsService, type ClientWithPets } from './clients.service';
 import { RegisterClientDto } from './dto';
 
 /** Clients capability is all-role (lib/access.ts); authenticated only. */
+@RequireCapability('clients')
 @Controller('clients')
 export class ClientsController {
   constructor(private readonly clients: ClientsService) {}

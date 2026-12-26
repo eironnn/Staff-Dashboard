@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
 import type { Reminder } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
+import { RequireCapability } from '../auth/decorators/capability.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { CreateReminderDto, RestoreReminderDto } from './dto';
 import { RemindersService } from './reminders.service';
@@ -9,6 +10,7 @@ import { RemindersService } from './reminders.service';
  * Reminders capability is all-role (lib/access.ts). Literal `restore`
  * is declared before `:id` routes.
  */
+@RequireCapability('reminders')
 @Controller('reminders')
 export class RemindersController {
   constructor(private readonly reminders: RemindersService) {}

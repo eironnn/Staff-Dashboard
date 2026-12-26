@@ -1,14 +1,24 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsEnum,
   IsInt,
   IsNumber,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
+  Min,
   ValidateNested,
 } from 'class-validator';
+
+/** Hard numeric ceilings (hacker-checklist #5: no -1 / absurd quantities).
+ *  Services keep their exact user-facing messages for in-range values;
+ *  these bounds reject out-of-range payloads at the DTO boundary. */
+export const MAX_PRICE_PESOS = 1_000_000;
+export const MAX_STOCK = 1_000_000;
+export const MAX_QTY = 100_000;
 
 /**
  * Commerce payloads mirror the frontend action inputs (lib/actions.ts).
@@ -41,9 +51,13 @@ export class AddProductDto {
 
   /** Peso price; centavo-exact, >= 0 (service-enforced message). */
   @IsNumber()
+  @Min(0)
+  @Max(MAX_PRICE_PESOS)
   price!: number;
 
   @IsNumber()
+  @Min(0)
+  @Max(MAX_STOCK)
   stock!: number;
 
   /** Optional YYYY-MM-DD expiry; creates the first batch. */
@@ -62,10 +76,14 @@ export class UpdateProductDto {
 
   @IsOptional()
   @IsNumber()
+  @Min(0)
+  @Max(MAX_PRICE_PESOS)
   price?: number;
 
   @IsOptional()
   @IsNumber()
+  @Min(0)
+  @Max(MAX_STOCK)
   stock?: number;
 
   @IsOptional()
@@ -82,6 +100,8 @@ export class UpdateProductDto {
 /** adjustStock(productId, delta). */
 export class AdjustStockDto {
   @IsNumber()
+  @Min(-MAX_STOCK)
+  @Max(MAX_STOCK)
   delta!: number;
 }
 
@@ -91,10 +111,14 @@ export class PurchaseOrderLineDto {
   productId!: string;
 
   @IsNumber()
+  @Min(1)
+  @Max(MAX_QTY)
   qty!: number;
 
   /** Peso unit price locked at order time. */
   @IsNumber()
+  @Min(0)
+  @Max(MAX_PRICE_PESOS)
   unitPrice!: number;
 }
 
@@ -105,6 +129,7 @@ export class CreatePurchaseOrderDto {
   supplierId!: string;
 
   @IsArray()
+  @ArrayMaxSize(100)
   @ValidateNested({ each: true })
   @Type(() => PurchaseOrderLineDto)
   lines!: PurchaseOrderLineDto[];
@@ -116,16 +141,22 @@ export class RestorePurchaseOrderLineDto {
   productId!: string;
 
   @IsInt()
+  @Min(1)
+  @Max(MAX_QTY)
   qty!: number;
 
   /** Peso unit price (frontend snapshot shape). */
   @IsOptional()
   @IsNumber()
+  @Min(0)
+  @Max(MAX_PRICE_PESOS)
   unitPrice?: number;
 
   /** Centavo unit price (API response snapshot shape). */
   @IsOptional()
   @IsInt()
+  @Min(0)
+  @Max(MAX_PRICE_PESOS * 100)
   unitPriceCentavos?: number;
 }
 
@@ -140,6 +171,7 @@ export class RestorePurchaseOrderDto {
   supplierId!: string;
 
   @IsArray()
+  @ArrayMaxSize(100)
   @ValidateNested({ each: true })
   @Type(() => RestorePurchaseOrderLineDto)
   lines!: RestorePurchaseOrderLineDto[];

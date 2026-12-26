@@ -35,6 +35,20 @@ export interface AuthSession {
 
 const LOGIN_ERROR = 'Email or password is incorrect.';
 
+/** Precomputed bcrypt hash compared against when the email is unknown,
+ *  so unknown-email and wrong-password take the same time (no account
+ *  enumeration by timing). Not a real credential. */
+const DUMMY_PASSWORD_HASH =
+  '$2b$12$esi070izZ7vValFNgKMDs.iFdSF3ZUL0SwcfML73PWDKCOcEGd0zu';
+
+/** Account-level login lockout (hacker-checklist #9): after this many
+ *  failed attempts for one email+IP inside the window, further attempts
+ *  get the same generic error until the window passes — even with the
+ *  correct password. In-memory: correct for the single Render instance;
+ *  a multi-instance deploy should move this to Redis/DB. */
+export const LOGIN_MAX_FAILURES = 10;
+export const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
+
 /** One generic error for every bad invite link (unknown / expired /
  *  reused / not pending) so the endpoint cannot be used to probe which
  *  tokens exist. */
@@ -83,6 +97,11 @@ export function newInviteToken(): {
 
 @Injectable()
 export class AuthService {
+  private readonly loginFailures = new Map<
+    string,
+    { count: number; firstAt: number }
+  >();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
@@ -104,13 +123,35 @@ export class AuthService {
     // so automated attempts never reach the credential path. No-op
     // until TURNSTILE_SECRET_KEY is configured.
     await this.turnstile?.verify(turnstileToken, remoteIp);
+    const lockKey = `${email.toLowerCase()}|${remoteIp ?? 'unknown'}`;
+    const failures = this.loginFailures.get(lockKey);
+    if (
+      failures &&
+      failures.count >= LOGIN_MAX_FAILURES &&
+      Date.now() - failures.firstAt < LOGIN_LOCKOUT_MS
+    ) {
+      throw new UnauthorizedException(LOGIN_ERROR);
+    }
     const user = await this.prisma.user.findUnique({
       where: { email: email.toLowerCase() },
     });
-    // Same generic error for unknown email and wrong password (no enumeration).
-    if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+    // Same generic error + same bcrypt cost for unknown email and wrong
+    // password (no enumeration by message or timing).
+    const passwordOk = await bcrypt.compare(
+      password,
+      user?.passwordHash ?? DUMMY_PASSWORD_HASH,
+    );
+    if (!user || !passwordOk) {
+      const now = Date.now();
+      const entry =
+        failures && now - failures.firstAt < LOGIN_LOCKOUT_MS
+          ? failures
+          : { count: 0, firstAt: now };
+      entry.count += 1;
+      this.loginFailures.set(lockKey, entry);
       throw new UnauthorizedException(LOGIN_ERROR);
     }
+    this.loginFailures.delete(lockKey);
     // A pending invite has no usable password yet; answer with the same
     // generic credential error so login never reveals invite state.
     if (user.status === 'INVITED') {

@@ -18,6 +18,7 @@ import { PetsService } from './pets.service';
  * Reads: all three roles (patients capability). Visit-note writes:
  * Admin/Doctor only (patientsMedicalEdit), also enforced in the service.
  */
+@RequireCapability('patients')
 @Controller('pets')
 export class PetsController {
   constructor(private readonly pets: PetsService) {}

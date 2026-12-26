@@ -636,6 +636,12 @@ export class InventoryService {
           error: 'One of the lines has an unknown product.',
         };
       }
+      if (!Number.isInteger(line.qty) || line.qty <= 0) {
+        return {
+          ok: false as const,
+          error: 'Line quantities must be at least 1.',
+        };
+      }
       const unitPriceCentavos =
         line.unitPriceCentavos ??
         (line.unitPrice !== undefined

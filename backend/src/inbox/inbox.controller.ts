@@ -16,6 +16,7 @@ import { InboxService } from './inbox.service';
  * + frontend actions); only the assigned-threads read is Admin-only.
  * Literal `assigned` is declared before `:id`.
  */
+@RequireCapability('inbox')
 @Controller('inbox')
 export class InboxController {
   constructor(private readonly inbox: InboxService) {}

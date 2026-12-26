@@ -28,6 +28,7 @@ import { OrdersService } from './orders.service';
  * Inventory: inventoryManage is all-role; sign-off routes are
  * Admin/Doctor (inventorySignoff). Literal `batches` before `:id`.
  */
+@RequireCapability('inventoryManage')
 @Controller('products')
 export class ProductsController {
   constructor(private readonly inventory: InventoryService) {}
@@ -96,6 +97,7 @@ export class ProductsController {
 }
 
 /** Suppliers are read-only: no frontend write actions. */
+@RequireCapability('inventoryManage')
 @Controller('suppliers')
 export class SuppliersController {
   constructor(private readonly inventory: InventoryService) {}
@@ -112,6 +114,7 @@ export class SuppliersController {
 }
 
 /** Purchase orders: inventoryManage (all roles). `restore` is literal. */
+@RequireCapability('inventoryManage')
 @Controller('purchase-orders')
 export class PurchaseOrdersController {
   constructor(private readonly inventory: InventoryService) {}
@@ -178,6 +181,7 @@ export class PurchaseOrdersController {
  * Orders: ordersAdvance is all-role; cancel/undo-cancel are Admin only
  * (ordersCancelRefund). The service re-checks both.
  */
+@RequireCapability('ordersAdvance')
 @Controller('orders')
 export class OrdersController {
   constructor(private readonly orders: OrdersService) {}

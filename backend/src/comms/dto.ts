@@ -1,5 +1,5 @@
 import {
-  IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, MaxLength,
+  IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min,
 } from 'class-validator';
 
 export class CreateAnnouncementDto {
@@ -13,13 +13,13 @@ export class ScheduleAnnouncementDto {
 }
 
 export class RestoreAnnouncementDto {
-  @IsString() id!: string;
+  @IsString() @MaxLength(64) id!: string;
   @IsString() @MaxLength(200) title!: string;
   @IsString() @MaxLength(5000) body!: string;
   @IsIn(['all', 'app-users', 'ALL', 'APP_USERS']) audience!: string;
   @IsIn(['draft', 'scheduled', 'DRAFT', 'SCHEDULED']) status!: string;
   @IsOptional() @IsString() scheduledFor?: string;
-  @IsOptional() @IsInt() audienceCount?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(1_000_000) audienceCount?: number;
 }
 
 export class CreateTemplateDto {

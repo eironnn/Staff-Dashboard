@@ -7,6 +7,7 @@ import type {
   WaitingEntry,
 } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
+import { RequireCapability } from '../auth/decorators/capability.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { AppointmentsService } from './appointments.service';
 import {
@@ -29,11 +30,13 @@ import {
 export class AppointmentsController {
   constructor(private readonly appointments: AppointmentsService) {}
 
+  @RequireCapability('schedule')
   @Get()
   list(): Promise<Appointment[]> {
     return this.appointments.list();
   }
 
+  @RequireCapability('bookings')
   @Post()
   create(
     @CurrentUser() actor: AuthenticatedUser,
@@ -44,11 +47,13 @@ export class AppointmentsController {
 
   // ---------------------------------------------------------- check-in/queue
 
+  @RequireCapability('checkin')
   @Get('queue')
   queue(): Promise<WaitingEntry[]> {
     return this.appointments.queue();
   }
 
+  @RequireCapability('checkin')
   @Post('queue/:entryId/advance')
   advanceQueue(
     @CurrentUser() actor: AuthenticatedUser,
@@ -58,6 +63,7 @@ export class AppointmentsController {
     return this.appointments.advanceQueue(actor, entryId, dto.stage);
   }
 
+  @RequireCapability('checkin')
   @Post('queue/:entryId/undo-advance')
   undoQueueAdvance(
     @CurrentUser() actor: AuthenticatedUser,
@@ -68,11 +74,13 @@ export class AppointmentsController {
 
   // ---------------------------------------------------------------- waitlist
 
+  @RequireCapability('bookings')
   @Get('waitlist')
   waitlist(): Promise<WaitlistEntry[]> {
     return this.appointments.waitlist();
   }
 
+  @RequireCapability('bookings')
   @Post('waitlist')
   joinWaitlist(
     @CurrentUser() actor: AuthenticatedUser,
@@ -81,6 +89,7 @@ export class AppointmentsController {
     return this.appointments.joinWaitlist(actor, dto);
   }
 
+  @RequireCapability('bookings')
   @Post('waitlist/restore')
   restoreWaitlist(
     @CurrentUser() actor: AuthenticatedUser,
@@ -89,6 +98,7 @@ export class AppointmentsController {
     return this.appointments.restoreWaitlist(actor, dto);
   }
 
+  @RequireCapability('bookings')
   @Post('waitlist/:id/notify')
   notifyWaitlist(
     @CurrentUser() actor: AuthenticatedUser,
@@ -97,6 +107,7 @@ export class AppointmentsController {
     return this.appointments.notifyWaitlist(actor, id);
   }
 
+  @RequireCapability('bookings')
   @Post('waitlist/:id/unnotify')
   unnotifyWaitlist(
     @CurrentUser() actor: AuthenticatedUser,
@@ -105,6 +116,7 @@ export class AppointmentsController {
     return this.appointments.unnotifyWaitlist(actor, id);
   }
 
+  @RequireCapability('bookings')
   @Delete('waitlist/:id')
   removeWaitlist(
     @CurrentUser() actor: AuthenticatedUser,
@@ -115,11 +127,13 @@ export class AppointmentsController {
 
   // --------------------------------------------------------------- recurring
 
+  @RequireCapability('schedule')
   @Get('recurring-rules')
   recurringRules(): Promise<RecurringRule[]> {
     return this.appointments.recurringRules();
   }
 
+  @RequireCapability('schedule')
   @Post('recurring-rules/:id/pause')
   pauseRecurring(
     @CurrentUser() actor: AuthenticatedUser,
@@ -128,6 +142,7 @@ export class AppointmentsController {
     return this.appointments.pauseRecurring(actor, id);
   }
 
+  @RequireCapability('schedule')
   @Post('recurring-rules/:id/resume')
   resumeRecurring(
     @CurrentUser() actor: AuthenticatedUser,
@@ -138,11 +153,13 @@ export class AppointmentsController {
 
   // ------------------------------------------------------------ single booking
 
+  @RequireCapability('schedule')
   @Get(':id')
   get(@Param('id') id: string): Promise<Appointment> {
     return this.appointments.get(id);
   }
 
+  @RequireCapability('bookings')
   @Post(':id/confirm')
   confirm(
     @CurrentUser() actor: AuthenticatedUser,
@@ -151,6 +168,7 @@ export class AppointmentsController {
     return this.appointments.confirm(actor, id);
   }
 
+  @RequireCapability('bookings')
   @Post(':id/decline')
   decline(
     @CurrentUser() actor: AuthenticatedUser,
@@ -160,6 +178,7 @@ export class AppointmentsController {
     return this.appointments.decline(actor, id, dto?.reason);
   }
 
+  @RequireCapability('bookings')
   @Post(':id/undo-decision')
   undoDecision(
     @CurrentUser() actor: AuthenticatedUser,
@@ -168,6 +187,7 @@ export class AppointmentsController {
     return this.appointments.undoDecision(actor, id);
   }
 
+  @RequireCapability('bookings')
   @Post(':id/reschedule')
   reschedule(
     @CurrentUser() actor: AuthenticatedUser,
@@ -177,6 +197,7 @@ export class AppointmentsController {
     return this.appointments.reschedule(actor, id, dto.newStart);
   }
 
+  @RequireCapability('bookings')
   @Post(':id/undo-reschedule')
   undoReschedule(
     @CurrentUser() actor: AuthenticatedUser,
@@ -186,6 +207,7 @@ export class AppointmentsController {
     return this.appointments.undoReschedule(actor, id, dto?.originalStart);
   }
 
+  @RequireCapability('checkin')
   @Post(':id/check-in')
   checkIn(
     @CurrentUser() actor: AuthenticatedUser,
@@ -194,6 +216,7 @@ export class AppointmentsController {
     return this.appointments.checkIn(actor, id);
   }
 
+  @RequireCapability('checkin')
   @Post(':id/undo-check-in')
   undoCheckIn(
     @CurrentUser() actor: AuthenticatedUser,
