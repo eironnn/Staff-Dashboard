@@ -9,7 +9,7 @@ import type { Client, Pet } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
 import { PrismaService } from '../prisma/prisma.service';
-import type { RegisterClientDto } from './dto';
+import type { RegisterClientDto, UpdateClientDto } from './dto';
 
 export interface ClientWithPets extends Client {
   pets: Pet[];
@@ -126,6 +126,80 @@ export class ClientsService {
         (created.pets.length ? ` with first pet ${created.pets[0].name}.` : '.'),
     });
     return created;
+  }
+
+  /**
+   * Edit a client (Slice C): name/phone/email/address, clients
+   * capability (all roles, controller-gated). Phone uniqueness is
+   * digits-compared exactly like register, excluding the client
+   * itself. Denormalized pet owner snapshots move with the edit so
+   * patient/appointment surfaces stay consistent. Undo = re-PATCH the
+   * previous snapshot (frontend pattern).
+   */
+  async update(
+    actor: AuthenticatedUser,
+    id: string,
+    dto: UpdateClientDto,
+  ): Promise<ClientWithPets> {
+    const existing = await this.prisma.client.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Client not found.');
+    const name = (dto.name ?? existing.name).trim();
+    const phone = (dto.phone ?? existing.phone).trim();
+    const email = (dto.email ?? existing.email ?? '').trim();
+    const address = (dto.address ?? existing.address ?? '').trim();
+    if (name.length < 2) {
+      throw new BadRequestException("Enter the client's full name.");
+    }
+    if (digits(phone).length < 7) {
+      throw new BadRequestException('Enter a valid phone number.');
+    }
+    if (email && !/^\S+@\S+\.\S+$/.test(email)) {
+      throw new BadRequestException('Enter a valid email address.');
+    }
+    if (digits(phone) !== existing.phoneDigits) {
+      const duplicate = await this.prisma.client.findUnique({
+        where: { phoneDigits: digits(phone) },
+      });
+      if (duplicate && duplicate.id !== id) {
+        throw new ConflictException(
+          'A client with this phone number is already registered.',
+        );
+      }
+    }
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const client = await tx.client.update({
+        where: { id },
+        data: {
+          name,
+          phone,
+          phoneDigits: digits(phone),
+          email: email || null,
+          address: address || null,
+        },
+        include: { pets: { orderBy: { name: 'asc' } } },
+      });
+      await tx.pet.updateMany({
+        where: { ownerId: id },
+        data: {
+          ownerName: name,
+          ownerPhone: phone,
+          ownerEmail: email || null,
+          ownerAddress: address || null,
+        },
+      });
+      await this.audit.record(
+        {
+          actorId: actor.id,
+          actorName: actor.name,
+          action: 'Updated client',
+          target: `${name} · ${id}`,
+          detail: `Client ${existing.name} (${id}) updated by ${actor.name}.`,
+        },
+        tx,
+      );
+      return client;
+    });
+    return updated as ClientWithPets;
   }
 
   /**

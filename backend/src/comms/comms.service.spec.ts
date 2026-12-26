@@ -291,3 +291,92 @@ describe('message templates', () => {
     });
   });
 });
+
+describe('Slice C: announcement channel + awaiting-pickup audience', () => {
+  function make() {
+    const prisma = {
+      announcement: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findUnique: jest.fn(),
+        create: jest.fn().mockImplementation(({ data }) =>
+          Promise.resolve(announcement({ id: 'an-new', ...data }))),
+        update: jest.fn().mockImplementation(async ({ where, data }) => {
+          const found = await prisma.announcement.findUnique({
+            where: { id: where.id },
+          });
+          return announcement({ ...found, id: where.id, ...data });
+        }),
+        delete: jest.fn().mockResolvedValue({}),
+      },
+      order: {
+        findMany: jest.fn().mockResolvedValue([
+          { clientId: 'o1' }, { clientId: 'o2' },
+        ]),
+      },
+      appointment: { findMany: jest.fn().mockResolvedValue([]) },
+      client: { count: jest.fn().mockResolvedValue(42) },
+    };
+    const auditSvc = audit();
+    return {
+      service: new AnnouncementsService(
+        prisma as never, auditSvc as never, notifications() as never,
+      ),
+      prisma, audit: auditSvc,
+    };
+  }
+
+  it('draft records channel + awaiting-pickup audience', async () => {
+    const { service, prisma } = make();
+    const a = await service.saveDraft(staff, {
+      title: 'Pickup ready', body: 'Your order is ready.',
+      audience: 'awaiting-pickup', channel: 'sms',
+    });
+    expect(a).toMatchObject({ audience: 'awaiting-pickup', channel: 'sms' });
+    expect(prisma.announcement.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        audience: 'AWAITING_PICKUP', channel: 'SMS',
+      }),
+    });
+    // Default channel is in-app.
+    const b = await service.saveDraft(staff, {
+      title: 'Hi', body: 'Body', audience: 'all',
+    });
+    expect(b.channel).toBe('in-app');
+  });
+
+  it('audienceCount resolves awaiting-pickup from ready orders', async () => {
+    const { service, prisma } = make();
+    await expect(service.audienceCount('awaiting-pickup')).resolves.toEqual({
+      audience: 'awaiting-pickup', count: 2,
+    });
+    expect(prisma.order.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { status: 'READY_FOR_PICKUP', clientId: { not: null } },
+        distinct: ['clientId'],
+      }),
+    );
+    await expect(service.audienceCount('all')).resolves.toEqual({
+      audience: 'all', count: 42,
+    });
+  });
+
+  it('send stamps the resolved count and labels non-in-app honestly', async () => {
+    const { service, prisma, audit } = make();
+    prisma.announcement.findUnique.mockResolvedValue(announcement({
+      audience: 'AWAITING_PICKUP', channel: 'SMS',
+    }));
+    const sent = await service.send(admin, 'an1');
+    expect(sent).toMatchObject({
+      status: 'sent', audience: 'awaiting-pickup', channel: 'sms',
+      audienceCount: 2,
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'Sent announcement',
+        detail: expect.stringContaining(
+          'Recorded in-app; SMS delivery provider not connected.',
+        ),
+      }),
+    );
+  });
+});

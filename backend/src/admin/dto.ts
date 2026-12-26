@@ -74,6 +74,10 @@ export class UpdateOwnProfileDto {
   @IsOptional() @IsString() @MaxLength(120) name?: string;
   @IsOptional() @IsString() @MaxLength(200) email?: string;
   @IsOptional() @IsString() @MaxLength(60) phone?: string;
+  /** Appearance preference (Slice C theme sync), own account only. */
+  @IsOptional()
+  @IsIn(['system', 'light', 'dark', 'SYSTEM', 'LIGHT', 'DARK'])
+  appearance?: string;
 }
 
 export class ChangePasswordDto {

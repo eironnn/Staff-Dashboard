@@ -483,6 +483,29 @@ describe('clinic settings + own profile', () => {
     });
     expect(updated.phone).toBe('+63 900 000 0000');
   });
+
+  it('appearance persists on the own account only (Slice C)', async () => {
+    const { prisma } = makeAdmin();
+    prisma.user.findUnique.mockResolvedValue(userRow({
+      id: 'doc1', name: 'Dr. Rafael Alvarez',
+      email: 'rafael@carepaws.test', contact: '',
+      role: 'DOCTOR', clinicalRole: 'VET', status: 'ACTIVE',
+      appearance: 'SYSTEM',
+    }));
+    const settings = new SettingsService(prisma as never, audit() as never);
+    // Appearance-only write succeeds even with an empty phone on file,
+    // and always targets actor.id (no client-sent id to abuse).
+    const updated = await settings.updateOwnProfile(doctor, {
+      appearance: 'dark',
+    });
+    expect(updated.appearance).toBe('dark');
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: 'doc1' },
+      data: { appearance: 'DARK' },
+    });
+    const profile = await settings.getOwnProfile(doctor);
+    expect(profile.appearance).toBe('system');
+  });
 });
 
 describe('change password', () => {

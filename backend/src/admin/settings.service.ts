@@ -137,12 +137,48 @@ export class SettingsService {
       where: { id: actor.id },
     });
     if (!user) throw new NotFoundException('Account not found.');
-    return { name: user.name, email: user.email, phone: user.contact ?? '' };
+    return {
+      name: user.name,
+      email: user.email,
+      phone: user.contact ?? '',
+      // Per-user appearance (Slice C): applied on login across
+      // devices; localStorage is only the pre-paint cache.
+      appearance: (user.appearance ?? 'SYSTEM').toLowerCase(),
+    };
   }
 
   async updateOwnProfile(
     actor: AuthenticatedUser, dto: UpdateOwnProfileDto,
   ) {
+    // Own account only: the row is always actor.id, never a client-sent
+    // id (no IDOR surface). Appearance-only writes skip profile-field
+    // validation so the theme toggle never fails on an empty phone.
+    const appearance =
+      dto.appearance === undefined
+        ? undefined
+        : (dto.appearance.toUpperCase() as 'SYSTEM' | 'LIGHT' | 'DARK');
+    if (
+      appearance !== undefined &&
+      dto.name === undefined &&
+      dto.email === undefined &&
+      dto.phone === undefined
+    ) {
+      const updated = await this.prisma.user.update({
+        where: { id: actor.id },
+        data: { appearance },
+      });
+      await this.audit.record({
+        actorId: actor.id, actorName: actor.name,
+        action: 'Updated appearance', target: actor.role,
+        detail: `Appearance set to ${appearance.toLowerCase()} in Settings.`,
+      });
+      return {
+        name: updated.name,
+        email: updated.email,
+        phone: updated.contact ?? '',
+        appearance: appearance.toLowerCase(),
+      };
+    }
     const current = await this.getOwnProfile(actor);
     const name = dto.name === undefined ? current.name : dto.name.trim();
     const email = (
@@ -162,13 +198,21 @@ export class SettingsService {
     }
     const updated = await this.prisma.user.update({
       where: { id: actor.id },
-      data: { name, email, contact: phone },
+      data: {
+        name, email, contact: phone,
+        ...(appearance !== undefined ? { appearance } : {}),
+      },
     });
     await this.audit.record({
       actorId: actor.id, actorName: actor.name,
       action: 'Updated own profile', target: actor.role,
       detail: 'Name, email, or phone changed in Settings.',
     });
-    return { name: updated.name, email: updated.email, phone };
+    return {
+      name: updated.name,
+      email: updated.email,
+      phone,
+      appearance: (updated.appearance ?? 'SYSTEM').toLowerCase(),
+    };
   }
 }

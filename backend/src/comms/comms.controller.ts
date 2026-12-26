@@ -1,6 +1,7 @@
 import {
-  Body, Controller, Delete, Get, Param, Patch, Post,
+  Body, Controller, Delete, Get, Param, Patch, Post, Query,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
 import { RequireCapability } from '../auth/decorators/capability.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -22,6 +23,14 @@ export class AnnouncementsController {
   @Get()
   list() { return this.announcements.list(); }
 
+  /** Live audience size for the composer (awaiting-pickup resolves
+   *  from ready-for-pickup orders). Literal route before :id. */
+  @Get('audience-count')
+  audienceCount(@Query('audience') audience?: string) {
+    return this.announcements.audienceCount(audience ?? 'all');
+  }
+
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @Post()
   saveDraft(
     @CurrentUser() actor: AuthenticatedUser,

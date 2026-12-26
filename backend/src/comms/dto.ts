@@ -5,7 +5,12 @@ import {
 export class CreateAnnouncementDto {
   @IsString() @MaxLength(200) title!: string;
   @IsString() @MaxLength(5000) body!: string;
-  @IsIn(['all', 'app-users', 'ALL', 'APP_USERS']) audience!: string;
+  @IsIn(['all', 'app-users', 'awaiting-pickup', 'ALL', 'APP_USERS', 'AWAITING_PICKUP'])
+  audience!: string;
+  /** Recorded channel (Slice C); only in-app is actually delivered. */
+  @IsOptional()
+  @IsIn(['in-app', 'sms', 'email', 'push', 'IN_APP', 'SMS', 'EMAIL', 'PUSH', 'banner'])
+  channel?: string;
 }
 
 export class ScheduleAnnouncementDto {
@@ -16,7 +21,11 @@ export class RestoreAnnouncementDto {
   @IsString() @MaxLength(64) id!: string;
   @IsString() @MaxLength(200) title!: string;
   @IsString() @MaxLength(5000) body!: string;
-  @IsIn(['all', 'app-users', 'ALL', 'APP_USERS']) audience!: string;
+  @IsIn(['all', 'app-users', 'awaiting-pickup', 'ALL', 'APP_USERS', 'AWAITING_PICKUP'])
+  audience!: string;
+  @IsOptional()
+  @IsIn(['in-app', 'sms', 'email', 'push', 'IN_APP', 'SMS', 'EMAIL', 'PUSH', 'banner'])
+  channel?: string;
   @IsIn(['draft', 'scheduled', 'DRAFT', 'SCHEDULED']) status!: string;
   @IsOptional() @IsString() scheduledFor?: string;
   @IsOptional() @IsInt() @Min(0) @Max(1_000_000) audienceCount?: number;

@@ -131,3 +131,74 @@ describe('undo register', () => {
     );
   });
 });
+
+describe('Slice C: edit client', () => {
+  const existing = {
+    id: 'c1', name: 'Maria Santos', phone: '+63 917 555 0201',
+    phoneDigits: '639175550201', email: 'maria@test.com',
+    address: 'Old address', unlinkedPets: [], visitCount: 3,
+    lifetimeSpend: 1000, noShows: 0,
+  };
+
+  function wire() {
+    const { service, prisma, audit } = makeService();
+    prisma.client.update = jest.fn().mockImplementation(({ where, data }) =>
+      Promise.resolve({ ...existing, id: where.id, ...data, pets: [] }));
+    prisma.pet.updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    return { service, prisma, audit };
+  }
+
+  it('updates fields, pet snapshots, and audits', async () => {
+    const { service, prisma, audit } = wire();
+    prisma.client.findUnique.mockResolvedValue(existing);
+    const updated = await service.update(staff, 'c1', {
+      name: 'Maria Clara Santos', phone: '+63 920 555 0100',
+      email: '', address: 'New address',
+    });
+    expect(updated).toMatchObject({
+      name: 'Maria Clara Santos', phoneDigits: '639205550100',
+      email: null, address: 'New address',
+    });
+    expect(prisma.pet.updateMany).toHaveBeenCalledWith({
+      where: { ownerId: 'c1' },
+      data: expect.objectContaining({
+        ownerName: 'Maria Clara Santos', ownerEmail: null,
+      }),
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'Updated client' }),
+      expect.anything(),
+    );
+  });
+
+  it('rejects duplicate phone (digits), bad fields, unknown client', async () => {
+    const { service, prisma } = wire();
+    prisma.client.findUnique
+      .mockResolvedValueOnce(existing)
+      .mockResolvedValueOnce({ id: 'c2', name: 'Other' });
+    await expect(
+      service.update(staff, 'c1', { phone: '(+63) 918-555-0000' }),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    prisma.client.findUnique.mockResolvedValue(existing);
+    await expect(
+      service.update(staff, 'c1', { email: 'nope' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.update(staff, 'c1', { name: 'M' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    prisma.client.findUnique.mockResolvedValue(null);
+    await expect(
+      service.update(staff, 'nope', { name: 'Maria' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('keeping the same phone (reformatted) is not a duplicate', async () => {
+    const { service, prisma } = wire();
+    prisma.client.findUnique.mockResolvedValue(existing);
+    const updated = await service.update(staff, 'c1', {
+      phone: '63 917 555 0201',
+    });
+    expect(updated.phoneDigits).toBe('639175550201');
+  });
+});
