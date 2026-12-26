@@ -261,6 +261,19 @@ export type AnnouncementStatus = 'draft' | 'scheduled' | 'sent';
 export const ANNOUNCEMENT_AUDIENCE_LABEL: Record<Announcement['audience'], string> = {
   all: 'All app users',
   'app-users': 'Pet owners with upcoming appointments',
+  'awaiting-pickup': 'Customers awaiting pickup',
+};
+
+/** Recorded delivery channel (Slice C). Only in-app is actually
+ *  delivered; sms/email/push are recorded state until a provider is
+ *  connected — UI copy labels them honestly. */
+export type AnnouncementChannel = 'in-app' | 'sms' | 'email' | 'push';
+
+export const ANNOUNCEMENT_CHANNEL_LABEL: Record<AnnouncementChannel, string> = {
+  'in-app': 'Customer app banner',
+  sms: 'SMS',
+  email: 'Email',
+  push: 'Push notification',
 };
 
 /** Clinical access roles (admin is fixed and never appears here). */
@@ -279,7 +292,8 @@ export interface Announcement {
   id: string;
   title: string;
   body: string;
-  audience: 'all' | 'app-users';
+  audience: 'all' | 'app-users' | 'awaiting-pickup';
+  channel: AnnouncementChannel;
   status: AnnouncementStatus;
   createdAt: string;
   sentAt?: string;
@@ -345,6 +359,21 @@ export interface Service {
   durationMinutes: number;
   price: number;
   role: StaffRole;
+  /** Catalog active flag (Slice C admin CRUD); absent = active.
+   *  Inactive services stay listed for admin/history but cannot be
+   *  booked. */
+  active?: boolean;
+  sortOrder?: number;
+}
+
+/** Admin create/edit service payload (price in whole pesos). */
+export interface ServiceInput {
+  name: string;
+  durationMinutes: number;
+  price: number;
+  role: StaffRole;
+  sortOrder?: number;
+  active?: boolean;
 }
 export interface GroomingIntake {
   size: string;
@@ -360,6 +389,10 @@ export interface Appointment {
   durationMinutes: number;
   status: ApptStatus;
   price: number;
+  /** Promo code redeemed at creation (Slice C). */
+  promoCode?: string;
+  /** Discount in pesos; price + discount = catalog price. */
+  discount?: number;
   sickPet: boolean;
   triageSummary?: string;
   /** Free-text staff note from the create-appointment form. */
@@ -492,6 +525,18 @@ export interface Supplier {
   email: string;
   /** Product ids this supplier provides. */
   productIds: string[];
+  /** Deactivated suppliers keep PO history but take no new POs. */
+  active?: boolean;
+}
+
+/** Admin create/edit supplier payload. */
+export interface SupplierInput {
+  name: string;
+  contact: string;
+  phone: string;
+  email: string;
+  productIds?: string[];
+  active?: boolean;
 }
 
 export type PurchaseOrderStatus = 'draft' | 'sent' | 'received';
@@ -640,6 +685,12 @@ export interface Order {
   /** Buyer client when known (staff-created orders). */
   clientId?: string;
   clientName?: string;
+  /** Promo code redeemed at creation (Slice C). */
+  promoCode?: string;
+  /** Discount in pesos. */
+  discount?: number;
+  /** Applied (payable) total in pesos, stored at creation. */
+  total?: number;
   /** Asia/Manila wall-time ISO when payment was recorded. */
   paidAt?: string;
 }
@@ -649,6 +700,8 @@ export interface Order {
 export interface OrderInput {
   clientId?: string;
   lines: { productId: string; qty: number }[];
+  /** Optional promo code; discount computed server-side. */
+  promoCode?: string;
 }
 export type ReviewStatus = 'new' | 'reviewed';
 export type Verdict = 'confirmed' | 'adjusted' | 'dismissed';
@@ -679,6 +732,8 @@ export interface AppointmentInput {
   start: string;
   notes?: string;
   sickPet?: boolean;
+  /** Optional promo code; discount computed server-side. */
+  promoCode?: string;
 }
 
 /** Staff create-recurring-rule payload (weekday 0=Mon … 6=Sun,
@@ -1394,7 +1449,9 @@ export function isClinicOpen(now: Date): boolean {
   return hour >= 9 && hour < 18;
 }
 export function orderTotal(o: Order): number {
-  return o.lines.reduce((sum, l) => sum + l.qty * l.unitPrice, 0);
+  if (typeof o.total === 'number') return o.total;
+  const subtotal = o.lines.reduce((sum, l) => sum + l.qty * l.unitPrice, 0);
+  return Math.max(0, subtotal - (o.discount ?? 0));
 }
 
 // ---------------------------------------------------------------------------
@@ -1469,6 +1526,8 @@ export interface UserProfile {
   name: string;
   email: string;
   phone: string;
+  /** Appearance preference synced to the account (Slice C). */
+  appearance: Appearance;
 }
 
 /**
@@ -1696,11 +1755,31 @@ export interface Invoice {
   spendCountedAt?: string;
 }
 
-/** Promo / discount code (copy buttons; no redemption backend in the demo). */
+/**
+ * Promo / discount code, redeemable at booking/order creation
+ * (Slice C). discountValue is a percent for 'percent' or pesos for
+ * 'fixed'; serviceId scopes the code to one catalog service.
+ */
 export interface PromoCode {
   code: string;
   label: string;
   detail: string;
+  discountType?: 'percent' | 'fixed';
+  discountValue?: number;
+  serviceId?: string;
+  oncePerPet?: boolean;
+  active?: boolean;
+  /** Remaining uses; absent/null = unlimited (seed-mode counter). */
+  remainingUses?: number | null;
+  expiresAt?: string;
+}
+
+/** Seed-mode redemption record (API mode stores PromoRedemption rows). */
+export interface PromoRedemption {
+  code: string;
+  petId?: string;
+  appointmentId?: string;
+  orderId?: string;
 }
 
 /** Refund from a cancelled order (order refunds capability is admin-only). */
@@ -2702,7 +2781,7 @@ export function createInitialStore() {
       id: 'an1',
       title: 'Holiday hours for next week',
       body: 'The clinic will close early at 3:00 PM on Friday for the long weekend. Grooming slots that day move to Thursday — reply here and we will rebook you.',
-      audience: 'all',
+      audience: 'all', channel: 'in-app',
       status: 'draft',
       createdAt: '2026-10-17T08:30:00',
     },
@@ -2710,7 +2789,7 @@ export function createInitialStore() {
       id: 'an2',
       title: 'New grooming slots open',
       body: 'Ana has opened extra grooming slots for next week, including Saturday morning. Book from the app — they go fast.',
-      audience: 'app-users',
+      audience: 'app-users', channel: 'in-app',
       status: 'scheduled',
       createdAt: '2026-10-17T16:30:00',
       scheduledFor: '2026-10-19T08:00:00',
@@ -2719,7 +2798,7 @@ export function createInitialStore() {
       id: 'an3',
       title: 'Flu-season reminder',
       body: 'Flu season is here — keep vaccinations up to date, especially for senior pets and puppies. Ask us about boosters at your next visit.',
-      audience: 'all',
+      audience: 'all', channel: 'in-app',
       status: 'sent',
       createdAt: '2026-10-16T13:40:00',
       sentAt: '2026-10-16T13:40:00',
@@ -2825,13 +2904,13 @@ export function createInitialStore() {
     },
   ];
 
-  const services: Service[] = [  { id: 'sv1', name: 'Vet Consultation', durationMinutes: 30, price: 850, role: 'vet' },
-    { id: 'sv2', name: 'Vaccination', durationMinutes: 20, price: 700, role: 'vetAssistant' },
-    { id: 'sv3', name: 'Health Checkup', durationMinutes: 30, price: 650, role: 'vet' },
-    { id: 'sv4', name: 'Full Grooming', durationMinutes: 120, price: 1450, role: 'groomer' },
-    { id: 'sv5', name: 'Bath & Brush', durationMinutes: 60, price: 750, role: 'groomer' },
-    { id: 'sv6', name: 'Nail Trim & Ears', durationMinutes: 20, price: 350, role: 'groomer' },
-    { id: 'sv7', name: 'Microchipping', durationMinutes: 15, price: 1200, role: 'vetAssistant' },
+  const services: Service[] = [  { id: 'sv1', name: 'Vet Consultation', durationMinutes: 30, price: 850, role: 'vet', active: true, sortOrder: 1 },
+    { id: 'sv2', name: 'Vaccination', durationMinutes: 20, price: 700, role: 'vetAssistant', active: true, sortOrder: 2 },
+    { id: 'sv3', name: 'Health Checkup', durationMinutes: 30, price: 650, role: 'vet', active: true, sortOrder: 3 },
+    { id: 'sv4', name: 'Full Grooming', durationMinutes: 120, price: 1450, role: 'groomer', active: true, sortOrder: 4 },
+    { id: 'sv5', name: 'Bath & Brush', durationMinutes: 60, price: 750, role: 'groomer', active: true, sortOrder: 5 },
+    { id: 'sv6', name: 'Nail Trim & Ears', durationMinutes: 20, price: 350, role: 'groomer', active: true, sortOrder: 6 },
+    { id: 'sv7', name: 'Microchipping', durationMinutes: 15, price: 1200, role: 'vetAssistant', active: true, sortOrder: 7 },
   ];
 
   const appointments: Appointment[] = [
@@ -2883,10 +2962,10 @@ export function createInitialStore() {
 
   // Phase K3: suppliers. productIds link back to the products seed above.
   const suppliers: Supplier[] = [
-    { id: 'sp1', name: 'Manila Pet Supply Co.', contact: 'Rosa Lim', phone: '+63 917 555 0142', email: 'orders@mpetsupply.ph', productIds: ['pr1', 'pr2', 'pr3'] },
-    { id: 'sp2', name: 'GroomPro Distributors', contact: 'Daniel Ong', phone: '+63 918 555 0293', email: 'sales@groompro.ph', productIds: ['pr4', 'pr5'] },
-    { id: 'sp3', name: 'VetCare Pharma', contact: 'Dr. Liza Chua', phone: '+63 919 555 0377', email: 'supply@vetcarepharma.ph', productIds: ['pr6'] },
-    { id: 'sp4', name: 'Pawsome Goods Trading', contact: 'Marco Tan', phone: '+63 917 555 0461', email: 'hello@pawsomegoods.ph', productIds: ['pr7', 'pr8'] },
+    { id: 'sp1', name: 'Manila Pet Supply Co.', contact: 'Rosa Lim', phone: '+63 917 555 0142', email: 'orders@mpetsupply.ph', productIds: ['pr1', 'pr2', 'pr3'], active: true },
+    { id: 'sp2', name: 'GroomPro Distributors', contact: 'Daniel Ong', phone: '+63 918 555 0293', email: 'sales@groompro.ph', productIds: ['pr4', 'pr5'], active: true },
+    { id: 'sp3', name: 'VetCare Pharma', contact: 'Dr. Liza Chua', phone: '+63 919 555 0377', email: 'supply@vetcarepharma.ph', productIds: ['pr6'], active: true },
+    { id: 'sp4', name: 'Pawsome Goods Trading', contact: 'Marco Tan', phone: '+63 917 555 0461', email: 'hello@pawsomegoods.ph', productIds: ['pr7', 'pr8'], active: true },
   ];
 
   // Phase K3: purchase orders. po2 is sent (mark-received demo target),
@@ -3343,10 +3422,12 @@ export function createInitialStore() {
   ];
 
   const promoCodes: PromoCode[] = [
-    { code: 'PAWELCOME10', label: '10% off your first visit', detail: 'New clients only. One use per pet.' },
-    { code: 'GROOM15', label: '15% off Full Grooming', detail: 'Any breed, every Tuesday.' },
-    { code: 'VETFREE', label: 'Free vet consult', detail: 'With any paid vaccination.' },
+    { code: 'PAWELCOME10', label: '10% off your first visit', detail: 'New clients only. One use per pet.', discountType: 'percent', discountValue: 10, oncePerPet: true, active: true },
+    { code: 'GROOM15', label: '15% off Full Grooming', detail: 'Any breed, every Tuesday.', discountType: 'percent', discountValue: 15, serviceId: 'sv4', active: true },
+    { code: 'VETFREE', label: 'Free vet consult', detail: 'With any paid vaccination.', discountType: 'percent', discountValue: 100, serviceId: 'sv1', active: true },
   ];
+
+  const promoRedemptions: PromoRedemption[] = [];
 
   const refunds: Refund[] = [
     {
@@ -3370,16 +3451,19 @@ export function createInitialStore() {
       name: 'Joanne',
       email: 'joanne@carepaws.test',
       phone: '+63 917 555 0101',
+      appearance: 'system',
     },
     vet: {
       name: 'Dr. Rafael Alvarez',
       email: 'rafael.alvarez@carepaws.test',
       phone: '+63 917 555 0142',
+      appearance: 'system',
     },
     staffGroomer: {
       name: 'Miguel Cruz',
       email: 'miguel.cruz@carepaws.test',
       phone: '+63 917 555 0143',
+      appearance: 'system',
     },
   };
 
@@ -3618,6 +3702,7 @@ export function createInitialStore() {
     owners,
     invoices,
     promoCodes,
+    promoRedemptions,
     refunds,
     /** End-of-day close marker (null until Close the day). Demo: local only. */
     dayClose: null as DayClose | null,

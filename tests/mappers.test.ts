@@ -115,7 +115,7 @@ describe('mapService / mapPromoCode', () => {
       }),
     ).toEqual({
       id: 'sv1', name: 'Vet Consultation', durationMinutes: 30,
-      price: 850, role: 'vet',
+      price: 850, role: 'vet', active: true, sortOrder: 1,
     });
     expect(
       mapService({
@@ -130,16 +130,22 @@ describe('mapService / mapPromoCode', () => {
       }),
     ).toMatchObject({ price: 1450, role: 'groomer' });
   });
-  it('promo code keeps code/label/detail only', () => {
+  it('promo code carries discount terms for redemption', () => {
     expect(
       mapPromoCode({
         id: 'p1', code: 'PAWELCOME10', label: '10% off your first visit',
         detail: 'New clients only. One use per pet.',
         active: true, sortOrder: 1,
+        discountType: 'PERCENT', discountValue: 10,
+        serviceId: null, oncePerPet: true,
+        usageLimit: null, remainingUses: null, expiresAt: null,
       }),
     ).toEqual({
       code: 'PAWELCOME10', label: '10% off your first visit',
       detail: 'New clients only. One use per pet.',
+      discountType: 'percent', discountValue: 10,
+      serviceId: undefined, oncePerPet: true, active: true,
+      remainingUses: null, expiresAt: undefined,
     });
   });
 });

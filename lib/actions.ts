@@ -27,6 +27,7 @@ import {
   NOTIFICATION_KINDS,
   PAYMENT_METHOD_LABEL,
   nowManilaISO,
+  orderTotal,
   petCode,
   QUEUE_STAGE_LABEL,
   REMINDER_TYPES,
@@ -34,6 +35,8 @@ import {
   ROLE_LABEL,
   settings,
   type Announcement,
+  type AnnouncementChannel,
+  type Appearance,
   type Appointment,
   type AppointmentInput,
   type Branch,
@@ -68,9 +71,12 @@ import {
   type Reminder,
   rowsToCsv,
   type ReminderType,
+  type Service,
+  type ServiceInput,
   type Species,
   type StaffRole,
   type Supplier,
+  type SupplierInput,
   type TeamMember,
   type TemplateChannel,
   type Thread,
@@ -254,6 +260,109 @@ function assignableStaffError(serviceId: string, staffId: string): string | null
   return null;
 }
 
+// ---------------------------------------------------------------- promo (Slice C)
+
+interface SeedPromoClaim {
+  code: string;
+  discountCentavos: number;
+}
+
+/**
+ * Seed-mode mirror of backend claimPromo (services/promo.ts): validate
+ * + claim one use. Discount computed from the stored total in
+ * centavos; booking discounts floor to whole pesos. The caller pushes
+ * the redemption record once the booking/order id exists.
+ */
+function claimSeedPromo(input: {
+  code?: string;
+  totalCentavos: number;
+  wholePesos?: boolean;
+  serviceId?: string;
+  petId?: string;
+}): { ok: true; claim: SeedPromoClaim | null } | { ok: false; error: string } {
+  const code = (input.code ?? '').trim().toUpperCase();
+  if (!code) return { ok: true, claim: null };
+  const promo = __store.promoCodes.find((x) => x.code === code);
+  if (!promo || promo.active === false) {
+    return { ok: false, error: "That promo code isn't valid." };
+  }
+  if (promo.expiresAt && promo.expiresAt <= nowManilaISO()) {
+    return { ok: false, error: 'That promo code has expired.' };
+  }
+  const value = promo.discountValue ?? 0;
+  const sane =
+    promo.discountType === 'fixed'
+      ? value > 0
+      : value >= 1 && value <= 100;
+  if (!sane) return { ok: false, error: "That promo code isn't valid." };
+  if (promo.serviceId && promo.serviceId !== input.serviceId) {
+    let scopedName = 'a specific service';
+    try {
+      scopedName = getService(promo.serviceId).name;
+    } catch { /* historical service id */ }
+    return {
+      ok: false,
+      error: `${code} only applies to ${scopedName} bookings.`,
+    };
+  }
+  if (promo.oncePerPet) {
+    if (!input.petId) {
+      return {
+        ok: false,
+        error: `${code} is one use per pet — apply it on a booking for that pet.`,
+      };
+    }
+    if (
+      __store.promoRedemptions.some(
+        (r) => r.code === code && r.petId === input.petId,
+      )
+    ) {
+      return {
+        ok: false,
+        error: 'That promo code was already used for this pet.',
+      };
+    }
+  }
+  let discountCentavos =
+    promo.discountType === 'fixed'
+      ? Math.min(Math.round(value * 100), input.totalCentavos)
+      : Math.floor((input.totalCentavos * value) / 100);
+  discountCentavos = Math.max(
+    0, Math.min(discountCentavos, input.totalCentavos),
+  );
+  if (input.wholePesos) {
+    discountCentavos = Math.floor(discountCentavos / 100) * 100;
+  }
+  if (discountCentavos <= 0) {
+    return {
+      ok: false,
+      error: "That promo code doesn't discount this total.",
+    };
+  }
+  if (typeof promo.remainingUses === 'number') {
+    if (promo.remainingUses <= 0) {
+      return { ok: false, error: 'That promo code has been used up.' };
+    }
+    promo.remainingUses -= 1;
+  }
+  return { ok: true, claim: { code, discountCentavos } };
+}
+
+/** Undo-of-create release: drop the redemption, give the use back. */
+function releaseSeedPromo(link: { appointmentId?: string; orderId?: string }): void {
+  const i = __store.promoRedemptions.findIndex((r) =>
+    link.appointmentId
+      ? r.appointmentId === link.appointmentId
+      : r.orderId === link.orderId,
+  );
+  if (i < 0) return;
+  const [redemption] = __store.promoRedemptions.splice(i, 1);
+  const promo = __store.promoCodes.find((x) => x.code === redemption.code);
+  if (promo && typeof promo.remainingUses === 'number') {
+    promo.remainingUses += 1;
+  }
+}
+
 /**
  * Create a booking request (staff form, Slice B). Starts requestPending
  * exactly like a customer request — confirm/decline is where clinical
@@ -273,6 +382,9 @@ async function seed_createAppointment(
   try {
     service = getService(input.serviceId);
   } catch {
+    return { ok: false, error: `Unknown or inactive service: ${input.serviceId}.` };
+  }
+  if (service.active === false) {
     return { ok: false, error: `Unknown or inactive service: ${input.serviceId}.` };
   }
   const staffError = assignableStaffError(input.serviceId, input.staffId);
@@ -295,6 +407,15 @@ async function seed_createAppointment(
       error: `That time overlaps an existing ${getService(clash.serviceId).name} appointment (${clash.id}) for the assigned staff member.`,
     };
   }
+  const promo = claimSeedPromo({
+    code: input.promoCode,
+    totalCentavos: Math.round(service.price * 100),
+    wholePesos: true,
+    serviceId: service.id,
+    petId: pet.id,
+  });
+  if (!promo.ok) return promo;
+  const discount = promo.claim ? promo.claim.discountCentavos / 100 : 0;
   const appointment: Appointment = {
     id: `ap-new-${++appointmentSeq}`,
     petId: pet.id,
@@ -303,11 +424,20 @@ async function seed_createAppointment(
     start: input.start.length === 16 ? `${input.start}:00` : input.start,
     durationMinutes: service.durationMinutes,
     status: 'requestPending',
-    price: service.price,
+    price: service.price - discount,
+    promoCode: promo.claim?.code,
+    discount: discount || undefined,
     sickPet: input.sickPet ?? false,
     notes: input.notes?.trim() || undefined,
   };
   __store.appointments.push(appointment);
+  if (promo.claim) {
+    __store.promoRedemptions.push({
+      code: promo.claim.code,
+      petId: pet.id,
+      appointmentId: appointment.id,
+    });
+  }
   recordInverse(
     `Booking request created for ${pet.name}.`,
     'deleteAppointment',
@@ -333,6 +463,7 @@ async function seed_deleteAppointment(
       error: `Only a pending booking request can be deleted (${id} is ${a.status}).`,
     };
   }
+  releaseSeedPromo({ appointmentId: id });
   __store.appointments.splice(__store.appointments.indexOf(a), 1);
   refresh('/appointments');
   refresh('/bookings');
@@ -823,6 +954,15 @@ async function seed_createOrder(
     }
     lines.push({ productId, qty, unitPrice: product.price });
   }
+  const subtotalCentavos = lines.reduce(
+    (sum, l) => sum + Math.round(l.qty * l.unitPrice * 100), 0,
+  );
+  const promo = claimSeedPromo({
+    code: input.promoCode,
+    totalCentavos: subtotalCentavos,
+  });
+  if (!promo.ok) return promo;
+  const discountCentavos = promo.claim?.discountCentavos ?? 0;
   const order: Order = {
     id: `o-new-${++orderSeq}`,
     placedAt: nowManilaISO(),
@@ -832,8 +972,17 @@ async function seed_createOrder(
     method: 'Cash',
     clientId: client?.id,
     clientName: client?.name,
+    promoCode: promo.claim?.code,
+    discount: discountCentavos ? discountCentavos / 100 : undefined,
+    total: (subtotalCentavos - discountCentavos) / 100,
   };
   __store.orders.unshift(order);
+  if (promo.claim) {
+    __store.promoRedemptions.push({
+      code: promo.claim.code,
+      orderId: order.id,
+    });
+  }
   recordInverse(
     `Order ${order.pickupCode} created.`,
     'deleteOrder',
@@ -911,6 +1060,7 @@ async function seed_deleteOrder(
       error: `Order ${id} cannot be deleted from ${__store.orders[i].status}; cancel it instead.`,
     };
   }
+  releaseSeedPromo({ orderId: id });
   __store.orders.splice(i, 1);
   refresh('/orders');
   return { ok: true };
@@ -1042,7 +1192,7 @@ async function seed_cancelOrder(id: string): Promise<{ refund: Refund | null; or
       : {
           id: `rf-${id}-${__store.refunds.length + 1}`,
           orderId: id,
-          amount: o.lines.reduce((s, l) => s + l.qty * l.unitPrice, 0),
+          amount: orderTotal(o),
           reason: `Order ${id} cancelled and refunded`,
           at: nowManilaISO(),
           by: me.name,
@@ -2312,6 +2462,7 @@ async function seed_saveAnnouncementDraft(input: {
   title: string;
   body: string;
   audience: Announcement['audience'];
+  channel?: AnnouncementChannel;
 }): Promise<Announcement> {
   await requireCapability('announcements');
   const me = await currentActor();
@@ -2319,13 +2470,21 @@ async function seed_saveAnnouncementDraft(input: {
   const body = input.body.trim();
   if (!title) throw new Error('Give the announcement a title.');
   if (!body) throw new Error('Write the announcement body.');
-  if (input.audience !== 'all' && input.audience !== 'app-users')
+  if (
+    input.audience !== 'all' &&
+    input.audience !== 'app-users' &&
+    input.audience !== 'awaiting-pickup'
+  )
     throw new Error('Pick an audience.');
+  const channel = input.channel ?? 'in-app';
+  if (!['in-app', 'sms', 'email', 'push'].includes(channel))
+    throw new Error('Pick a channel.');
   const a: Announcement = {
     id: `an-new-${++announcementSeq}`,
     title,
     body,
     audience: input.audience,
+    channel,
     status: 'draft',
     createdAt: nowManilaISO(),
   };
@@ -2395,7 +2554,19 @@ async function seed_sendAnnouncement(id: string): Promise<Announcement> {
   a.status = 'sent';
   a.sentAt = nowManilaISO();
   a.scheduledFor = undefined;
-  a.audienceCount = a.audienceCount ?? 1284; // demo audience size
+  if (a.audienceCount == null) {
+    // Awaiting-pickup resolves from live orders (distinct clients);
+    // other audiences keep the demo size in seed mode. The API
+    // resolves all three from live data.
+    a.audienceCount =
+      a.audience === 'awaiting-pickup'
+        ? new Set(
+            __store.orders
+              .filter((o) => o.status === 'readyForPickup' && o.clientId)
+              .map((o) => o.clientId),
+          ).size
+        : 1284;
+  }
   recordInverse('Announcement sent.', 'undoSendAnnouncement', [id], 'sendAnnouncement', [id]);
   logAdminAudit(
     me.name,
@@ -2745,6 +2916,7 @@ async function seed_notifyWaitlist(id: string): Promise<WaitlistEntry> {
 
 let ownerSeq = 0;
 let clientPetSeq = 0;
+let supplierSeq = 0;
 
 function digits(s: string): string {
   return s.replace(/\D/g, '');
@@ -2843,6 +3015,278 @@ async function seed_undoRegisterClient(id: string): Promise<void> {
   }
   __store.owners.splice(i, 1);
   refresh('/clients');
+}
+
+// ---------------------------------------------------------------- Slice C: catalog, client edit, appearance
+
+function validateServiceInput(
+  input: ServiceInput,
+  selfId?: string,
+): string | null {
+  const name = input.name?.trim() ?? '';
+  if (name.length < 2) return 'Give the service a name.';
+  if (
+    __store.services.some(
+      (x) => x.id !== selfId && x.name.toLowerCase() === name.toLowerCase(),
+    )
+  ) {
+    return `A service named "${name}" already exists.`;
+  }
+  if (
+    !Number.isInteger(input.durationMinutes) ||
+    input.durationMinutes < 5 ||
+    input.durationMinutes > 480
+  ) {
+    return 'Duration must be between 5 and 480 minutes.';
+  }
+  if (
+    typeof input.price !== 'number' ||
+    !Number.isInteger(input.price) ||
+    input.price < 0 ||
+    input.price > 100_000
+  ) {
+    return 'Price must be a whole-peso amount up to ₱100,000.';
+  }
+  if (!['vet', 'vetAssistant', 'groomer'].includes(input.role)) {
+    return 'Pick a clinical role.';
+  }
+  return null;
+}
+
+/** Admin-only (settingsClinic, locked in the roles editor). */
+async function seed_createService(
+  input: ServiceInput,
+): Promise<{ ok: true; service: Service } | { ok: false; error: string }> {
+  await requireCapability('settingsClinic');
+  const error = validateServiceInput(input);
+  if (error) return { ok: false, error };
+  const me = await currentActor();
+  let id = `sv-${Math.random().toString(16).slice(2, 10).padEnd(8, '0')}`;
+  while (__store.services.some((x) => x.id === id)) {
+    id = `sv-${Math.random().toString(16).slice(2, 10).padEnd(8, '0')}`;
+  }
+  const service: Service = {
+    id,
+    name: input.name.trim(),
+    durationMinutes: input.durationMinutes,
+    price: input.price,
+    role: input.role,
+    active: input.active ?? true,
+    sortOrder:
+      input.sortOrder ??
+      Math.max(0, ...__store.services.map((x) => x.sortOrder ?? 0)) + 1,
+  };
+  __store.services.push(service);
+  recordInverse(`Service ${service.name} added.`, 'deleteService', [id], 'createService', [id]);
+  logAdminAudit(me.name, 'Created service', service.name,
+    `${service.durationMinutes} min · ₱${service.price.toLocaleString()}`);
+  refresh('/admin/services');
+  refresh('/appointments');
+  return { ok: true, service: { ...service } };
+}
+
+async function seed_updateService(
+  id: string,
+  input: Partial<ServiceInput>,
+): Promise<{ ok: true; service: Service } | { ok: false; error: string }> {
+  await requireCapability('settingsClinic');
+  const service = __store.services.find((x) => x.id === id);
+  if (!service) return { ok: false, error: 'That service could not be found.' };
+  const next: ServiceInput = {
+    name: input.name ?? service.name,
+    durationMinutes: input.durationMinutes ?? service.durationMinutes,
+    price: input.price ?? service.price,
+    role: input.role ?? service.role,
+    sortOrder: input.sortOrder ?? service.sortOrder,
+    active: input.active ?? service.active ?? true,
+  };
+  const error = validateServiceInput(next, id);
+  if (error) return { ok: false, error };
+  const me = await currentActor();
+  const prev: ServiceInput = {
+    name: service.name,
+    durationMinutes: service.durationMinutes,
+    price: service.price,
+    role: service.role,
+    sortOrder: service.sortOrder,
+    active: service.active ?? true,
+  };
+  Object.assign(service, { ...next, name: next.name.trim() });
+  recordInverse(`Service ${service.name} updated.`, 'updateService', [id, prev], 'updateService', [id, input]);
+  logAdminAudit(me.name, 'Updated service', service.name,
+    `${service.durationMinutes} min · ₱${service.price.toLocaleString()} · ${service.active === false ? 'inactive' : 'active'}`);
+  refresh('/admin/services');
+  refresh('/appointments');
+  return { ok: true, service: { ...service } };
+}
+
+/** Soft-deactivate; undo reactivates. History keeps resolving the row. */
+async function seed_deleteService(
+  id: string,
+): Promise<{ ok: true; service: Service } | { ok: false; error: string }> {
+  await requireCapability('settingsClinic');
+  const service = __store.services.find((x) => x.id === id);
+  if (!service) return { ok: false, error: 'That service could not be found.' };
+  const me = await currentActor();
+  service.active = false;
+  recordInverse(`Service ${service.name} deactivated.`, 'updateService', [id, { active: true }], 'deleteService', [id]);
+  logAdminAudit(me.name, 'Deactivated service', service.name, 'Hidden from booking; history kept.');
+  refresh('/admin/services');
+  refresh('/appointments');
+  return { ok: true, service: { ...service } };
+}
+
+function validateSupplierInput(
+  input: SupplierInput,
+): string | null {
+  if ((input.name?.trim() ?? '').length < 2) return 'Give the supplier a name.';
+  if (!(input.contact?.trim())) return 'Add a contact person.';
+  if (digits(input.phone ?? '').length < 7) return 'Enter a valid phone number.';
+  if (!/^\S+@\S+\.\S+$/.test((input.email ?? '').trim())) {
+    return 'Enter a valid email address.';
+  }
+  for (const pid of input.productIds ?? []) {
+    if (!__store.products.some((x) => x.id === pid)) {
+      return `Unknown product: ${pid}.`;
+    }
+  }
+  return null;
+}
+
+/** Admin-only (settingsClinic); reads stay open to inventory roles. */
+async function seed_createSupplier(
+  input: SupplierInput,
+): Promise<{ ok: true; supplier: Supplier } | { ok: false; error: string }> {
+  await requireCapability('settingsClinic');
+  const error = validateSupplierInput(input);
+  if (error) return { ok: false, error };
+  const me = await currentActor();
+  const supplier: Supplier = {
+    id: `sup-new-${++supplierSeq}`,
+    name: input.name.trim(),
+    contact: input.contact.trim(),
+    phone: input.phone.trim(),
+    email: input.email.trim(),
+    productIds: [...new Set(input.productIds ?? [])],
+    active: input.active ?? true,
+  };
+  __store.suppliers.push(supplier);
+  recordInverse(`Supplier ${supplier.name} added.`, 'deleteSupplier', [supplier.id], 'createSupplier', [supplier.id]);
+  logAdminAudit(me.name, 'Created supplier', supplier.name, supplier.email);
+  refresh('/inventory');
+  return { ok: true, supplier: { ...supplier } };
+}
+
+async function seed_updateSupplier(
+  id: string,
+  input: Partial<SupplierInput>,
+): Promise<{ ok: true; supplier: Supplier } | { ok: false; error: string }> {
+  await requireCapability('settingsClinic');
+  const supplier = __store.suppliers.find((x) => x.id === id);
+  if (!supplier) return { ok: false, error: 'That supplier could not be found.' };
+  const next: SupplierInput = {
+    name: input.name ?? supplier.name,
+    contact: input.contact ?? supplier.contact,
+    phone: input.phone ?? supplier.phone,
+    email: input.email ?? supplier.email,
+    productIds: input.productIds ?? supplier.productIds,
+    active: input.active ?? supplier.active ?? true,
+  };
+  const error = validateSupplierInput(next);
+  if (error) return { ok: false, error };
+  const me = await currentActor();
+  const prev: SupplierInput = {
+    name: supplier.name,
+    contact: supplier.contact,
+    phone: supplier.phone,
+    email: supplier.email,
+    productIds: [...supplier.productIds],
+    active: supplier.active ?? true,
+  };
+  Object.assign(supplier, {
+    ...next,
+    name: next.name.trim(),
+    contact: next.contact.trim(),
+    phone: next.phone.trim(),
+    email: next.email.trim(),
+    productIds: [...new Set(next.productIds ?? [])],
+  });
+  recordInverse(`Supplier ${supplier.name} updated.`, 'updateSupplier', [id, prev], 'updateSupplier', [id, input]);
+  logAdminAudit(me.name, 'Updated supplier', supplier.name, supplier.email);
+  refresh('/inventory');
+  return { ok: true, supplier: { ...supplier } };
+}
+
+async function seed_deleteSupplier(
+  id: string,
+): Promise<{ ok: true; supplier: Supplier } | { ok: false; error: string }> {
+  await requireCapability('settingsClinic');
+  const supplier = __store.suppliers.find((x) => x.id === id);
+  if (!supplier) return { ok: false, error: 'That supplier could not be found.' };
+  const me = await currentActor();
+  supplier.active = false;
+  recordInverse(`Supplier ${supplier.name} deactivated.`, 'updateSupplier', [id, { active: true }], 'deleteSupplier', [id]);
+  logAdminAudit(me.name, 'Deactivated supplier', supplier.name, 'No new purchase orders; history kept.');
+  refresh('/inventory');
+  return { ok: true, supplier: { ...supplier } };
+}
+
+/** Edit a client (clients capability); phone uniqueness by digits. */
+async function seed_updateClient(
+  id: string,
+  input: { name?: string; phone?: string; email?: string; address?: string },
+): Promise<{ ok: true; owner: Owner } | { ok: false; error: string }> {
+  await requireCapability('clients');
+  const owner = __store.owners.find((o) => o.id === id);
+  if (!owner) return { ok: false, error: 'That client could not be found.' };
+  const name = (input.name ?? owner.name).trim();
+  const phone = (input.phone ?? owner.phone).trim();
+  const email = (input.email ?? owner.email ?? '').trim();
+  const address = (input.address ?? owner.address ?? '').trim();
+  if (name.length < 2) return { ok: false, error: "Enter the client's full name." };
+  if (digits(phone).length < 7) return { ok: false, error: 'Enter a valid phone number.' };
+  if (email && !/^\S+@\S+\.\S+$/.test(email)) {
+    return { ok: false, error: 'Enter a valid email address.' };
+  }
+  if (
+    __store.owners.some(
+      (o) => o.id !== id && digits(o.phone) === digits(phone),
+    )
+  ) {
+    return { ok: false, error: 'A client with this phone number is already registered.' };
+  }
+  const me = await currentActor();
+  const prev = {
+    name: owner.name,
+    phone: owner.phone,
+    email: owner.email ?? '',
+    address: owner.address ?? '',
+  };
+  Object.assign(owner, { name, phone, email, address });
+  recordInverse(`Client ${name} updated.`, 'updateClient', [id, prev], 'updateClient', [id, input]);
+  logAdminAudit(me.name, 'Updated client', name, phone);
+  refresh('/clients');
+  refresh('/patients');
+  return { ok: true, owner: { ...owner } };
+}
+
+/**
+ * Persist the acting user's appearance preference on their profile
+ * (Slice C). Own account only — no target parameter. Deliberately no
+ * undo descriptor: a theme toggle is an instant preference, and the
+ * shell undo slot stays for data changes.
+ */
+async function seed_updateAppearance(
+  appearance: Appearance,
+): Promise<{ ok: true; appearance: Appearance }> {
+  await requireCapability('settingsSelf');
+  if (!['system', 'light', 'dark'].includes(appearance)) {
+    throw new Error('Pick an appearance.');
+  }
+  const me = await currentActor();
+  __store.userProfiles[me.role].appearance = appearance;
+  refresh('/settings');
+  return { ok: true, appearance };
 }
 
 // ---------------------------------------------------------------- Phase J: billing (admin + doctor)
@@ -3485,6 +3929,9 @@ async function seed_createRecurring(
   try {
     service = getService(input.serviceId);
   } catch {
+    return { ok: false, error: `Unknown or inactive service: ${input.serviceId}.` };
+  }
+  if (service.active === false) {
     return { ok: false, error: `Unknown or inactive service: ${input.serviceId}.` };
   }
   const staffError = assignableStaffError(input.serviceId, input.staffId);
@@ -4222,6 +4669,11 @@ const LAST_CHANGE_REVERSES: Record<
   restoreBranch,
   adjustStock,
   updateProduct,
+  deleteService,
+  updateService,
+  deleteSupplier,
+  updateSupplier,
+  updateClient,
 };
 
 /**
@@ -4636,4 +5088,28 @@ export async function deleteThread(...args: Parameters<typeof seed_deleteThread>
 }
 export async function generateReminders(...args: Parameters<typeof seed_generateReminders>): ReturnType<typeof seed_generateReminders> {
   return seedMode() ? seed_generateReminders(...args) : (apiActions.generateReminders as typeof seed_generateReminders)(...args);
+}
+export async function createService(...args: Parameters<typeof seed_createService>): ReturnType<typeof seed_createService> {
+  return seedMode() ? seed_createService(...args) : (apiActions.createService as typeof seed_createService)(...args);
+}
+export async function updateService(...args: Parameters<typeof seed_updateService>): ReturnType<typeof seed_updateService> {
+  return seedMode() ? seed_updateService(...args) : (apiActions.updateService as typeof seed_updateService)(...args);
+}
+export async function deleteService(...args: Parameters<typeof seed_deleteService>): ReturnType<typeof seed_deleteService> {
+  return seedMode() ? seed_deleteService(...args) : (apiActions.deleteService as typeof seed_deleteService)(...args);
+}
+export async function createSupplier(...args: Parameters<typeof seed_createSupplier>): ReturnType<typeof seed_createSupplier> {
+  return seedMode() ? seed_createSupplier(...args) : (apiActions.createSupplier as typeof seed_createSupplier)(...args);
+}
+export async function updateSupplier(...args: Parameters<typeof seed_updateSupplier>): ReturnType<typeof seed_updateSupplier> {
+  return seedMode() ? seed_updateSupplier(...args) : (apiActions.updateSupplier as typeof seed_updateSupplier)(...args);
+}
+export async function deleteSupplier(...args: Parameters<typeof seed_deleteSupplier>): ReturnType<typeof seed_deleteSupplier> {
+  return seedMode() ? seed_deleteSupplier(...args) : (apiActions.deleteSupplier as typeof seed_deleteSupplier)(...args);
+}
+export async function updateClient(...args: Parameters<typeof seed_updateClient>): ReturnType<typeof seed_updateClient> {
+  return seedMode() ? seed_updateClient(...args) : (apiActions.updateClient as typeof seed_updateClient)(...args);
+}
+export async function updateAppearance(...args: Parameters<typeof seed_updateAppearance>): ReturnType<typeof seed_updateAppearance> {
+  return seedMode() ? seed_updateAppearance(...args) : (apiActions.updateAppearance as typeof seed_updateAppearance)(...args);
 }

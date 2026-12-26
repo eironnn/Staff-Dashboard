@@ -21,6 +21,8 @@ import {
   getProducts,
   rowsToCsv,
   type Announcement,
+  type AnnouncementChannel,
+  type Appearance,
   type Appointment,
   type AppointmentInput,
   type Branch,
@@ -51,7 +53,11 @@ import {
   type Refund,
   type Reminder,
   type ReminderType,
+  type Service,
+  type ServiceInput,
   type Species,
+  type Supplier,
+  type SupplierInput,
   type StaffRole,
   type TemplateChannel,
   type Thread,
@@ -91,6 +97,8 @@ import {
   mapRecurringRule,
   mapRefund,
   mapReminder,
+  mapService,
+  mapSupplier,
   mapTeamMember,
   mapTemplate,
   mapThread,
@@ -169,6 +177,7 @@ export async function createAppointment(
     };
     if (input.notes?.trim()) body.notes = input.notes.trim();
     if (input.sickPet) body.sickPet = true;
+    if (input.promoCode?.trim()) body.promoCode = input.promoCode.trim();
     const appointment = mapAppointment(
       await apiPost<Row>('/appointments', body),
     );
@@ -991,6 +1000,7 @@ export async function createOrder(
   return result(async () => {
     const body: Row = { lines: input.lines };
     if (input.clientId) body.clientId = input.clientId;
+    if (input.promoCode?.trim()) body.promoCode = input.promoCode.trim();
     const r = await apiPost<Row>('/orders', body);
     const order = mapOrder(r.order);
     recordInverse(
@@ -1408,6 +1418,7 @@ export async function saveAnnouncementDraft(input: {
   title: string;
   body: string;
   audience: Announcement['audience'];
+  channel?: AnnouncementChannel;
 }): Promise<Announcement> {
   const a = mapAnnouncement(await apiPost<Row>('/announcements', input));
   recordInverse(
@@ -1497,6 +1508,7 @@ export async function restoreAnnouncement(
       title: snapshot.title,
       body: snapshot.body,
       audience: snapshot.audience,
+      channel: snapshot.channel,
       status: snapshot.status === 'sent' ? 'draft' : snapshot.status,
       scheduledFor: snapshot.scheduledFor,
       audienceCount: snapshot.audienceCount,
@@ -2094,3 +2106,199 @@ export async function exportInventoryCsv(): Promise<CsvExport> {
 
 export { ApiError };
 export type { Pet };
+
+// ------------------------------------------------------------ Slice C
+
+const SERVICE_ROLE_API: Record<StaffRole, string> = {
+  vet: 'VET',
+  vetAssistant: 'VET_ASSISTANT',
+  groomer: 'GROOMER',
+};
+
+function serviceBody(input: Partial<ServiceInput>): Row {
+  const body: Row = {};
+  if (input.name !== undefined) body.name = input.name;
+  if (input.durationMinutes !== undefined)
+    body.durationMinutes = input.durationMinutes;
+  if (input.price !== undefined)
+    body.priceCentavos = Math.round(input.price * 100);
+  if (input.role !== undefined) body.role = SERVICE_ROLE_API[input.role];
+  if (input.sortOrder !== undefined) body.sortOrder = input.sortOrder;
+  if (input.active !== undefined) body.active = input.active;
+  return body;
+}
+
+export async function createService(
+  input: ServiceInput,
+): Promise<Result<{ service: Service }>> {
+  return result(async () => {
+    const service = mapService(await apiPost<Row>('/services', serviceBody(input)));
+    recordInverse(
+      `Service ${service.name} added.`,
+      'deleteService',
+      [service.id],
+      'createService',
+      [service.id],
+    );
+    refresh('/admin/services');
+    refresh('/appointments');
+    refresh('/bookings');
+    return { ok: true, service };
+  });
+}
+
+export async function updateService(
+  id: string,
+  input: Partial<ServiceInput>,
+): Promise<Result<{ service: Service }>> {
+  return result(async () => {
+    const cur = __store.services.find((x) => x.id === id);
+    const prev: Partial<ServiceInput> = cur
+      ? {
+          name: cur.name,
+          durationMinutes: cur.durationMinutes,
+          price: cur.price,
+          role: cur.role,
+          sortOrder: cur.sortOrder,
+          active: cur.active ?? true,
+        }
+      : {};
+    const service = mapService(
+      await apiPatch<Row>(`/services/${id}`, serviceBody(input)),
+    );
+    recordInverse(
+      `Service ${service.name} updated.`,
+      'updateService',
+      [id, prev],
+      'updateService',
+      [id, input],
+    );
+    refresh('/admin/services');
+    refresh('/appointments');
+    refresh('/bookings');
+    return { ok: true, service };
+  });
+}
+
+export async function deleteService(
+  id: string,
+): Promise<Result<{ service: Service }>> {
+  return result(async () => {
+    const service = mapService(await apiDelete<Row>(`/services/${id}`));
+    recordInverse(
+      `Service ${service.name} deactivated.`,
+      'updateService',
+      [id, { active: true }],
+      'deleteService',
+      [id],
+    );
+    refresh('/admin/services');
+    refresh('/appointments');
+    refresh('/bookings');
+    return { ok: true, service };
+  });
+}
+
+export async function createSupplier(
+  input: SupplierInput,
+): Promise<Result<{ supplier: Supplier }>> {
+  return result(async () => {
+    const supplier = mapSupplier(await apiPost<Row>('/suppliers', input));
+    recordInverse(
+      `Supplier ${supplier.name} added.`,
+      'deleteSupplier',
+      [supplier.id],
+      'createSupplier',
+      [supplier.id],
+    );
+    refresh('/inventory');
+    return { ok: true, supplier };
+  });
+}
+
+export async function updateSupplier(
+  id: string,
+  input: Partial<SupplierInput>,
+): Promise<Result<{ supplier: Supplier }>> {
+  return result(async () => {
+    const cur = __store.suppliers.find((x) => x.id === id);
+    const prev: Partial<SupplierInput> = cur
+      ? {
+          name: cur.name,
+          contact: cur.contact,
+          phone: cur.phone,
+          email: cur.email,
+          productIds: [...cur.productIds],
+          active: cur.active ?? true,
+        }
+      : {};
+    const supplier = mapSupplier(
+      await apiPatch<Row>(`/suppliers/${id}`, input),
+    );
+    recordInverse(
+      `Supplier ${supplier.name} updated.`,
+      'updateSupplier',
+      [id, prev],
+      'updateSupplier',
+      [id, input],
+    );
+    refresh('/inventory');
+    return { ok: true, supplier };
+  });
+}
+
+export async function deleteSupplier(
+  id: string,
+): Promise<Result<{ supplier: Supplier }>> {
+  return result(async () => {
+    const supplier = mapSupplier(await apiDelete<Row>(`/suppliers/${id}`));
+    recordInverse(
+      `Supplier ${supplier.name} deactivated.`,
+      'updateSupplier',
+      [id, { active: true }],
+      'deleteSupplier',
+      [id],
+    );
+    refresh('/inventory');
+    return { ok: true, supplier };
+  });
+}
+
+export async function updateClient(
+  id: string,
+  input: { name?: string; phone?: string; email?: string; address?: string },
+): Promise<Result<{ owner: Owner }>> {
+  return result(async () => {
+    const cur = __store.owners.find((o) => o.id === id);
+    const prev = cur
+      ? {
+          name: cur.name,
+          phone: cur.phone,
+          email: cur.email ?? '',
+          address: cur.address ?? '',
+        }
+      : {};
+    const owner = mapOwner(await apiPatch<Row>(`/clients/${id}`, input));
+    recordInverse(
+      `Client ${owner.name} updated.`,
+      'updateClient',
+      [id, prev],
+      'updateClient',
+      [id, input],
+    );
+    refresh('/clients');
+    refresh('/patients');
+    return { ok: true, owner };
+  });
+}
+
+/** Own-profile appearance write; no undo descriptor (instant preference). */
+export async function updateAppearance(
+  appearance: Appearance,
+): Promise<{ ok: true; appearance: Appearance }> {
+  const profile = mapProfile(
+    await apiPatch<Row>('/admin/settings/profile', { appearance }),
+  );
+  refresh('/settings');
+  return { ok: true, appearance: profile.appearance };
+}

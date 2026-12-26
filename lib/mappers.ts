@@ -102,6 +102,11 @@ export function mapAppointment(r: Row): Appointment {
     durationMinutes: r.durationMinutes,
     status: APPT_STATUS[r.status] ?? 'booked',
     price: r.price,
+    promoCode: opt(r.promoCode),
+    discount:
+      typeof r.discountCentavos === 'number' && r.discountCentavos > 0
+        ? r.discountCentavos / 100
+        : undefined,
     sickPet: !!r.sickPet,
     triageSummary: opt(r.triageSummary),
     notes: opt(r.notes),
@@ -418,6 +423,7 @@ export function mapSupplier(r: Row): Supplier {
     contact: r.contact,
     phone: r.phone,
     email: r.email,
+    active: r.active !== false,
     productIds:
       r.productIds ??
       (r.products ?? []).map((p: Row) => p.productId ?? p.id),
@@ -461,6 +467,17 @@ export function mapOrder(r: Row): Order {
     method: r.method,
     clientId: opt(r.clientId),
     clientName: opt(r.clientName),
+    promoCode: opt(r.promoCode),
+    discount:
+      typeof r.discountCentavos === 'number' && r.discountCentavos > 0
+        ? r.discountCentavos / 100
+        : undefined,
+    total:
+      typeof r.totalCentavos === 'number'
+        ? r.totalCentavos / 100
+        : typeof r.total === 'number'
+          ? r.total
+          : undefined,
     paidAt: toManilaWallOpt(r.paidAt),
   };
 }
@@ -505,7 +522,20 @@ export function mapAnnouncement(r: Row): Announcement {
     id: r.id,
     title: r.title,
     body: r.body,
-    audience: r.audience === 'APP_USERS' || r.audience === 'app-users' ? 'app-users' : 'all',
+    audience:
+      r.audience === 'AWAITING_PICKUP' || r.audience === 'awaiting-pickup'
+        ? 'awaiting-pickup'
+        : r.audience === 'APP_USERS' || r.audience === 'app-users'
+          ? 'app-users'
+          : 'all',
+    channel:
+      r.channel === 'SMS' || r.channel === 'sms'
+        ? 'sms'
+        : r.channel === 'EMAIL' || r.channel === 'email'
+          ? 'email'
+          : r.channel === 'PUSH' || r.channel === 'push'
+            ? 'push'
+            : 'in-app',
     status: String(r.status).toLowerCase() as Announcement['status'],
     createdAt: toManilaWall(r.createdAt),
     sentAt: toManilaWallOpt(r.sentAt),
@@ -657,6 +687,10 @@ export function mapProfile(r: Row): UserProfile {
     name: r.name ?? '',
     email: r.email ?? '',
     phone: r.phone ?? r.contact ?? '',
+    appearance:
+      r.appearance === 'light' || r.appearance === 'dark'
+        ? r.appearance
+        : 'system',
   };
 }
 
@@ -689,12 +723,31 @@ export function mapService(r: Row): Service {
     price:
       typeof r.priceCentavos === 'number' ? r.priceCentavos / 100 : (r.price ?? 0),
     role: clinicalRole(r.role),
+    active: r.active !== false,
+    sortOrder: typeof r.sortOrder === 'number' ? r.sortOrder : undefined,
   };
 }
 
-/** Promo code row (GET /billing/promo-codes), display/copy only. */
+/** Promo code row (GET /billing/promo-codes) with discount terms. */
 export function mapPromoCode(r: Row): PromoCode {
-  return { code: r.code, label: r.label, detail: r.detail };
+  return {
+    code: r.code,
+    label: r.label,
+    detail: r.detail,
+    discountType: r.discountType === 'FIXED' ? 'fixed' : 'percent',
+    discountValue:
+      typeof r.discountValue === 'number'
+        ? r.discountType === 'FIXED'
+          ? r.discountValue / 100
+          : r.discountValue
+        : undefined,
+    serviceId: opt(r.serviceId),
+    oncePerPet: r.oncePerPet === true,
+    active: r.active !== false,
+    remainingUses:
+      typeof r.remainingUses === 'number' ? r.remainingUses : null,
+    expiresAt: toManilaWallOpt(r.expiresAt),
+  };
 }
 
 /** Derive a catalog entry for a service id seen on appointments/rules. */
@@ -711,6 +764,8 @@ export function derivedService(
     durationMinutes: durationMinutes || 30,
     price: price || 0,
     role: kind === 'GROOMING' ? 'groomer' : 'vet',
+    // Historical snapshot only — never bookable.
+    active: false,
   };
 }
 
