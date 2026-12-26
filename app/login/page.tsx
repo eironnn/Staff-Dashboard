@@ -1,28 +1,27 @@
 import { LoginForm } from './login-form';
 
-// /login — real credential sign-in (Module 7). The signIn server action
+// /login — real credential sign-in (Module 7). First-design auth shell:
+// slate intro panel + cream sign-in panel. The signIn server action
 // exchanges email+password with the CarePaws API and sets httpOnly
 // access/refresh cookies; unauthenticated app routes redirect here.
 export default function LoginPage() {
   return (
-    <main
-      className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-4 min-[480px]:px-5 py-10"
-      style={{ background: 'var(--wash-vertical)' }}
-    >
-      <div
-        aria-hidden="true"
-        className="brand-fill mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-[20px] text-[26px] font-bold"
-      >
-        C
+    <main className="auth-screen">
+      <div className="auth-shell">
+        <section className="auth-intro" aria-hidden="true">
+          <div>
+            <div className="auth-lock">C</div>
+            <h1>CarePaws Staff</h1>
+            <p>Clinic schedule, patient records, triage queue, inbox and orders for Pet Care Veterinary Clinic.</p>
+          </div>
+          <p>Staff and doctor accounts only.</p>
+        </section>
+        <section className="auth-panel">
+          <h2>Sign in</h2>
+          <p>Sign in to continue</p>
+          <LoginForm />
+        </section>
       </div>
-      <h1 className="t-large-title pb-1 text-center">CarePaws Staff</h1>
-      <p className="t-body pb-6 text-center" style={{ color: 'var(--ink-soft)' }}>
-        Sign in to continue
-      </p>
-      <LoginForm />
-      <p className="t-caption pt-6 text-center" role="note">
-        Staff and doctor accounts only.
-      </p>
     </main>
   );
 }

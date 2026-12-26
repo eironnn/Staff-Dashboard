@@ -22,7 +22,7 @@ export default async function AnalyticsLayout({
       <div className="pt-6">
         <SoftCard className="flex flex-col items-start gap-3">
           <span
-            className="flex h-11 w-11 items-center justify-center rounded-2xl"
+            className="flex h-11 w-11 items-center justify-center rounded-[12px]"
             style={{ background: 'var(--chip-bg)', color: 'var(--terracotta-deep)' }}
           >
             <Icon name="lock" size={22} />

@@ -23,7 +23,7 @@ export function UrgencyBadge({ urgency }: { urgency: Urgency }) {
   const s = URGENCY_STYLE[urgency];
   return (
     <span
-      className="inline-flex max-w-full items-center rounded-full border-2 text-center leading-tight bg-[var(--card)] px-3 py-1 text-[13px] font-semibold"
+      className="chip max-w-full text-center"
       style={{ borderColor: s.border, color: s.color }}
     >
       {URGENCY_LABEL[urgency]} urgency
@@ -43,7 +43,8 @@ const APPT_TONE: Record<ApptStatus, string> = {
 
 export function ApptStatusBadge({ status }: { status: ApptStatus }) {
   return (
-    <span className="text-right text-[15px] font-semibold leading-tight" style={{ color: APPT_TONE[status] }}>
+    <span className="chip" style={{ color: APPT_TONE[status] }}>
+      <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: 'currentColor' }} />
       {APPT_STATUS_LABEL[status]}
     </span>
   );
@@ -60,7 +61,8 @@ const ORDER_TONE: Record<OrderStatus, string> = {
 
 export function OrderStatusBadge({ status }: { status: OrderStatus }) {
   return (
-    <span className="text-right text-[15px] font-semibold leading-tight" style={{ color: ORDER_TONE[status] }}>
+    <span className="chip" style={{ color: ORDER_TONE[status] }}>
+      <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: 'currentColor' }} />
       {ORDER_STATUS_LABEL[status]}
     </span>
   );
@@ -82,7 +84,7 @@ const ANNOUNCEMENT_LABEL: Record<AnnouncementStatus, string> = {
 export function AnnouncementStatusBadge({ status }: { status: AnnouncementStatus }) {
   return (
     <span
-      className="inline-flex shrink-0 items-center rounded-full px-3 py-1 text-[13px] font-semibold"
+      className="chip shrink-0"
       style={{ color: ANNOUNCEMENT_TONE[status], border: `1.5px solid ${ANNOUNCEMENT_TONE[status]}` }}
     >
       {ANNOUNCEMENT_LABEL[status]}
@@ -100,7 +102,7 @@ const INVOICE_TONE: Record<InvoiceStatus, string> = {
 export function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
   return (
     <span
-      className="inline-flex shrink-0 items-center rounded-full px-3 py-1 text-[13px] font-semibold"
+      className="chip shrink-0"
       style={{ color: INVOICE_TONE[status], border: `1.5px solid ${INVOICE_TONE[status]}` }}
     >
       {INVOICE_STATUS_LABEL[status]}

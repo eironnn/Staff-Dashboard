@@ -23,9 +23,9 @@ function isActive(pathname: string, href: string) {
 
 /** Role color for the chip (text+color: the label carries the meaning). */
 const ROLE_COLOR: Record<AccessRole, string> = {
-  admin: 'var(--terracotta-deep)',
-  vet: 'var(--espresso)',
-  staffGroomer: 'var(--taupe)',
+  admin: 'var(--slate)',
+  vet: 'var(--slate)',
+  staffGroomer: 'var(--slate)',
 };
 
 const ROLE_ICON = {
@@ -57,15 +57,15 @@ function NavLink({ item, pathname, vertical = false }: { item: NavItem; pathname
         key={item.href}
         href={item.href}
         aria-current={active ? 'page' : undefined}
-        className="pressable flex min-h-[48px] shrink-0 items-center gap-3 rounded-[14px] px-3"
+        className="pressable flex min-h-[46px] shrink-0 items-center gap-3 rounded-[11px] px-3"
         style={
           active
-            ? { background: 'var(--card)', color: 'var(--terracotta-deep)', boxShadow: '0 6px 18px var(--shadow)' }
-            : { color: 'var(--text-secondary)' }
+            ? { background: 'var(--brand)', color: 'var(--slate)', boxShadow: '0 8px 22px color-mix(in srgb, var(--brand) 23%, transparent)' }
+            : { color: 'color-mix(in srgb, var(--cream-fixed) 72%, transparent)' }
         }
       >
         <Icon name={item.icon} size={22} />
-        <span className="text-[15px] font-semibold">{item.label}</span>
+        <span className="text-[15px] font-[650]">{item.label}</span>
       </Link>
     );
   }
@@ -74,8 +74,12 @@ function NavLink({ item, pathname, vertical = false }: { item: NavItem; pathname
       key={item.href}
       href={item.href}
       aria-current={active ? 'page' : undefined}
-      className="pressable flex min-h-[56px] min-w-[64px] shrink-0 flex-col items-center justify-center gap-1 px-1"
-      style={{ color: active ? 'var(--terracotta-deep)' : 'var(--taupe)' }}
+      className="pressable my-1.5 flex min-h-[52px] min-w-[64px] shrink-0 flex-col items-center justify-center gap-1 rounded-[11px] px-1"
+      style={
+        active
+          ? { background: 'var(--brand)', color: 'var(--slate)' }
+          : { color: 'color-mix(in srgb, var(--cream-fixed) 72%, transparent)' }
+      }
     >
       <Icon name={item.icon} size={22} />
       <span className="whitespace-nowrap text-[10px] font-semibold leading-none">{item.label}</span>
@@ -93,8 +97,8 @@ function BellLink({ unreadCount }: { unreadCount: number }) {
           ? `Notifications, ${unreadCount} unread`
           : 'Notifications'
       }
-      className="pressable relative flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[14px]"
-      style={{ color: 'var(--text-secondary)' }}
+      className="pressable relative flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[10px]"
+      style={{ color: 'inherit' }}
     >
       <Icon name="bell" size={22} />
       {unreadCount > 0 ? (
@@ -140,7 +144,7 @@ export function UndoLastChangeButton({ compact = false }: { compact?: boolean })
         title={last ? last.label : 'Nothing to undo yet'}
         className="pressable flex min-h-[44px] shrink-0 items-center gap-2 rounded-[14px] px-3 text-left"
         style={{
-          color: last ? 'var(--terracotta-deep)' : 'var(--text-secondary)',
+          color: compact ? (last ? 'var(--brand-strong)' : 'var(--muted)') : last ? 'var(--brand)' : 'color-mix(in srgb, var(--cream-fixed) 72%, transparent)',
           opacity: last ? 1 : 0.6,
         }}
       >
@@ -168,8 +172,8 @@ function SignOutButton() {  const [busy, setBusy] = useState(false);
         void signOut();
       }}
       aria-label="Sign out"
-      className="pressable flex min-h-[48px] shrink-0 items-center gap-3 rounded-[14px] px-3"
-      style={{ color: 'var(--text-secondary)' }}
+      className="pressable flex min-h-[46px] shrink-0 items-center gap-3 rounded-[11px] px-3"
+      style={{ color: 'color-mix(in srgb, var(--cream-fixed) 72%, transparent)' }}
     >
       <Icon name="logout" size={22} />
       <span className="text-[15px] font-semibold">Sign out</span>
@@ -194,10 +198,10 @@ export function SideNav({ user, unreadCount, searchEntries, navItems }: { user: 
   const main = items.filter((it) => !it.section);
   const adminItems = items.filter((it) => it.section === 'admin');
   return (
-    <nav aria-label="Dashboard" className="hidden w-60 shrink-0 lg:block">
-      <div className="glass-wash sticky top-0 flex h-dvh flex-col gap-1 overflow-y-auto px-4 py-6">
+    <nav aria-label="Dashboard" className="hidden w-64 shrink-0 lg:block">
+      <div className="glass-wash sticky top-0 flex h-dvh flex-col gap-1 overflow-y-auto px-3.5 py-6">
         <div className="flex items-center justify-between px-3 pb-4">
-          <p className="t-title3">CarePaws Staff</p>
+          <span className="min-w-0"><span className="block truncate text-[15px] font-[750] tracking-[-.01em]" style={{ color: 'var(--cream-fixed)' }}>CarePaws Staff</span><span className="block text-[12px]" style={{ color: 'color-mix(in srgb, var(--cream-fixed) 68%, transparent)' }}>Pet Care Veterinary Clinic</span></span>
           <BellLink unreadCount={unreadCount} />
         </div>
         <div className="flex items-center gap-2.5 px-3 pb-3">
@@ -216,7 +220,7 @@ export function SideNav({ user, unreadCount, searchEntries, navItems }: { user: 
           if (sectionItems.length === 0) return null;
           return (
             <div key={key}>
-              <p className="t-caption px-3 pb-1 pt-4 uppercase tracking-wide">{heading}</p>
+              <p className="px-3 pb-1 pt-4 text-[11px] font-[750] uppercase tracking-[.06em]" style={{ color: 'color-mix(in srgb, var(--cream-fixed) 55%, transparent)' }}>{heading}</p>
               {sectionItems.map((it) => (
                 <NavLink key={it.href} item={it} pathname={pathname} vertical />
               ))}
@@ -228,7 +232,7 @@ export function SideNav({ user, unreadCount, searchEntries, navItems }: { user: 
         ))}
         {adminItems.length > 0 ? (
           <>
-            <p className="t-caption px-3 pb-1 pt-4 uppercase tracking-wide">Admin</p>
+            <p className="px-3 pb-1 pt-4 text-[11px] font-[750] uppercase tracking-[.06em]" style={{ color: 'color-mix(in srgb, var(--cream-fixed) 55%, transparent)' }}>Admin</p>
             {adminItems.map((it) => (
               <NavLink key={it.href} item={it} pathname={pathname} vertical />
             ))}
@@ -238,7 +242,7 @@ export function SideNav({ user, unreadCount, searchEntries, navItems }: { user: 
           <UndoLastChangeButton />
           <SignOutButton />
           <div className="flex items-center justify-between px-3 pt-2">
-            <span className="t-footnote">Appearance</span>
+            <span className="text-[12px]" style={{ color: 'color-mix(in srgb, var(--cream-fixed) 72%, transparent)' }}>Appearance</span>
             <ThemeToggle />
           </div>
         </div>
@@ -278,7 +282,7 @@ export function BottomNav({ navItems }: { navItems: NavItem[] }) {
   return (
     <nav
       aria-label="Dashboard"
-      className="glass-bar hairline-t fixed inset-x-0 bottom-0 z-40 lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 lg:hidden" style={{ background: 'var(--slate)', borderTop: '1px solid color-mix(in srgb, var(--brand) 38%, var(--slate))', boxShadow: '0 -8px 28px color-mix(in srgb, var(--slate) 24%, transparent)' }}
     >
       <div className="flex overflow-x-auto px-2 pb-[env(safe-area-inset-bottom)] [scrollbar-width:none]">
         {navItems.map((it) => (

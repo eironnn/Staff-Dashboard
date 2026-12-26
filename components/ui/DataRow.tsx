@@ -6,7 +6,7 @@ import { Icon } from './icons';
 // dividers, chevron for linked rows. Rows compose inside RowList.
 export function RowList({ children }: { children: ReactNode }) {
   return (
-    <div className="card divide-y divide-[color-mix(in_srgb,var(--taupe)_45%,transparent)] overflow-hidden">
+    <div className="card divide-y divide-[var(--line)] overflow-hidden">
       {children}
     </div>
   );
@@ -41,8 +41,8 @@ export function DataRow({
       {leading ? (
         <span className="shrink-0">{leading}</span>
       ) : icon ? (
-        <span className="shrink-0" style={{ color: 'var(--terracotta)' }}>
-          <Icon name={icon} size={20} />
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px]" style={{ background: 'var(--brand-soft)', color: 'var(--brand-strong)' }}>
+          <Icon name={icon} size={18} />
         </span>
       ) : null}
       <span className="min-w-0 flex-1">
@@ -58,7 +58,7 @@ export function DataRow({
       ) : null}
     </>
   );
-  const cls = 'pressable flex min-h-[48px] w-full items-center gap-3 px-4 py-3 text-left';
+  const cls = 'pressable flex min-h-[56px] w-full items-center gap-3 px-4 py-3 text-left hover:bg-[var(--brand-softer)] min-[480px]:px-5';
   if (href) {
     return (
       <Link href={href} aria-label={label} className={cls}>

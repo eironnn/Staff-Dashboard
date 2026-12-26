@@ -255,7 +255,7 @@ describe('gap 6: reminders send instantly', () => {
   });
 });
 
-describe('gap 5: light-mode primary gradient contrast', () => {
+describe('gap 5: primary button contrast (first-design reskin)', () => {
   function luminance(hex: string): number {
     const h = hex.replace('#', '');
     const rgb = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
@@ -269,7 +269,7 @@ describe('gap 5: light-mode primary gradient contrast', () => {
     return (hi + 0.05) / (lo + 0.05);
   }
 
-  it('white text on the lightest light-mode brand-gradient stop is ≥ 4.5:1', () => {
+  it('slate text on the solid brand primary fill is ≥ 4.5:1', () => {
     const css = readFileSync(join(process.cwd(), 'app/globals.css'), 'utf8');
     // Light-mode :root tokens + gradient (first definitions in the file).
     const token = (name: string): string => {
@@ -277,13 +277,8 @@ describe('gap 5: light-mode primary gradient contrast', () => {
       if (!m) throw new Error(`token ${name} not found`);
       return m[1];
     };
-    const grad = css.match(/--brand-gradient:[^;]+;/);
-    if (!grad) throw new Error('--brand-gradient not found');
-    const stops = [...grad[0].matchAll(/#[0-9A-Fa-f]{6}|var\((--[\w-]+)\)/g)].map(
-      (m) => (m[1] ? token(m[1]) : m[0]),
-    );
-    expect(stops.length).toBeGreaterThanOrEqual(2);
-    const worst = Math.min(...stops.map((s) => ratio('#FFFFFF', s)));
-    expect(worst).toBeGreaterThanOrEqual(4.5);
+    // First design: solid --brand fill, --slate label (white on orange
+    // was only 2.71:1; slate on orange is 5.10:1).
+    expect(ratio(token('--slate'), token('--brand'))).toBeGreaterThanOrEqual(4.5);
   });
 });

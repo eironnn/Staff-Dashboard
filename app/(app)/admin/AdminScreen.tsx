@@ -152,7 +152,7 @@ export default function AdminScreen({
             <SoftCard className="h-full">
               <div className="flex items-center gap-3">
                 <span
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px]"
                   style={{
                     background: 'var(--chip-bg)',
                     color: 'var(--terracotta-deep)',

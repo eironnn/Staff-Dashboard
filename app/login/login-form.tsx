@@ -38,20 +38,20 @@ export function LoginForm() {
   }
 
   const inputStyle: React.CSSProperties = {
-    background: 'var(--chip-bg)',
-    border: '1px solid var(--hairline)',
-    borderRadius: 14,
+    background: 'var(--surface)',
+    border: '1px solid var(--line)',
+    borderRadius: 11,
     color: 'var(--ink)',
   };
 
   return (
     <form
       onSubmit={(e) => void submit(e)}
-      className="glass flex flex-col gap-3 p-5"
+      className="flex flex-col gap-4"
       aria-label="Sign in"
     >
       <div className="flex flex-col gap-1.5">
-        <label className="t-footnote" htmlFor="login-email">
+        <label className="text-[12px] font-[750]" htmlFor="login-email">
           Email
         </label>
         <input
@@ -62,12 +62,12 @@ export function LoginForm() {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="you@carepaws.test"
-          className="t-body min-h-[52px] w-full px-3 outline-none"
+          className="search-input t-body min-h-[44px] w-full px-3"
           style={inputStyle}
         />
       </div>
       <div className="flex flex-col gap-1.5">
-        <label className="t-footnote" htmlFor="login-password">
+        <label className="text-[12px] font-[750]" htmlFor="login-password">
           Password
         </label>
         <input
@@ -77,7 +77,7 @@ export function LoginForm() {
           required
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          className="t-body min-h-[52px] w-full px-3 outline-none"
+          className="search-input t-body min-h-[44px] w-full px-3"
           style={inputStyle}
         />
       </div>
@@ -93,7 +93,7 @@ export function LoginForm() {
       <button
         type="submit"
         disabled={busy}
-        className="btn btn-primary pressable min-h-[52px] w-full"
+        className="btn btn-primary pressable w-full"
         aria-label="Sign in"
       >
         {busy ? 'Signing in…' : 'Sign in'}

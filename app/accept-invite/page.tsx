@@ -17,42 +17,38 @@ export default async function AcceptInvitePage({
   const raw = (await searchParams).token;
   const token = typeof raw === 'string' ? raw : '';
   return (
-    <main
-      className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-4 min-[480px]:px-5 py-10"
-      style={{ background: 'var(--wash-vertical)' }}
-    >
-      <div
-        aria-hidden="true"
-        className="brand-fill mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-[20px] text-[26px] font-bold"
-      >
-        C
-      </div>
-      <h1 className="t-large-title pb-1 text-center">CarePaws Staff</h1>
-      <p className="t-body pb-6 text-center" style={{ color: 'var(--ink-soft)' }}>
-        {token
-          ? 'Set your password to finish joining the team'
-          : 'This invite link is incomplete'}
-      </p>
-      {token ? (
-        <AcceptInviteForm token={token} />
-      ) : (
-        <div className="glass flex flex-col gap-3 p-5" role="alert">
-          <p className="t-body text-center">
-            The link you opened has no invite token. Ask your admin to
-            resend your invite link, then open the full link they share.
+    <main className="auth-screen">
+      <div className="auth-shell">
+        <section className="auth-intro" aria-hidden="true">
+          <div>
+            <div className="auth-lock">C</div>
+            <h1>CarePaws Staff</h1>
+            <p>Clinic schedule, patient records, triage queue, inbox and orders for Pet Care Veterinary Clinic.</p>
+          </div>
+          <p>Staff and doctor accounts only. Invite links expire after 7 days and work once.</p>
+        </section>
+        <section className="auth-panel">
+          <h2>{token ? 'Join the team' : 'Invite link incomplete'}</h2>
+          <p>
+            {token
+              ? 'Set your password to finish joining the team'
+              : 'This invite link is incomplete'}
           </p>
-          <a
-            href="/login"
-            className="btn btn-primary pressable flex min-h-[52px] w-full items-center justify-center"
-          >
-            Go to sign in
-          </a>
-        </div>
-      )}
-      <p className="t-caption pt-6 text-center" role="note">
-        Staff and doctor accounts only. Invite links expire after 7 days
-        and work once.
-      </p>
+          {token ? (
+            <AcceptInviteForm token={token} />
+          ) : (
+            <div className="flex flex-col gap-4" role="alert">
+              <p className="t-body">
+                The link you opened has no invite token. Ask your admin to
+                resend your invite link, then open the full link they share.
+              </p>
+              <a href="/login" className="btn btn-primary pressable flex w-full items-center justify-center">
+                Go to sign in
+              </a>
+            </div>
+          )}
+        </section>
+      </div>
     </main>
   );
 }

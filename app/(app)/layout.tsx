@@ -32,7 +32,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <SideNav user={user} unreadCount={unread} searchEntries={searchEntries} navItems={navItems} />
         <div className="min-w-0 flex-1">
           <TopBar user={user} unreadCount={unread} searchEntries={searchEntries} />
-          <main className="mx-auto w-full min-w-0 max-w-3xl px-4 pb-32 pt-2 min-[480px]:px-5 lg:max-w-4xl lg:pb-16 xl:max-w-5xl">
+          <main className="mx-auto w-full min-w-0 max-w-[1560px] px-4 pb-32 pt-6 min-[480px]:px-5 lg:px-12 lg:pb-16 lg:pt-10">
             {children}
           </main>
         </div>

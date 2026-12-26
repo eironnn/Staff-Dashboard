@@ -60,7 +60,7 @@ export function UndoToast({
       <div
         className="glass-panel cp-fade-in flex items-center gap-3 px-4 py-3"
       >
-        <span className="t-subheadline min-w-0 [overflow-wrap:anywhere]" style={{ color: 'var(--espresso)' }}>
+        <span className="t-subheadline min-w-0 font-[700] [overflow-wrap:anywhere]" style={{ color: 'inherit' }}>
           {message}
         </span>
         {onUndo ? (
@@ -68,7 +68,7 @@ export function UndoToast({
             type="button"
             onClick={handleUndo}
             className="pressable t-subheadline min-h-[44px] min-w-[44px] shrink-0 px-2 font-bold underline"
-            style={{ color: 'var(--terracotta-text)' }}
+            style={{ color: 'var(--brand)' }}
           >
             Undo
           </button>

@@ -13,35 +13,28 @@ export interface Stat {
 
 export function StatStrip({ stats }: { stats: Stat[] }) {
   return (
-    <div className="card stat-fade flex px-2 py-3 min-[480px]:px-4">
-      {stats.map((s, i) => (
-        <div key={s.label} className="flex min-w-0 flex-1 items-stretch">
-          {i > 0 ? (
-            <div
-              aria-hidden="true"
-              className="my-1 w-px shrink-0"
-              style={{ background: 'color-mix(in srgb, var(--taupe) 28%, transparent)' }}
-            />
-          ) : null}
-          {s.href ? (
+    <div className="grid grid-cols-2 gap-3 min-[900px]:grid-cols-4 min-[900px]:gap-4">
+      {stats.map((s) => (
+        <div key={s.label} className="card flex min-w-0 px-4 py-4 min-[480px]:px-5">
+                    {s.href ? (
             <Link
               href={s.href}
               aria-label={`${s.label}: ${s.value}`}
-              className="pressable flex min-w-0 flex-1 flex-col items-center gap-[5px] px-1 text-center min-[480px]:px-2"
+              className="pressable flex min-w-0 flex-1 flex-col items-start gap-2 text-left"
             >
-              <span style={{ color: 'var(--terracotta)' }}>
-                <Icon name={s.icon} size={17} />
+              <span className="flex h-[38px] w-[38px] items-center justify-center rounded-[11px]" style={{ background: 'var(--brand-soft)', color: 'var(--brand-strong)' }}>
+                <Icon name={s.icon} size={18} />
               </span>
-              <span className="t-footnote-emph max-w-full text-[15px] [overflow-wrap:anywhere]">{s.value}</span>
-              <span className="t-caption max-w-full break-words text-center">{s.label}</span>
+              <span className="max-w-full text-[26px] font-[800] leading-none tracking-[-.04em] [overflow-wrap:anywhere]" style={{ color: 'var(--ink)' }}>{s.value}</span>
+              <span className="t-caption max-w-full break-words">{s.label}</span>
             </Link>
           ) : (
-            <div className="flex min-w-0 flex-1 flex-col items-center gap-[5px] px-1 text-center min-[480px]:px-2">
-              <span style={{ color: 'var(--terracotta)' }}>
-                <Icon name={s.icon} size={17} />
+            <div className="flex min-w-0 flex-1 flex-col items-start gap-2 text-left">
+              <span className="flex h-[38px] w-[38px] items-center justify-center rounded-[11px]" style={{ background: 'var(--brand-soft)', color: 'var(--brand-strong)' }}>
+                <Icon name={s.icon} size={18} />
               </span>
-              <span className="t-footnote-emph max-w-full text-[15px] [overflow-wrap:anywhere]">{s.value}</span>
-              <span className="t-caption max-w-full break-words text-center">{s.label}</span>
+              <span className="max-w-full text-[26px] font-[800] leading-none tracking-[-.04em] [overflow-wrap:anywhere]" style={{ color: 'var(--ink)' }}>{s.value}</span>
+              <span className="t-caption max-w-full break-words">{s.label}</span>
             </div>
           )}
         </div>

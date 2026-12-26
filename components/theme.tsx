@@ -70,7 +70,7 @@ export function ThemeToggle() {
       aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
       aria-pressed={dark}
       className="pressable flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full"
-      style={{ color: 'var(--terracotta-text)' }}
+      style={{ color: 'var(--brand)' }}
     >
       <Icon name={dark ? 'sun' : 'moon'} size={20} />
     </button>

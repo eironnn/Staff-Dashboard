@@ -67,7 +67,7 @@ function BranchCard({
     <SoftCard>
       <div className="flex items-start gap-3">
         <span
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px]"
           style={{ background: 'var(--chip-bg)', color: 'var(--terracotta-deep)' }}
           aria-hidden="true"
         >

@@ -37,14 +37,14 @@ export function FilterPill({
       type="button"
       aria-pressed={selected}
       onClick={onSelect}
-      className="pressable inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[13px] font-semibold"
+      className="pressable inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[13px] font-[750]"
       style={
         selected
-          ? { background: 'var(--terracotta-deep)', color: '#fff', border: '1px solid var(--terracotta-deep)' }
+          ? { background: 'var(--brand)', color: 'var(--slate)', border: '1px solid var(--brand)' }
           : {
-              background: 'var(--card)',
-              color: 'var(--espresso)',
-              border: '1px solid color-mix(in srgb, var(--taupe) 45%, transparent)',
+              background: 'var(--surface)',
+              color: 'var(--ink)',
+              border: '1px solid var(--line)',
             }
       }
     >
@@ -56,7 +56,7 @@ export function FilterPill({
           className={selected ? '' : ''}
         />
       ) : null}
-      <span style={selected ? undefined : { color: 'var(--espresso)' }}>{label}</span>
+      <span>{label}</span>
     </button>
   );
 }

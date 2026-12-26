@@ -48,20 +48,20 @@ export function AcceptInviteForm({ token }: { token: string }) {
   }
 
   const inputStyle: React.CSSProperties = {
-    background: 'var(--chip-bg)',
-    border: '1px solid var(--hairline)',
-    borderRadius: 14,
+    background: 'var(--surface)',
+    border: '1px solid var(--line)',
+    borderRadius: 11,
     color: 'var(--ink)',
   };
 
   return (
     <form
       onSubmit={(e) => void submit(e)}
-      className="glass flex flex-col gap-3 p-5"
+      className="flex flex-col gap-4"
       aria-label="Accept invite"
     >
       <div className="flex flex-col gap-1.5">
-        <label className="t-footnote" htmlFor="accept-password">
+        <label className="text-[12px] font-[750]" htmlFor="accept-password">
           Choose a password
         </label>
         <input
@@ -72,13 +72,13 @@ export function AcceptInviteForm({ token }: { token: string }) {
           minLength={8}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          className="t-body min-h-[52px] w-full px-3 outline-none"
+          className="search-input t-body min-h-[44px] w-full px-3"
           style={inputStyle}
         />
         <p className="t-caption">At least 8 characters.</p>
       </div>
       <div className="flex flex-col gap-1.5">
-        <label className="t-footnote" htmlFor="accept-confirm">
+        <label className="text-[12px] font-[750]" htmlFor="accept-confirm">
           Confirm password
         </label>
         <input
@@ -89,7 +89,7 @@ export function AcceptInviteForm({ token }: { token: string }) {
           minLength={8}
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
-          className="t-body min-h-[52px] w-full px-3 outline-none"
+          className="search-input t-body min-h-[44px] w-full px-3"
           style={inputStyle}
         />
       </div>
@@ -105,7 +105,7 @@ export function AcceptInviteForm({ token }: { token: string }) {
       <button
         type="submit"
         disabled={busy}
-        className="btn btn-primary pressable min-h-[52px] w-full"
+        className="btn btn-primary pressable w-full"
         aria-label="Set password and join"
       >
         {busy ? 'Joining…' : 'Set password and join'}

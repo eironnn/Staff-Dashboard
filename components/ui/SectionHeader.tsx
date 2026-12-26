@@ -20,7 +20,7 @@ export function SectionHeader({
   return (
     <div className="flex items-center gap-2 pb-2 pt-4">
       {icon ? (
-        <span style={{ color: 'var(--terracotta)' }}>
+        <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[9px]" style={{ background: 'var(--brand-soft)', color: 'var(--brand-strong)' }}>
           <Icon name={icon} size={18} />
         </span>
       ) : null}
