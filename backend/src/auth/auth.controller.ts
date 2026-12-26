@@ -18,7 +18,12 @@ export class AuthController {
   @Post('login')
   @HttpCode(200)
   login(@Body() dto: LoginDto): Promise<AuthSession> {
-    return this.auth.login(dto.email, dto.password);
+    return this.auth.login(
+      dto.email,
+      dto.password,
+      dto.turnstileToken,
+      dto.remoteIp,
+    );
   }
 
   /** Public: the invite token itself is the credential. Throttled like

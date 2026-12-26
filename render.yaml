@@ -34,3 +34,7 @@ services:
         value: miguel.cruz@carepaws.test
       - key: SEED_STAFF_PASSWORD
         sync: false
+      # Cloudflare Turnstile secret key (login bot check). Set in the
+      # Render dashboard; pair with NEXT_PUBLIC_TURNSTILE_SITE_KEY on Vercel.
+      - key: TURNSTILE_SECRET_KEY
+        sync: false

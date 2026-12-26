@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -13,6 +14,7 @@ import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../comms/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AuthenticatedUser } from './authenticated-user';
+import { TurnstileService } from './turnstile.service';
 
 export interface PublicUser {
   id: string;
@@ -87,9 +89,21 @@ export class AuthService {
     private readonly config: ConfigService,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
+    // Optional so unit tests can construct AuthService directly; Nest
+    // always provides it (AuthModule). Absent = bot check skipped.
+    @Optional() private readonly turnstile?: TurnstileService,
   ) {}
 
-  async login(email: string, password: string): Promise<AuthSession> {
+  async login(
+    email: string,
+    password: string,
+    turnstileToken?: string,
+    remoteIp?: string,
+  ): Promise<AuthSession> {
+    // Bot check first, before any account lookup or password compare,
+    // so automated attempts never reach the credential path. No-op
+    // until TURNSTILE_SECRET_KEY is configured.
+    await this.turnstile?.verify(turnstileToken, remoteIp);
     const user = await this.prisma.user.findUnique({
       where: { email: email.toLowerCase() },
     });
