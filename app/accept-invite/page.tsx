@@ -19,7 +19,7 @@ export default async function AcceptInvitePage({
   const token = typeof raw === 'string' ? raw : '';
   return (
     <main className="login-screen" aria-labelledby="inviteTitle">
-      <section className="login-intro" aria-hidden="true">
+      <section className="login-intro">
         <div className="login-clinic">CarePaws Veterinary Clinic</div>
         <div className="login-copy">
           <h1>Care starts with a clear day.</h1>
@@ -27,6 +27,14 @@ export default async function AcceptInvitePage({
             Sign in to review appointments, triage, customer messages, orders,
             and clinic operations from one focused workspace.
           </p>
+          {/* eslint-disable-next-line @next/next/no-img-element -- exact HTML .login-photo (extracted embedded WebP) */}
+          <img
+            className="login-photo"
+            src="/img/login-photo.webp"
+            alt="A veterinarian smiling while holding a happy border collie during a checkup"
+            width={900}
+            height={600}
+          />
         </div>
         <div className="login-foot">Staff access · CarePaws Veterinary Clinic</div>
       </section>

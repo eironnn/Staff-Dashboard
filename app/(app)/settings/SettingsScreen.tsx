@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import {
   ACCESS_ROLE_LABEL,
   notificationPrefKinds,
@@ -24,17 +25,18 @@ import {
   updateOwnProfile,
 } from '@/lib/actions';
 import { useTheme } from '@/components/theme';
-import {
-  Chip,
-  DataRow,
-  Icon,
-  PrimaryButton,
-  RowList,
-  SecondaryButton,
-  SectionHeader,
-} from '@/components/ui';
+import { Avatar, Icon } from '@/components/ui';
 import { UndoToast } from '@/components/UndoToast';
-import { CARD_PAD, HERO_TITLE } from '@/components/ui/html';
+import {
+  ACTION_ROW,
+  HERO,
+  HERO_SUB,
+  HERO_TITLE,
+  SECTION_HEAD,
+  SECTION_SUB,
+  SECTION_TITLE,
+  SNAPSHOT,
+} from '@/components/ui/html';
 
 const APPEARANCES = [
   { id: 'light', label: 'Light', icon: 'sun', hint: 'Warm cream surfaces with espresso text.' },
@@ -63,11 +65,11 @@ function Toggle({
       aria-checked={on}
       aria-label={label}
       onClick={onFlip}
-      className="pressable relative h-[44px] w-[52px] shrink-0"
+      className="pressable relative h-[44px] w-[51px] shrink-0"
     >
       <span
         aria-hidden="true"
-        className="absolute left-[4px] right-[4px] top-1/2 h-[25px] -translate-y-1/2 rounded-full border"
+        className="absolute left-[4px] top-1/2 h-[25px] w-[43px] -translate-y-1/2 rounded-full border"
         style={{
           background: on ? 'var(--brand)' : 'var(--field)',
           borderColor: on ? 'var(--brand)' : 'var(--line)',
@@ -78,7 +80,7 @@ function Toggle({
         aria-hidden="true"
         className="absolute top-1/2 h-[17px] w-[17px] -translate-y-1/2 rounded-full"
         style={{
-          left: on ? 28 : 7,
+          left: on ? 25 : 7,
           background: on ? 'var(--on-brand)' : 'var(--taupe)',
           transition: 'left 160ms ease-out',
         }}
@@ -87,7 +89,42 @@ function Toggle({
   );
 }
 
-const inputStyle = { background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 } as const;
+// HTML Notifications rows: title + description per kind (role filtering
+// stays in notificationPrefKinds). Reminder keeps its role-specific
+// label from access.ts, so it has no title override here.
+const NOTIFICATION_COPY: Partial<
+  Record<NotificationKind, { title?: string; sub: string }>
+> = {
+  booking: {
+    title: 'Booking updates',
+    sub: 'Alert when an assigned clinical appointment is requested or changed.',
+  },
+  triage: {
+    title: 'Urgent triage alerts',
+    sub: 'Alert when a submission needs urgent clinical review.',
+  },
+  inbox: {
+    title: 'New inbox messages',
+    sub: 'Alert when a customer conversation needs your role.',
+  },
+  order: {
+    title: 'Orders ready for pickup',
+    sub: 'Alert when an order reaches the pickup stage.',
+  },
+  inventory: {
+    title: 'Low stock',
+    sub: 'Alert when inventory drops below the attention threshold.',
+  },
+  reminder: { sub: 'Alert when a follow-up needs attention.' },
+  announcement: {
+    title: 'Announcements',
+    sub: 'Alert when a clinic announcement is published.',
+  },
+  team: {
+    title: 'Team updates',
+    sub: 'Alert when team access changes.',
+  },
+};
 
 export default function SettingsScreen({
   role,
@@ -256,383 +293,525 @@ export default function SettingsScreen({
   }
 
   const isAdmin = role === 'admin';
+  const roleLabel = ACCESS_ROLE_LABEL[role];
+
+  const sectionHead = (title: string, sub: string, extra?: React.ReactNode) => (
+    <div className={SECTION_HEAD}>
+      <div>
+        <h2 className={SECTION_TITLE}>{title}</h2>
+        <p className={SECTION_SUB}>{sub}</p>
+      </div>
+      {extra}
+    </div>
+  );
+
+  const field = (
+    id: string,
+    label: string,
+    input: React.ReactNode,
+    wide = false,
+  ) => (
+    <label className={`field${wide ? ' wide' : ''}`} htmlFor={id}>
+      {label}
+      {input}
+    </label>
+  );
 
   return (
     <>
-      <h1 className={`${HERO_TITLE} mb-6 pt-6`}>Settings</h1>
+      <div className={HERO}>
+        <div>
+          <h1 className={HERO_TITLE}>Settings</h1>
+          <p className={HERO_SUB}>
+            Manage your account, workspace preferences, and clinic configuration.
+          </p>
+        </div>
+        <span className={SNAPSHOT}>{roleLabel} settings</span>
+      </div>
 
-      <nav
-        aria-label="Jump to a settings section"
-        className="sticky top-[124px] z-30 -mx-4 flex flex-nowrap gap-2 overflow-x-auto px-4 py-2 [scrollbar-width:none] min-[480px]:-mx-5 min-[480px]:px-5 md:top-[72px]"
-        style={{ background: 'var(--bg)' }}
-      >
-        {[
-          ['appearance', 'Appearance'],
-          ['profile', 'Profile'],
-          ['notifications', 'Notifications'],
-          ['security', 'Security'],
-        ].map(([id, label]) => (
-          <a
-            key={id}
-            href={`#${id}`}
-            className="pressable inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-[9px] px-[14px] py-[10px] text-[12px] font-[780]"
-            style={{ background: 'var(--field)', border: '1px solid var(--line)', color: 'var(--muted)' }}
-          >
-            {label}
-          </a>
-        ))}
+      <nav className="cp-jumpbar" aria-label="Jump to a settings section">
+        <a href="#settings-appearance">Appearance</a>
+        <a href="#settings-profile">Your profile</a>
+        <a href="#settings-notifications">Notifications</a>
+        <a href="#settings-security">Account &amp; security</a>
       </nav>
 
-      <SectionHeader title="Appearance" icon="sun" id="appearance" />
-      <div className={`${CARD_PAD}`}>
-        <div className="grid grid-cols-1 gap-[9px] min-[621px]:grid-cols-3" role="radiogroup" aria-label="Appearance">
-          {APPEARANCES.map((a) => {
-            const active = appearance === a.id;
-            return (
-              <button
-                key={a.id}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => setAppearance(a.id)}
-                className="pressable flex min-h-[84px] min-w-0 flex-col items-start justify-between gap-3 rounded-[14px] border bg-[var(--raised)] p-[14px] text-left min-[621px]:min-h-[112px]"
-                style={{
-                  borderColor: active ? 'var(--brand)' : 'var(--line)',
-                  boxShadow: active
-                    ? '0 0 0 2px color-mix(in srgb, var(--brand) 16%, transparent)'
-                    : undefined,
-                }}
-              >
-                <span style={{ color: 'var(--brand)' }} aria-hidden="true">
+      <div className="cp-settings-grid">
+        <article className="card pad" id="settings-appearance">
+          {sectionHead(
+            'Appearance',
+            'Changes apply immediately across every dashboard section.',
+          )}
+          <div
+            className="cp-appearance-options"
+            role="radiogroup"
+            aria-label="Appearance setting"
+          >
+            {APPEARANCES.map((a) => {
+              const active = appearance === a.id;
+              return (
+                <button
+                  key={a.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setAppearance(a.id)}
+                  className={`cp-appearance-option pressable${active ? ' active' : ''}`}
+                >
                   <Icon name={a.icon} size={20} />
-                </span>
-                <span>
-                  <strong className="block text-[12px] text-[var(--title)]">{a.label}</strong>
-                  <span className="mt-[3px] block text-[10px] leading-[1.45] text-[var(--muted)]">
-                    {a.hint}
+                  <span>
+                    <strong>{a.label}</strong>
+                    <span>{a.hint}</span>
                   </span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        <p className="t-footnote pt-2" style={{ color: 'var(--muted)' }}>
-          System follows your device&apos;s light/dark setting.
-        </p>
+                </button>
+              );
+            })}
+          </div>
+        </article>
+
+        <article className="card pad">
+          {sectionHead(
+            'Session',
+            'Your sign-in on this device. To switch accounts, sign out here, then sign in with a different account.',
+          )}
+          <p className="section-sub" style={{ fontSize: 11 }}>
+            Signed in as{' '}
+            <strong style={{ color: 'var(--title)' }}>
+              {profile.name} · {roleLabel}
+            </strong>
+          </p>
+          <div className={ACTION_ROW}>
+            <button
+              type="button"
+              className="secondary pressable"
+              onClick={() => void signOut()}
+            >
+              <Icon name="logout" size={15} />
+              Sign out
+            </button>
+          </div>
+        </article>
       </div>
 
-      <SectionHeader title="Profile & contact" icon="person" id="profile" />
-      <div className={`${CARD_PAD}`}>
-        <div className="flex flex-col gap-2">
-          {(
-            [
-              ['name', 'Full name', 'text', 'name'],
-              ['email', 'Email', 'email', 'email'],
-              ['phone', 'Phone', 'tel', 'tel'],
-            ] as const
-          ).map(([key, label, type, autoComplete]) => (
-            <div key={key} className="flex flex-col gap-1 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-2">
-              <label
-                className="text-[11px] font-[720] text-[var(--muted)] min-[560px]:w-24 min-[560px]:shrink-0"
-                htmlFor={`profile-${key}`}
-              >
-                {label}
-              </label>
+      <div className="cp-settings-sections">
+        <article className="card cp-settings-section">
+          {sectionHead(
+            'Your account',
+            'The profile attached to your workspace.',
+            <span className="badge green">{roleLabel}</span>,
+          )}
+          <div className="cp-settings-account">
+            <Avatar name={profile.name} size={52} decorative />
+            <div>
+              <strong>{profile.name}</strong>
+              <span>{profile.email}</span>
+            </div>
+          </div>
+        </article>
+
+        <article className="card cp-settings-section" id="settings-profile">
+          {sectionHead(
+            'Profile',
+            'Keep your team contact details accurate for handoffs.',
+            <Icon name="person" size={20} />,
+          )}
+          <div className="cp-profile-form">
+            {field(
+              'profile-name',
+              'Display name',
               <input
-                id={`profile-${key}`}
-                type={type}
-                autoComplete={autoComplete}
-                value={profileDraft[key]}
+                id="profile-name"
+                type="text"
+                autoComplete="name"
+                value={profileDraft.name}
                 onChange={(e) => {
-                  setProfileDraft((d) => ({ ...d, [key]: e.target.value }));
+                  setProfileDraft((d) => ({ ...d, name: e.target.value }));
                   setSaved(null);
                 }}
-                className="t-body min-h-[48px] min-w-0 flex-1 px-3 outline-none"
-                style={inputStyle}
-              />
-            </div>
-          ))}
-          <div className="pt-1">
-            <PrimaryButton label="Save profile" compact onClick={saveProfile} />
+                className="control"
+              />,
+            )}
+            {field(
+              'profile-email',
+              'Work email',
+              <input
+                id="profile-email"
+                type="email"
+                autoComplete="email"
+                value={profileDraft.email}
+                onChange={(e) => {
+                  setProfileDraft((d) => ({ ...d, email: e.target.value }));
+                  setSaved(null);
+                }}
+                className="control"
+              />,
+            )}
+            {field(
+              'profile-phone',
+              'Contact number',
+              <input
+                id="profile-phone"
+                type="tel"
+                autoComplete="tel"
+                placeholder="Add a work contact number"
+                value={profileDraft.phone}
+                onChange={(e) => {
+                  setProfileDraft((d) => ({ ...d, phone: e.target.value }));
+                  setSaved(null);
+                }}
+                className="control"
+              />,
+            )}
           </div>
-        </div>
-        <p className="t-footnote pt-2" style={{ color: 'var(--muted)' }}>
-          Profile attached to your workspace.
-        </p>
-      </div>
+          <div className={ACTION_ROW}>
+            <button type="button" className="primary pressable" onClick={saveProfile}>
+              Update profile
+            </button>
+          </div>
+        </article>
 
-      <SectionHeader title="Notifications" icon="bell" id="notifications" />
-      <div className={`${CARD_PAD}`}>
-        <div className="grid">
-          {notificationPrefKinds(role).map(({ kind, label }) => (
-            <div
-              key={kind}
-              className="flex min-h-[64px] items-center justify-between gap-[18px] border-b border-[var(--line)] py-3 last:border-b-0 last:pb-0"
-            >
-              <span className="text-[12px] font-[700] text-[var(--title)]">{label}</span>
-              <Toggle
-                on={prefs[kind]}
-                onFlip={() => flipPref(kind)}
-                label={label}
-              />
+        <article className="card cp-settings-section">
+          {sectionHead(
+            'Your workspace',
+            'Shortcuts to the tools available to your role.',
+          )}
+          <div className="cp-settings-tool-grid">
+            {(
+              [
+                ['/', 'home', 'Today', 'Open today'],
+                ['/appointments', 'calendar', 'Appointments', 'Open appointments'],
+                ['/inbox', 'chat', 'Inbox', 'Open inbox'],
+                ['/my-work', 'checkCircle', 'My work', 'Open my work'],
+              ] as const
+            ).map(([href, icon, label, sub]) => (
+              <Link key={href} href={href} className="cp-settings-tool pressable">
+                <Icon name={icon} size={17} />
+                <span>
+                  <strong>{label}</strong>
+                  <span>{sub}</span>
+                </span>
+              </Link>
+            ))}
+          </div>
+        </article>
+
+        <article className="card cp-settings-section" id="settings-notifications">
+          {sectionHead(
+            'Notifications',
+            'Choose which assigned events need immediate attention.',
+          )}
+          <div className="cp-setting-rows">
+            {notificationPrefKinds(role).map(({ kind, label }) => {
+              const copy = NOTIFICATION_COPY[kind];
+              return (
+                <div key={kind} className="cp-setting-row">
+                  <div className="cp-setting-copy">
+                    <strong>{copy?.title ?? label}</strong>
+                    <span>{copy?.sub}</span>
+                  </div>
+                  <Toggle
+                    on={prefs[kind]}
+                    onFlip={() => flipPref(kind)}
+                    label={label}
+                  />
+                </div>
+              );
+            })}
+          </div>
+          <div className={ACTION_ROW}>
+            <button type="button" className="secondary pressable" onClick={resetPrefs}>
+              Reset to defaults
+            </button>
+          </div>
+        </article>
+
+        {isAdmin ? (
+          <>
+            <article className="card cp-settings-section">
+              {sectionHead(
+                'Clinic profile',
+                'Contact details shown in staff workflows.',
+              )}
+              <div className="cp-settings-form">
+                {field(
+                  'clinic-name',
+                  'Clinic name',
+                  <input
+                    id="clinic-name"
+                    type="text"
+                    value={clinicDraft.name}
+                    onChange={(e) => {
+                      setClinicDraft((d) => ({ ...d, name: e.target.value }));
+                      setSaved(null);
+                    }}
+                    className="control"
+                  />,
+                  true,
+                )}
+                {field(
+                  'clinic-phone',
+                  'Phone number',
+                  <input
+                    id="clinic-phone"
+                    type="tel"
+                    value={clinicDraft.phone}
+                    onChange={(e) => {
+                      setClinicDraft((d) => ({ ...d, phone: e.target.value }));
+                      setSaved(null);
+                    }}
+                    className="control"
+                  />,
+                )}
+                {field(
+                  'clinic-hours',
+                  'Opening hours',
+                  <input
+                    id="clinic-hours"
+                    type="text"
+                    value={clinicDraft.hours}
+                    onChange={(e) => {
+                      setClinicDraft((d) => ({ ...d, hours: e.target.value }));
+                      setSaved(null);
+                    }}
+                    className="control"
+                  />,
+                )}
+                {field(
+                  'clinic-address',
+                  'Address',
+                  <input
+                    id="clinic-address"
+                    type="text"
+                    value={clinicDraft.address}
+                    onChange={(e) => {
+                      setClinicDraft((d) => ({ ...d, address: e.target.value }));
+                      setSaved(null);
+                    }}
+                    className="control"
+                  />,
+                  true,
+                )}
+              </div>
+              <div className={ACTION_ROW}>
+                <button type="button" className="primary pressable" onClick={saveClinic}>
+                  Save clinic profile
+                </button>
+              </div>
+            </article>
+
+            <article className="card cp-settings-section">
+              {sectionHead(
+                'Access & roles',
+                'Admin-only controls for team access and clinical permissions.',
+              )}
+              <div className="cp-setting-note">
+                <strong>One protected admin</strong>
+                {userName} is the only admin and cannot be demoted or deactivated.
+              </div>
+              <div className={ACTION_ROW}>
+                <Link href="/admin" className="primary pressable">
+                  Manage access &amp; roles
+                </Link>
+                <Link href="/admin/team" className="secondary pressable">
+                  Manage team
+                </Link>
+                <Link href="/admin/roles" className="secondary pressable">
+                  Role editor
+                </Link>
+              </div>
+              <div className="cp-setting-rows">
+                {staff.map((s) => (
+                  <div key={s.id} className="cp-setting-row">
+                    <div className="cp-setting-copy">
+                      <strong>{s.name}</strong>
+                      <span>
+                        {ROLE_LABEL[s.role]} · {s.contact}
+                      </span>
+                    </div>
+                    <span className="badge">{ROLE_LABEL[s.role]}</span>
+                  </div>
+                ))}
+              </div>
+            </article>
+
+            <article className="card cp-settings-section">
+              {sectionHead(
+                'Booking preferences',
+                'Defaults used when staff create appointments.',
+              )}
+              <div className="cp-settings-form">
+                {field(
+                  'slot',
+                  'Default slot length',
+                  <select
+                    id="slot"
+                    value={bookingDraft.slotMinutes}
+                    onChange={(e) => {
+                      setBookingDraft((d) => ({
+                        ...d,
+                        slotMinutes: Number(e.target.value),
+                      }));
+                      setSaved(null);
+                    }}
+                    className="control"
+                  >
+                    {[15, 20, 30, 45, 60].map((m) => (
+                      <option key={m} value={m}>
+                        {m} minutes
+                      </option>
+                    ))}
+                  </select>,
+                )}
+                {field(
+                  'lead',
+                  'Send reminders',
+                  <select
+                    id="lead"
+                    value={bookingDraft.reminderLeadHours}
+                    onChange={(e) => {
+                      setBookingDraft((d) => ({
+                        ...d,
+                        reminderLeadHours: Number(e.target.value),
+                      }));
+                      setSaved(null);
+                    }}
+                    className="control"
+                  >
+                    {[12, 24, 48, 72].map((h) => (
+                      <option key={h} value={h}>
+                        {h} hours ahead
+                      </option>
+                    ))}
+                  </select>,
+                )}
+              </div>
+              <div className={ACTION_ROW}>
+                <button type="button" className="primary pressable" onClick={saveBooking}>
+                  Save preferences
+                </button>
+              </div>
+            </article>
+          </>
+        ) : null}
+
+        <article className="card cp-settings-section" id="settings-security">
+          {sectionHead(
+            'Account & security',
+            'Review the access state for your account.',
+            <Icon name="shield" size={20} />,
+          )}
+          <div className="cp-account-facts">
+            <div className="cp-account-fact">
+              <span>Role</span>
+              <strong>{roleLabel}</strong>
             </div>
-          ))}
-        </div>
-        <div className="pt-3">
-          <SecondaryButton
-            label="Reset to defaults"
-            compact
-            onClick={resetPrefs}
-          />
-        </div>
-        <p className="t-footnote pt-2" style={{ color: 'var(--muted)' }}>
-          Scoped to your role — types you switch off are hidden in the
-          notification center.
-        </p>
-      </div>
-
-      <SectionHeader title="Account & security" icon="lock" id="security" />
-      <div className={`${CARD_PAD}`}>
-        <RowList>
-          <DataRow
-            icon="person"
-            title={profile.name}
-            subtitle={`${ACCESS_ROLE_LABEL[role]} · Signed in on this device`}
-            label={`Signed in as ${profile.name}, ${ACCESS_ROLE_LABEL[role]}`}
-            trailing={<span className="hidden min-[560px]:block"><Chip label={ACCESS_ROLE_LABEL[role]} compact /></span>}
-            wrapTitle
-          />
-        </RowList>
-        <div className="flex flex-col gap-2 pt-3">
-          <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="pw-current">
-            Current password
-          </label>
-          <input
-            id="pw-current"
-            type="password"
-            autoComplete="current-password"
-            value={pwCurrent}
-            onChange={(e) => setPwCurrent(e.target.value)}
-            className="t-body min-h-[48px] px-3 outline-none"
-            style={inputStyle}
-          />
-          <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="pw-new">
-            New password
-          </label>
-          <input
-            id="pw-new"
-            type="password"
-            autoComplete="new-password"
-            value={pw1}
-            onChange={(e) => setPw1(e.target.value)}
-            className="t-body min-h-[48px] px-3 outline-none"
-            style={inputStyle}
-          />
-          <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="pw-confirm">
-            Confirm new password
-          </label>
-          <input
-            id="pw-confirm"
-            type="password"
-            autoComplete="new-password"
-            value={pw2}
-            onChange={(e) => setPw2(e.target.value)}
-            className="t-body min-h-[48px] px-3 outline-none"
-            style={inputStyle}
-          />
+            <div className="cp-account-fact">
+              <span>Access</span>
+              <strong>Active</strong>
+            </div>
+            <div className="cp-account-fact">
+              <span>Sign-in</span>
+              <strong>Password sign-in</strong>
+            </div>
+            <div className="cp-account-fact">
+              <span>Session</span>
+              <strong>Signed in on this device</strong>
+            </div>
+          </div>
+          <div className="cp-profile-form">
+            {field(
+              'pw-current',
+              'Current password',
+              <input
+                id="pw-current"
+                type="password"
+                autoComplete="current-password"
+                value={pwCurrent}
+                onChange={(e) => setPwCurrent(e.target.value)}
+                className="control"
+              />,
+              true,
+            )}
+            {field(
+              'pw-new',
+              'New password',
+              <input
+                id="pw-new"
+                type="password"
+                autoComplete="new-password"
+                value={pw1}
+                onChange={(e) => setPw1(e.target.value)}
+                className="control"
+              />,
+            )}
+            {field(
+              'pw-confirm',
+              'Confirm new password',
+              <input
+                id="pw-confirm"
+                type="password"
+                autoComplete="new-password"
+                value={pw2}
+                onChange={(e) => setPw2(e.target.value)}
+                className="control"
+              />,
+            )}
+          </div>
           {pwError ? (
-            <p className="t-footnote" role="alert" style={{ color: 'var(--red)' }}>
+            <p className="pt-2 text-[11px]" role="alert" style={{ color: 'var(--red)' }}>
               {pwError}
             </p>
           ) : null}
           {pwMsg ? (
-            <p className="t-footnote" role="status" style={{ color: 'var(--muted)' }}>
+            <p className="pt-2 text-[11px]" role="status" style={{ color: 'var(--muted)' }}>
               {pwMsg}
             </p>
           ) : null}
-          <div className="pt-1">
-            <PrimaryButton
-              label="Change password"
-              compact
+          <div className={ACTION_ROW}>
+            <button
+              type="button"
+              className="primary pressable"
               onClick={() => void changePassword()}
-            />
+            >
+              Change password
+            </button>
           </div>
-        </div>
-        <p className="t-footnote pt-2" style={{ color: 'var(--muted)' }}>
-          Changing your password signs out your other sessions.
-        </p>
-        <div className="pt-3">
-          <SecondaryButton
-            label="Sign out"
-            icon="logout"
-            compact
-            onClick={() => void signOut()}
-          />
-        </div>
-      </div>
-
-      {isAdmin ? (
-        <>
-          <SectionHeader title="Clinic profile" icon="pin" />
-          <div className={`${CARD_PAD}`}>
-            <div className="flex flex-col gap-2">
-              {(
-                [
-                  ['name', 'Clinic name'],
-                  ['phone', 'Phone'],
-                  ['address', 'Address'],
-                  ['hours', 'Opening hours'],
-                ] as const
-              ).map(([key, label]) => (
-                <div key={key} className="flex flex-col gap-1 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-2">
-                  <label
-                    className="text-[11px] font-[720] text-[var(--muted)] min-[560px]:w-24 min-[560px]:shrink-0"
-                    htmlFor={`clinic-${key}`}
-                  >
-                    {label}
-                  </label>
-                  <input
-                    id={`clinic-${key}`}
-                    type="text"
-                    value={clinicDraft[key]}
-                    onChange={(e) => {
-                      setClinicDraft((d) => ({ ...d, [key]: e.target.value }));
-                      setSaved(null);
-                    }}
-                    className="t-body min-h-[48px] min-w-0 flex-1 px-3 outline-none"
-                    style={inputStyle}
-                  />
-                </div>
-              ))}
-              <div className="pt-1">
-                <PrimaryButton
-                  label="Save clinic profile"
-                  compact
-                  onClick={saveClinic}
-                />
-              </div>
-            </div>
+          <p className="mt-3 text-[10px]" style={{ color: 'var(--muted)' }}>
+            Changing your password signs out your other sessions. For password
+            or sign-in help, contact your clinic admin.
+          </p>
+          <div className={ACTION_ROW}>
+            <button
+              type="button"
+              className="secondary pressable"
+              onClick={() => void signOut()}
+            >
+              Sign out of this session
+            </button>
           </div>
+        </article>
 
-          <SectionHeader title="Booking preferences" icon="calendar" />
-          <div className={`${CARD_PAD}`}>
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-2">
-                <label className="text-[11px] font-[720] text-[var(--muted)] min-[560px]:w-24 min-[560px]:shrink-0" htmlFor="slot">
-                  Slot length
-                </label>
-                <select
-                  id="slot"
-                  value={bookingDraft.slotMinutes}
-                  onChange={(e) => {
-                    setBookingDraft((d) => ({
-                      ...d,
-                      slotMinutes: Number(e.target.value),
-                    }));
-                    setSaved(null);
-                  }}
-                  className="t-body min-h-[48px] min-w-0 flex-1 px-3 outline-none"
-                  style={inputStyle}
-                >
-                  {[15, 20, 30, 45, 60].map((m) => (
-                    <option key={m} value={m}>
-                      {m} minutes
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex items-center gap-2">
-                <label className="text-[11px] font-[720] text-[var(--muted)] min-[560px]:w-24 min-[560px]:shrink-0" htmlFor="lead">
-                  Reminders
-                </label>
-                <select
-                  id="lead"
-                  value={bookingDraft.reminderLeadHours}
-                  onChange={(e) => {
-                    setBookingDraft((d) => ({
-                      ...d,
-                      reminderLeadHours: Number(e.target.value),
-                    }));
-                    setSaved(null);
-                  }}
-                  className="t-body min-h-[48px] min-w-0 flex-1 px-3 outline-none"
-                  style={inputStyle}
-                >
-                  {[12, 24, 48].map((h) => (
-                    <option key={h} value={h}>
-                      {h} hours before
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="pt-1">
-                <PrimaryButton
-                  label="Save preferences"
-                  compact
-                  onClick={saveBooking}
-                />
-              </div>
-            </div>
-          </div>
-
-          <SectionHeader
-            title="Team"
-            icon="person"
-            actionLabel="Manage team"
-            actionHref="/admin/team"
-          />
-          <RowList>
-            {staff.map((s) => (
-              <DataRow
-                key={s.id}
-                icon="person"
-                title={s.name}
-                subtitle={`${ROLE_LABEL[s.role]} · ${s.contact}`}
-                label={`${s.name}, ${ROLE_LABEL[s.role]}`}
-                trailing={<span className="hidden min-[560px]:block"><Chip label={ROLE_LABEL[s.role]} compact /></span>}
-              />
-            ))}
-          </RowList>
-
-          <SectionHeader
-            title="Access & roles"
-            icon="shield"
-            actionLabel="Role editor"
-            actionHref="/admin/roles"
-          />
-          <div className={`${CARD_PAD}`}>
-            <p className="t-body">
-              Admin: {userName} — this role cannot be transferred.
+        <article className="card cp-settings-section wide">
+          {sectionHead('About', 'CarePaws staff dashboard information.')}
+          <div className="cp-about-row">
+            <p>
+              A shared workspace for managing appointments, triage reviews,
+              customer conversations, clinic orders, inventory, reminders, and
+              daily operations.
             </p>
-            <p className="t-footnote pt-1" style={{ color: 'var(--muted)' }}>
-              There is exactly one admin account. The admin role can never be
-              granted, demoted, or deactivated. Use the role editor to change
-              what Doctor and Staff &amp; Groomer can do.
-            </p>
+            <span className="cp-version">Version 1.0.0</span>
           </div>
-        </>
-      ) : null}
-
-      <SectionHeader title="About" icon="info" />
-      <div className={`${CARD_PAD}`}>
-        <p className="t-body">CarePaws Staff Dashboard</p>
-        <p className="t-footnote pt-1" style={{ color: 'var(--muted)' }}>
-          Version 1.0.0
-        </p>
+        </article>
       </div>
 
       {error ? (
-        <p
-          className="t-body pt-2"
-          role="alert"
-          style={{ color: 'var(--red)' }}
-        >
+        <p className="pt-3 text-[12px]" role="alert" style={{ color: 'var(--red)' }}>
           {error}
         </p>
       ) : null}
       {saved ? (
         <p
-          className="t-body flex items-center gap-2 pt-2"
+          className="flex items-center gap-2 pt-3 text-[12px]"
           role="status"
           style={{ color: 'var(--green)' }}
         >

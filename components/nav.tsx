@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Icon } from './ui/icons';
 import { Avatar } from './ui';
-import { ThemeToggle } from './theme';
 import SearchBar from './SearchBar';
 import type { SearchEntry } from '@/lib/search';
 import {
@@ -49,6 +48,34 @@ function RoleChip({ user, compact = false }: { user: DemoUser; compact?: boolean
   );
 }
 
+export interface NavCounts {
+  /** HTML #requestNavCount — unresolved booking requests visible to the role. */
+  requests: number;
+  /** HTML #triageNavCount — triage cases awaiting review. */
+  triage: number;
+  /** HTML #inboxNavCount — threads with a New badge. */
+  inbox: number;
+  /** HTML #taskNavCount — open My work items for the role. */
+  tasks: number;
+  /** HTML #noticeNavCount — unread notifications. */
+  notifications: number;
+}
+
+const COUNT_BY_HREF: Record<string, { key: keyof NavCounts; label: (n: number) => string }> = {
+  '/appointments': { key: 'requests', label: (n) => `${n} pending request${n === 1 ? '' : 's'}` },
+  '/triage': { key: 'triage', label: (n) => `${n} awaiting review` },
+  '/inbox': { key: 'inbox', label: (n) => `${n} unread` },
+  '/my-work': { key: 'tasks', label: (n) => `${n} open` },
+  '/notifications': { key: 'notifications', label: (n) => `${n} unread` },
+};
+
+/** HTML sidebar wording where the route label differs (mobile keeps the
+ *  short HTML mobile-nav label, e.g. "Check-in"). */
+const SIDEBAR_LABEL: Record<string, string> = {
+  '/checkin': 'Check-in & waiting',
+  '/my-work': 'My work',
+};
+
 function NavLink({
   item,
   pathname,
@@ -62,16 +89,26 @@ function NavLink({
 }) {
   const active = isActive(pathname, item.href);
   if (vertical) {
+    const countLabel =
+      count !== undefined && count > 0
+        ? (COUNT_BY_HREF[item.href]?.label(count) ?? `${count}`)
+        : undefined;
     return (
       <Link
         href={item.href}
         aria-current={active ? 'page' : undefined}
+        aria-label={
+          countLabel ? `${SIDEBAR_LABEL[item.href] ?? item.label}, ${countLabel}` : undefined
+        }
+        title={SIDEBAR_LABEL[item.href] ?? item.label}
         className={`cp-nav-btn pressable${active ? ' active' : ''}`}
       >
         <Icon name={item.icon} size={20} />
-        <span className="cp-nav-text min-w-0 truncate">{item.label}</span>
+        <span className="cp-nav-text min-w-0 truncate">
+          {SIDEBAR_LABEL[item.href] ?? item.label}
+        </span>
         {count !== undefined && count > 0 ? (
-          <span className="cp-nav-count" aria-label={`${count} unread`}>
+          <span className="cp-nav-count" aria-hidden="true">
             {count > 99 ? '99+' : count}
           </span>
         ) : null}
@@ -189,7 +226,7 @@ const NAV_SECTIONS = [
   { key: 'plan', heading: 'Plan & review' },
 ] as const;
 
-export function SideNav({ user, unreadCount, navItems }: { user: DemoUser; unreadCount: number; navItems: NavItem[] }) {
+export function SideNav({ user, counts, navItems }: { user: DemoUser; counts: NavCounts; navItems: NavItem[] }) {
   const pathname = usePathname();
   // Computed server-side in the shell layout: can() reads the roles-editor
   // overrides from the server store; the client bundle's seed copy would
@@ -197,14 +234,16 @@ export function SideNav({ user, unreadCount, navItems }: { user: DemoUser; unrea
   const items = navItems;
   const main = items.filter((it) => !it.section);
   const adminItems = items.filter((it) => it.section === 'admin');
-  const countFor = (it: NavItem) =>
-    it.href === '/notifications' ? unreadCount : undefined;
+  const countFor = (it: NavItem) => {
+    const entry = COUNT_BY_HREF[it.href];
+    return entry ? counts[entry.key] : undefined;
+  };
   return (
     <nav aria-label="Dashboard" className="hidden md:block">
       <div className="cp-sidebar">
         <div className="cp-clinic">
-          <strong>CarePaws Staff</strong>
-          <span>Pet Care Veterinary Clinic</span>
+          <strong>CarePaws Veterinary Clinic</strong>
+          <span>Mon–Sat · 9:00 AM–6:00 PM</span>
         </div>
         <div className="cp-side-nav">
           {NAV_SECTIONS.map(({ key, heading }) => {
@@ -228,7 +267,7 @@ export function SideNav({ user, unreadCount, navItems }: { user: DemoUser; unrea
           ) : null}
           {adminItems.length > 0 ? (
             <div className="cp-nav-group">
-              <p className="cp-nav-label">Admin</p>
+              <p className="cp-nav-label">Administration</p>
               {adminItems.map((it) => (
                 <NavLink key={it.href} item={it} pathname={pathname} vertical count={countFor(it)} />
               ))}
@@ -248,8 +287,9 @@ export function SideNav({ user, unreadCount, navItems }: { user: DemoUser; unrea
   );
 }
 
-/** Desktop topbar inside <main> — HTML .topbar: search (max 340px),
- *  undo, then bell + theme toggle in .top-meta.
+/** Desktop topbar inside <main> — HTML .topbar: search (max 340px)
+ *  + undo. The bell stays in .top-meta (no Notifications nav item in
+ *  this build, so it is the only entry); theme lives in Settings.
  *  key={pathname} remounts search on navigation, closing the dropdown. */
 export function DesktopTopBar({ unreadCount, searchEntries }: { unreadCount: number; searchEntries: SearchEntry[] }) {
   const pathname = usePathname();
@@ -261,7 +301,6 @@ export function DesktopTopBar({ unreadCount, searchEntries }: { unreadCount: num
       <UndoLastChangeButton />
       <div className="cp-top-meta">
         <BellLink unreadCount={unreadCount} />
-        <ThemeToggle />
       </div>
     </header>
   );

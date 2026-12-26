@@ -1,7 +1,8 @@
 import { pageGate } from '@/lib/page-gate';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
-import { getActiveTeamMembers, getStaff, getThread, getThreadMessages } from '@/lib/data';
+import { getActiveTeamMembers, getStaff, getThread, getThreadMessages, getThreads } from '@/lib/data';
+import { InboxShell } from '../inbox-shell';
 import { ThreadView } from './thread-view';
 
 // The thread view reads the clinic's current open state at request time,
@@ -16,12 +17,15 @@ export default async function ThreadPage({ params }: { params: Promise<{ id: str
   const thread = getThread(id);
   if (!thread) notFound();
   return (
-    <ThreadView
-      threadId={id}
-      initialThread={thread}
-      initialMessages={getThreadMessages(id)}
-      staff={getStaff()}
-      activeStaff={getActiveTeamMembers()}
-    />
+    <InboxShell threads={getThreads()} activeId={id} mode="thread">
+      <ThreadView
+        key={id}
+        threadId={id}
+        initialThread={thread}
+        initialMessages={getThreadMessages(id)}
+        staff={getStaff()}
+        activeStaff={getActiveTeamMembers()}
+      />
+    </InboxShell>
   );
 }

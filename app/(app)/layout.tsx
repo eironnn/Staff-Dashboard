@@ -3,7 +3,14 @@ import { UndoProvider } from '@/components/UndoProvider';
 import { getCurrentDemoUser } from '@/lib/session';
 import { unreadNotificationCount, visibleNav } from '@/lib/access';
 import { buildSearchEntries } from '@/lib/search';
-import { getLastChange } from '@/lib/data';
+import {
+  getActiveAppointments,
+  getLastChange,
+  getServices,
+  getThreads,
+  getTriageQueue,
+} from '@/lib/data';
+import { tasksFor } from './my-work/tasks';
 
 // Dashboard shell (route group `(app)`): /login renders without this chrome.
 // The role cookie is request-time data, so this segment is allowed to block
@@ -18,8 +25,27 @@ import { getLastChange } from '@/lib/data';
 export const instant = false;
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  // getCurrentDemoUser hydrates the read store from the API first, so the
+  // sync getters below serve live data (no lib/remote.ts change needed).
   const user = await getCurrentDemoUser();
   const unread = unreadNotificationCount(user.role, user.staffId);
+  // HTML nav count pills, computed from the hydrated getters with the
+  // HTML semantics: unresolved request cards visible to the role
+  // (Staff & Groomer never sees clinical requests), open triage cards,
+  // threads carrying a New badge, open My work items, unread notices.
+  const servicesById = new Map(getServices().map((s) => [s.id, s]));
+  const counts = {
+    requests: getActiveAppointments().filter(
+      (a) =>
+        a.status === 'requestPending' &&
+        (user.role !== 'staffGroomer' ||
+          servicesById.get(a.serviceId)?.role === 'groomer'),
+    ).length,
+    triage: getTriageQueue().filter((t) => t.reviewStatus === 'new').length,
+    inbox: getThreads().filter((t) => t.unread).length,
+    tasks: tasksFor(user.role).length,
+    notifications: unread,
+  };
   // Phase B: role-filtered search index, built per request from seed
   // getters and passed as plain props to both client search bars.
   const searchEntries = buildSearchEntries(user.role);
@@ -32,7 +58,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <UndoProvider initialLast={lastChange ? { label: lastChange.label } : null}>
       <div className="min-h-dvh md:grid md:grid-cols-[76px_minmax(0,1fr)] lg:grid-cols-[248px_minmax(0,1fr)]">
-        <SideNav user={user} unreadCount={unread} navItems={navItems} />
+        <SideNav user={user} counts={counts} navItems={navItems} />
         <div className="min-w-0">
           <TopBar user={user} unreadCount={unread} searchEntries={searchEntries} />
           <main className="cp-main">

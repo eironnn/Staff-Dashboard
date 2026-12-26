@@ -48,6 +48,7 @@ export function AcceptInviteForm({ token }: { token: string }) {
   }
 
   return (
+    <>
     <form
       onSubmit={(e) => void submit(e)}
       className="login-form"
@@ -65,7 +66,7 @@ export function AcceptInviteForm({ token }: { token: string }) {
           onChange={(e) => setPassword(e.target.value)}
           className="control"
         />
-        <span className="t-caption">At least 8 characters.</span>
+        <span style={{ fontSize: 10 }}>At least 8 characters.</span>
       </label>
       <label className="field" htmlFor="accept-confirm">
         Confirm password
@@ -80,11 +81,6 @@ export function AcceptInviteForm({ token }: { token: string }) {
           className="control"
         />
       </label>
-      {error ? (
-        <p className="login-error" role="alert">
-          {error}
-        </p>
-      ) : null}
       <button
         type="submit"
         disabled={busy}
@@ -94,5 +90,9 @@ export function AcceptInviteForm({ token }: { token: string }) {
         {busy ? 'Joining…' : 'Set password and join'}
       </button>
     </form>
+    <p className="login-error" role="alert" aria-live="polite">
+      {error}
+    </p>
+    </>
   );
 }
