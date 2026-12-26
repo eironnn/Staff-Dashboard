@@ -235,8 +235,8 @@ describe('refund restocks and posts to Billing; undo reverses it', () => {
     expect(getOrder('o1').status).toBe('cancelled');
     expect(getProduct('pr3').stock).toBe(afterPickupPr3 + 2);
     expect(__store.refunds.length).toBe(refundsBefore + 1);
-    expect(r.refund.amount).toBe(total);
-    expect(r.refund.orderId).toBe('o1');
+    expect(r.refund!.amount).toBe(total);
+    expect(r.refund!.orderId).toBe('o1');
     const back = await undoCancelOrder('o1');
     expect(back.ok).toBe(true);
     if (!back.ok) throw new Error('expected ok');
@@ -248,13 +248,13 @@ describe('refund restocks and posts to Billing; undo reverses it', () => {
   it('cancelling a paid order posts a refund but does not restock (nothing left the shelf)', async () => {
     const before = getProduct('pr3').stock;
     const r = await cancelOrder('o1');
-    expect(r.refund.amount).toBe(orderTotal(getOrder('o1')));
+    expect(r.refund!.amount).toBe(orderTotal(getOrder('o1')));
     expect(getProduct('pr3').stock).toBe(before);
     const back = await undoCancelOrder('o1');
     expect(back.ok).toBe(true);
     if (!back.ok) throw new Error('expected ok');
     expect(back.order.status).toBe('paid');
-    expect(__store.refunds.some((x) => x.id === r.refund.id)).toBe(false);
+    expect(__store.refunds.some((x) => x.id === r.refund!.id)).toBe(false);
   });
 });
 

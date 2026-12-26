@@ -21,6 +21,7 @@ function order(overrides: Record<string, unknown> = {}) {
     id: 'o1', placedAt: new Date('2026-10-06T14:12:00Z'), status: 'PAID',
     pickupCode: 'PC-4820', method: 'GCash', previousStatus: null,
     cancelPreviousStatus: null, cancelRestocked: false, cancelRefundId: null,
+    clientId: null, clientName: null, paidAt: null,
     createdAt: new Date(), updatedAt: new Date(),
     lines: [
       { id: 'ol1', orderId: 'o1', productId: 'pr3', qty: 2, unitPriceCentavos: 32000 },
@@ -35,16 +36,40 @@ function makeService() {
     order: {
       findUnique: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),
+      findFirst: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockImplementation(({ data }) =>
+        Promise.resolve(order({
+          id: 'o-new', status: data.status, pickupCode: data.pickupCode,
+          method: data.method, clientId: data.clientId,
+          clientName: data.clientName,
+          lines: data.lines.create.map((l: object, i: number) => ({
+            id: `ol-new-${i}`, orderId: 'o-new', ...l,
+          })),
+        }))),
+      delete: jest.fn().mockResolvedValue({}),
       update: jest.fn().mockImplementation(({ where, data }) =>
         Promise.resolve(order({ id: where.id, ...data }))),
     },
+    client: {
+      findUnique: jest.fn().mockImplementation(({ where }) =>
+        Promise.resolve(
+          where.id === 'c1' ? { id: 'c1', name: 'Maria Clara' } : null,
+        )),
+    },
     product: {
       findUnique: jest.fn().mockImplementation(({ where }) =>
-        Promise.resolve({
-          id: where.id,
-          name: where.id === 'pr3' ? 'Freeze-dried Chicken Treats' : 'Kitten Food',
-          stock: where.id === 'pr3' ? 24 : 2,
-        })),
+        Promise.resolve(
+          where.id === 'nope'
+            ? null
+            : {
+                id: where.id,
+                name: where.id === 'pr3' ? 'Freeze-dried Chicken Treats' : 'Kitten Food',
+                stock: where.id === 'pr3' ? 24 : 2,
+                priceCentavos: where.id === 'pr3' ? 32000 : 28500,
+                restricted: where.id === 'pr-restricted',
+                signoffById: null,
+              },
+        )),
       update: jest.fn().mockImplementation(({ where, data }) =>
         Promise.resolve({ id: where.id, ...data })),
     },
@@ -66,10 +91,11 @@ function makeService() {
     checkStockCrossing: jest.fn().mockResolvedValue(undefined),
     checkStockCrossingSafe: jest.fn().mockResolvedValue(undefined),
   });
+  const notif = notifications();
   return {
-    service: new OrdersService(prisma as never, audit as never, notifications() as never),
+    service: new OrdersService(prisma as never, audit as never, notif as never),
     prisma: prisma as Record<string, Record<string, jest.Mock>>,
-    audit,
+    audit, notifications: notif,
   };
 }
 
@@ -199,9 +225,9 @@ describe('order cancel/refund (admin only)', () => {
     expect(result.order.status).toBe('CANCELLED');
     expect(result.order.cancelPreviousStatus).toBe('PAID');
     expect(result.order.cancelRestocked).toBe(false);
-    expect(result.refund.amountCentavos).toBe(149500);
-    expect(result.refund.amount).toBe(1495);
-    expect(result.refund.by).toBe('Joanne');
+    expect(result.refund!.amountCentavos).toBe(149500);
+    expect(result.refund!.amount).toBe(1495);
+    expect(result.refund!.by).toBe('Joanne');
     expect(prisma.product.update).not.toHaveBeenCalled();
 
     prisma.order.findUnique.mockResolvedValue(order({ status: 'CANCELLED' }));
@@ -252,5 +278,103 @@ describe('order cancel/refund (admin only)', () => {
       ok: false,
       error: 'That order could not be found.',
     });
+  });
+
+  it('create derives prices server-side, merges lines, checks stock, no deduction', async () => {
+    const { service, prisma, audit, notifications } = makeService();
+    const r = await service.create(staffGroomer, {
+      clientId: 'c1',
+      lines: [
+        { productId: 'pr3', qty: 1 },
+        { productId: 'pr3', qty: 2 },
+        { productId: 'pr2', qty: 2 },
+      ],
+    });
+    expect(r.order.status).toBe('PENDING_PAYMENT');
+    expect(r.order.clientName).toBe('Maria Clara');
+    expect(r.order.pickupCode).toMatch(/^PC-\d{4}$/);
+    // 3 x 32000 + 2 x 28500, from product rows — never client-sent.
+    expect(r.order.totalCentavos).toBe(153000);
+    expect(prisma.product.update).not.toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'Created order' }), expect.anything(),
+    );
+    expect(notifications.emit).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'order-awaiting-payment' }),
+      expect.anything(),
+    );
+  });
+
+  it('create rejects over-stock, restricted-without-signoff, unknown ids, bad qty', async () => {
+    const { service, prisma } = makeService();
+    await expect(service.create(admin, {
+      lines: [{ productId: 'pr2', qty: 3 }],
+    })).rejects.toThrow('Only 2 × Kitten Food in stock.');
+    await expect(service.create(admin, {
+      lines: [{ productId: 'pr-restricted', qty: 1 }],
+    })).rejects.toThrow(/restricted and needs a vet sign-off/);
+    await expect(service.create(admin, {
+      lines: [{ productId: 'nope', qty: 1 }],
+    })).rejects.toThrow('Unknown product nope.');
+    await expect(service.create(admin, {
+      clientId: 'nope', lines: [{ productId: 'pr3', qty: 1 }],
+    })).rejects.toThrow('Unknown client nope.');
+    await expect(service.create(admin, {
+      lines: [{ productId: 'pr3', qty: 0 }],
+    })).rejects.toThrow(/whole numbers between 1 and 1000/);
+    await expect(service.create(admin, { lines: [] }))
+      .rejects.toThrow('Add at least one product');
+    expect(prisma.order.create).not.toHaveBeenCalled();
+  });
+
+  it('recordPayment moves PENDING_PAYMENT -> PAID, allowlist + undo', async () => {
+    const { service, prisma } = makeService();
+    prisma.order.findUnique.mockResolvedValue(
+      order({ status: 'PENDING_PAYMENT' }),
+    );
+    const r = await service.recordPayment(staffGroomer, 'o1', 'gcash');
+    expect(r.order.status).toBe('PAID');
+    expect(r.order.method).toBe('GCash');
+    expect(r.order.paidAt).toBeInstanceOf(Date);
+    expect(prisma.product.update).not.toHaveBeenCalled();
+    await expect(service.recordPayment(admin, 'o1', 'bitcoin'))
+      .rejects.toThrow('Pick a payment method.');
+    prisma.order.findUnique.mockResolvedValue(order({ status: 'PAID' }));
+    await expect(service.recordPayment(admin, 'o1', 'cash'))
+      .rejects.toThrow('cannot take payment from PAID');
+    // Undo requires a recorded payment stamp.
+    await expect(service.unrecordPayment(admin, 'o1'))
+      .rejects.toThrow('no recorded payment to undo');
+    prisma.order.findUnique.mockResolvedValue(
+      order({ status: 'PAID', paidAt: new Date() }),
+    );
+    const back = await service.unrecordPayment(admin, 'o1');
+    expect(back.order.status).toBe('PENDING_PAYMENT');
+    expect(back.order.paidAt).toBeNull();
+  });
+
+  it('pickup refuses unpaid orders; delete only unpaid (undo of create)', async () => {
+    const { service, prisma } = makeService();
+    prisma.order.findUnique.mockResolvedValue(
+      order({ status: 'PENDING_PAYMENT' }),
+    );
+    await expect(service.verifyPickup(admin, 'o1', 'PC-4820'))
+      .rejects.toThrow('Record payment before pickup.');
+    await expect(service.deleteOrder(admin, 'o1'))
+      .resolves.toEqual({ ok: true, id: 'o1' });
+    prisma.order.findUnique.mockResolvedValue(order({ status: 'PAID' }));
+    await expect(service.deleteOrder(admin, 'o1'))
+      .rejects.toThrow(/cannot be deleted from PAID/);
+  });
+
+  it('cancelling an unpaid order posts no refund', async () => {
+    const { service, prisma } = makeService();
+    prisma.order.findUnique.mockResolvedValue(
+      order({ status: 'PENDING_PAYMENT' }),
+    );
+    const r = await service.cancel(admin, 'o1');
+    expect(r.refund).toBeNull();
+    expect(r.order.status).toBe('CANCELLED');
+    expect(prisma.refund.create).not.toHaveBeenCalled();
   });
 });

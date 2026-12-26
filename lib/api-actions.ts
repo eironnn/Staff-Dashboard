@@ -33,6 +33,7 @@ import {
   type MessageTemplate,
   type NotificationKind,
   type Order,
+  type OrderInput,
   type Owner,
   type PaymentMethod,
   type Pet,
@@ -762,6 +763,67 @@ interface StockAdjustment {
   qty: number;
 }
 
+export async function createOrder(
+  input: OrderInput,
+): Promise<Result<{ order: Order }>> {
+  return result(async () => {
+    const body: Row = { lines: input.lines };
+    if (input.clientId) body.clientId = input.clientId;
+    const r = await apiPost<Row>('/orders', body);
+    const order = mapOrder(r.order);
+    recordInverse(
+      `Order ${order.pickupCode} created.`,
+      'deleteOrder',
+      [order.id],
+      'createOrder',
+      [order.id],
+    );
+    refresh('/orders');
+    return { ok: true, order };
+  });
+}
+
+export async function recordOrderPayment(
+  id: string,
+  method: PaymentMethod,
+): Promise<Result<{ order: Order }>> {
+  return result(async () => {
+    const r = await apiPost<Row>(`/orders/${id}/record-payment`, { method });
+    const order = mapOrder(r.order);
+    recordInverse(
+      `Order ${order.pickupCode} paid.`,
+      'unrecordOrderPayment',
+      [id],
+      'recordOrderPayment',
+      [id],
+    );
+    refresh('/orders');
+    refresh('/billing');
+    return { ok: true, order };
+  });
+}
+
+export async function unrecordOrderPayment(
+  id: string,
+): Promise<Result<{ order: Order }>> {
+  return result(async () => {
+    const r = await apiPost<Row>(`/orders/${id}/unrecord-payment`);
+    refresh('/orders');
+    refresh('/billing');
+    return { ok: true, order: mapOrder(r.order) };
+  });
+}
+
+export async function deleteOrder(
+  id: string,
+): Promise<Result<Record<never, never>>> {
+  return result(async () => {
+    await apiDelete(`/orders/${id}`);
+    refresh('/orders');
+    return { ok: true };
+  });
+}
+
 export async function advanceOrder(id: string): Promise<{
   order: Order;
   deducted: StockAdjustment[];
@@ -815,7 +877,7 @@ export async function undoPickupOrder(id: string): Promise<{
 
 export async function cancelOrder(
   id: string,
-): Promise<{ refund: Refund; order: Order }> {
+): Promise<{ refund: Refund | null; order: Order }> {
   const r = await apiPost<Row>(`/orders/${id}/cancel`);
   recordInverse(
     'Order cancelled and refunded.',
@@ -827,7 +889,7 @@ export async function cancelOrder(
   refresh('/orders');
   refresh('/inventory');
   refresh('/billing');
-  return { refund: mapRefund(r.refund), order: mapOrder(r.order) };
+  return { refund: r.refund ? mapRefund(r.refund) : null, order: mapOrder(r.order) };
 }
 
 export async function undoCancelOrder(

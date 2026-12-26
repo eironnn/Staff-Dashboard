@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsEnum,
   IsInt,
@@ -195,4 +196,45 @@ export class MarkInvoicePaidDto {
   @IsString()
   @MaxLength(16)
   method?: string;
+}
+
+/** One staff-created order line: product + qty only. Prices are always
+ *  derived server-side from the product row — a client-sent price or
+ *  total is rejected by the whitelist pipe. */
+export class CreateOrderLineDto {
+  @IsString()
+  @MaxLength(64)
+  productId!: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  qty!: number;
+}
+
+/**
+ * createOrder(input): optional client, 1–50 lines. The order starts
+ * PENDING_PAYMENT; payment is recorded separately (recordPayment) so
+ * the state machine stays PENDING_PAYMENT -> PAID -> PREPARING ->
+ * READY_FOR_PICKUP -> PICKED_UP, stock deducting only at pickup.
+ */
+export class CreateOrderDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  clientId?: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => CreateOrderLineDto)
+  lines!: CreateOrderLineDto[];
+}
+
+/** recordOrderPayment(id, method): allowlisted in the service. */
+export class RecordOrderPaymentDto {
+  @IsString()
+  @MaxLength(16)
+  method!: string;
 }

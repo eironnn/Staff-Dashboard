@@ -381,7 +381,7 @@ export default function BillingScreen({
   // (the order is back in its pre-cancel status by then).
   const cancelOrderRefundAgain = async (r: Refund) => {
     const res = await cancelOrder(r.orderId);
-    setRefunds((prev) => [...prev, res.refund]);
+    if (res.refund) setRefunds((prev) => [...prev, res.refund as Refund]);
   };
 
   const doCloseDay = async () => {

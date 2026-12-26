@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { getOrders, getProducts } from '@/lib/data';
+import { getOrders, getOwners, getProducts } from '@/lib/data';
 import { can } from '@/lib/access';
 import { pageGate } from '@/lib/page-gate';
 import { getCurrentDemoUser } from '@/lib/session';
@@ -21,6 +21,7 @@ export default async function OrdersPage() {
       <OrdersScreen
         initialOrders={getOrders()}
         products={getProducts()}
+        owners={getOwners()}
         canCancelRefund={can(user.role, 'ordersCancelRefund')}
       />
     </Suspense>

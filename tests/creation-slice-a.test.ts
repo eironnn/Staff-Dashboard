@@ -5,11 +5,25 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   demoUserForRole,
+  getOrders,
+  getOwners,
   getPets,
+  getProduct,
   getTriageQueue,
+  orderTotal,
   setCurrentUserSeed,
 } from '@/lib/data';
-import { createTriageCase, deleteTriageCase } from '@/lib/actions';
+import {
+  cancelOrder,
+  createOrder,
+  createTriageCase,
+  deleteOrder,
+  deleteTriageCase,
+  recordOrderPayment,
+  undoCancelOrder,
+  unrecordOrderPayment,
+  verifyPickupCode,
+} from '@/lib/actions';
 
 describe('createTriageCase', () => {
   beforeEach(() => setCurrentUserSeed(demoUserForRole('vet')));
@@ -72,5 +86,86 @@ describe('createTriageCase', () => {
         urgency: 'low',
       }),
     ).rejects.toThrow(/Not permitted/);
+  });
+});
+
+describe('createOrder + recordOrderPayment', () => {
+  beforeEach(() => setCurrentUserSeed(demoUserForRole('staffGroomer')));
+
+  it('creates a pending-payment order with catalog prices, no stock move', async () => {
+    const stockBefore = getProduct('pr3').stock;
+    const client = getOwners()[0];
+    const r = await createOrder({
+      clientId: client.id,
+      lines: [
+        { productId: 'pr3', qty: 1 },
+        { productId: 'pr3', qty: 1 },
+      ],
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.order.status).toBe('pendingPayment');
+    expect(r.order.clientName).toBe(client.name);
+    expect(r.order.pickupCode).toMatch(/^PC-\d{4}$/);
+    expect(orderTotal(r.order)).toBe(2 * getProduct('pr3').price);
+    expect(getProduct('pr3').stock).toBe(stockBefore);
+    expect(getOrders().some((o) => o.id === r.order.id)).toBe(true);
+
+    // Pickup is refused until payment is recorded.
+    await expect(
+      verifyPickupCode(r.order.id, r.order.pickupCode),
+    ).rejects.toThrow('Record payment before pickup.');
+
+    const paid = await recordOrderPayment(r.order.id, 'gcash');
+    expect(paid.ok).toBe(true);
+    if (!paid.ok) return;
+    expect(paid.order.status).toBe('paid');
+    expect(paid.order.method).toBe('GCash');
+    expect(paid.order.paidAt).toBeTruthy();
+    expect(getProduct('pr3').stock).toBe(stockBefore);
+
+    // Second payment refused; undo returns to pending, then delete.
+    await expect(recordOrderPayment(r.order.id, 'cash')).resolves.toMatchObject({
+      ok: false,
+    });
+    const back = await unrecordOrderPayment(r.order.id);
+    expect(back.ok && back.order.status).toBe('pendingPayment');
+    const del = await deleteOrder(r.order.id);
+    expect(del.ok).toBe(true);
+    expect(getOrders().some((o) => o.id === r.order.id)).toBe(false);
+  });
+
+  it('rejects over-stock, restricted, unknown and bad-qty lines', async () => {
+    await expect(
+      createOrder({ lines: [{ productId: 'pr4', qty: 1 }] }),
+    ).resolves.toMatchObject({ ok: false }); // pr4 stock 0
+    await expect(
+      createOrder({ lines: [{ productId: 'pr6', qty: 1 }] }),
+    ).resolves.toMatchObject({ ok: false }); // restricted, no sign-off
+    await expect(
+      createOrder({ lines: [{ productId: 'nope', qty: 1 }] }),
+    ).resolves.toMatchObject({ ok: false });
+    await expect(
+      createOrder({ clientId: 'nope', lines: [{ productId: 'pr3', qty: 1 }] }),
+    ).resolves.toMatchObject({ ok: false });
+    await expect(
+      createOrder({ lines: [{ productId: 'pr3', qty: 0 }] }),
+    ).resolves.toMatchObject({ ok: false });
+    await expect(createOrder({ lines: [] })).resolves.toMatchObject({
+      ok: false,
+    });
+  });
+
+  it('cancelling an unpaid order posts no refund (admin)', async () => {
+    const r = await createOrder({ lines: [{ productId: 'pr3', qty: 1 }] });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    setCurrentUserSeed(demoUserForRole('admin'));
+    const cancelled = await cancelOrder(r.order.id);
+    expect(cancelled.refund).toBeNull();
+    expect(cancelled.order.status).toBe('cancelled');
+    const back = await undoCancelOrder(r.order.id);
+    expect(back.ok && back.order.status).toBe('pendingPayment');
+    await deleteOrder(r.order.id);
   });
 });

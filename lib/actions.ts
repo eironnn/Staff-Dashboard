@@ -25,6 +25,7 @@ import {
   getThreadsAssignedTo,
   LEAVE_KIND_LABEL,
   NOTIFICATION_KINDS,
+  PAYMENT_METHOD_LABEL,
   nowManilaISO,
   petCode,
   QUEUE_STAGE_LABEL,
@@ -46,6 +47,7 @@ import {
   type MessageTemplate,
   type NotificationKind,
   type Order,
+  type OrderInput,
   type Owner,
   type PaymentMethod,
   type PermissionOverrides,
@@ -531,7 +533,7 @@ export interface StockAdjustment {
 const orderPickupPrev = new Map<string, string>();
 const orderCancelSnap = new Map<
   string,
-  { prevStatus: string; refundId: string; restocked: boolean }
+  { prevStatus: string; refundId?: string; restocked: boolean }
 >();
 
 /**
@@ -574,6 +576,156 @@ function restockOrderLines(orderId: string): StockAdjustment[] {
 /** Advance an order one step: paid → preparing → readyForPickup → pickedUp.
  * Reaching pickedUp deducts stock (same as verifyPickupCode). Returns the
  * deduction summary so the UI can name the stock update. */
+let orderSeq = 0;
+
+function newSeedPickupCode(): string {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const code = `PC-${String(Math.floor(Math.random() * 10000)).padStart(4, '0')}`;
+    const clash = __store.orders.some(
+      (o) =>
+        o.pickupCode === code &&
+        o.status !== 'pickedUp' &&
+        o.status !== 'cancelled',
+    );
+    if (!clash) return code;
+  }
+  throw new Error('Could not assign a pickup code — try again.');
+}
+
+/**
+ * Create a pickup order at the counter. Prices derive from product
+ * rows; stock is checked, never deducted (pickup deducts). Starts
+ * pendingPayment. Undo deletes the unpaid order.
+ */
+async function seed_createOrder(
+  input: OrderInput,
+): Promise<{ ok: true; order: Order } | { ok: false; error: string }> {
+  await requireCapability('ordersAdvance');
+  if (!input.lines?.length)
+    return { ok: false, error: 'Add at least one product to the order.' };
+  const client = input.clientId
+    ? __store.owners.find((o) => o.id === input.clientId)
+    : undefined;
+  if (input.clientId && !client)
+    return { ok: false, error: `Unknown client ${input.clientId}.` };
+  const merged = new Map<string, number>();
+  for (const line of input.lines) {
+    if (!Number.isInteger(line.qty) || line.qty < 1 || line.qty > 1000) {
+      return {
+        ok: false,
+        error: 'Quantities must be whole numbers between 1 and 1000.',
+      };
+    }
+    merged.set(line.productId, (merged.get(line.productId) ?? 0) + line.qty);
+  }
+  const lines: Order['lines'] = [];
+  for (const [productId, qty] of merged) {
+    const product = __store.products.find((x) => x.id === productId);
+    if (!product) return { ok: false, error: `Unknown product ${productId}.` };
+    if (product.restricted && !product.signoff) {
+      return {
+        ok: false,
+        error: `${product.name} is restricted and needs a vet sign-off in Inventory before it can be sold.`,
+      };
+    }
+    if (qty > product.stock) {
+      return { ok: false, error: `Only ${product.stock} × ${product.name} in stock.` };
+    }
+    lines.push({ productId, qty, unitPrice: product.price });
+  }
+  const order: Order = {
+    id: `o-new-${++orderSeq}`,
+    placedAt: nowManilaISO(),
+    lines,
+    status: 'pendingPayment',
+    pickupCode: newSeedPickupCode(),
+    method: 'Cash',
+    clientId: client?.id,
+    clientName: client?.name,
+  };
+  __store.orders.unshift(order);
+  recordInverse(
+    `Order ${order.pickupCode} created.`,
+    'deleteOrder',
+    [order.id],
+    'createOrder',
+    [order.id],
+  );
+  refresh('/orders');
+  return { ok: true, order: { ...order } };
+}
+
+/** Record payment: pendingPayment -> paid, method allowlisted. */
+async function seed_recordOrderPayment(
+  id: string,
+  method: PaymentMethod,
+): Promise<{ ok: true; order: Order } | { ok: false; error: string }> {
+  await requireCapability('ordersAdvance');
+  const label = PAYMENT_METHOD_LABEL[method];
+  if (!label) return { ok: false, error: 'Pick a payment method.' };
+  let o: Order;
+  try {
+    o = getOrder(id);
+  } catch {
+    return { ok: false, error: `Unknown order ${id}` };
+  }
+  if (o.status !== 'pendingPayment') {
+    return { ok: false, error: `Order ${id} cannot take payment from ${o.status}` };
+  }
+  o.status = 'paid';
+  o.method = label;
+  o.paidAt = nowManilaISO();
+  recordInverse(
+    `Order ${o.pickupCode} paid.`,
+    'unrecordOrderPayment',
+    [id],
+    'recordOrderPayment',
+    [id],
+  );
+  refresh('/orders');
+  refresh('/billing');
+  return { ok: true, order: { ...o } };
+}
+
+/** Undo a recorded payment: paid (with paidAt) -> pendingPayment. */
+async function seed_unrecordOrderPayment(
+  id: string,
+): Promise<{ ok: true; order: Order } | { ok: false; error: string }> {
+  await requireCapability('ordersAdvance');
+  let o: Order;
+  try {
+    o = getOrder(id);
+  } catch {
+    return { ok: false, error: `Unknown order ${id}` };
+  }
+  if (o.status !== 'paid' || !o.paidAt) {
+    return { ok: false, error: `Order ${id} has no recorded payment to undo.` };
+  }
+  o.status = 'pendingPayment';
+  delete o.paidAt;
+  refresh('/orders');
+  refresh('/billing');
+  return { ok: true, order: { ...o } };
+}
+
+/** Delete an unpaid order — the Undo path of createOrder. */
+async function seed_deleteOrder(
+  id: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  await requireCapability('ordersAdvance');
+  const i = __store.orders.findIndex((o) => o.id === id);
+  if (i < 0) return { ok: false, error: `Unknown order ${id}` };
+  if (__store.orders[i].status !== 'pendingPayment') {
+    return {
+      ok: false,
+      error: `Order ${id} cannot be deleted from ${__store.orders[i].status}; cancel it instead.`,
+    };
+  }
+  __store.orders.splice(i, 1);
+  refresh('/orders');
+  return { ok: true };
+}
+
 async function seed_advanceOrder(id: string): Promise<{
   order: Order;
   deducted: StockAdjustment[];
@@ -637,6 +789,9 @@ async function seed_verifyPickupCode(
   if (o.status === 'pickedUp' || o.status === 'cancelled') {
     throw new Error(`Order ${id} is already ${o.status}`);
   }
+  if (o.status === 'pendingPayment') {
+    throw new Error('Record payment before pickup.');
+  }
   if (code.trim().toUpperCase() !== o.pickupCode.toUpperCase()) {
     throw new Error('That code does not match this order.');
   }
@@ -679,7 +834,7 @@ async function seed_undoPickupOrder(id: string): Promise<{
  * posted to Billing's refund history for the order total, so Billing
  * totals move with the order.
  */
-async function seed_cancelOrder(id: string): Promise<{ refund: Refund; order: Order }> {
+async function seed_cancelOrder(id: string): Promise<{ refund: Refund | null; order: Order }> {
   await requireCapability('ordersCancelRefund');
   const o = getOrder(id);
   if (o.status === 'cancelled') {
@@ -690,16 +845,20 @@ async function seed_cancelOrder(id: string): Promise<{ refund: Refund; order: Or
   const restocked = wasPickedUp ? restockOrderLines(id).length > 0 : false;
   const prevStatus = o.status;
   o.status = 'cancelled';
-  const refund: Refund = {
-    id: `rf-${id}-${__store.refunds.length + 1}`,
-    orderId: id,
-    amount: o.lines.reduce((s, l) => s + l.qty * l.unitPrice, 0),
-    reason: `Order ${id} cancelled and refunded`,
-    at: nowManilaISO(),
-    by: me.name,
-  };
-  __store.refunds.push(refund);
-  orderCancelSnap.set(id, { prevStatus, refundId: refund.id, restocked });
+  // An unpaid order was never charged: no refund record.
+  const refund: Refund | null =
+    prevStatus === 'pendingPayment'
+      ? null
+      : {
+          id: `rf-${id}-${__store.refunds.length + 1}`,
+          orderId: id,
+          amount: o.lines.reduce((s, l) => s + l.qty * l.unitPrice, 0),
+          reason: `Order ${id} cancelled and refunded`,
+          at: nowManilaISO(),
+          by: me.name,
+        };
+  if (refund) __store.refunds.push(refund);
+  orderCancelSnap.set(id, { prevStatus, refundId: refund?.id, restocked });
   recordInverse('Order cancelled and refunded.', 'undoCancelOrder', [id], 'cancelOrder', [id]);
   refresh('/orders');
   refresh('/inventory');
@@ -3261,6 +3420,8 @@ const LAST_CHANGE_REVERSES: Record<
   deleteStaffReply,
   undoRescheduleBooking,
   advanceOrder,
+  deleteOrder,
+  unrecordOrderPayment,
   stepBackOrder,
   undoPickupOrder,
   undoCancelOrder,
@@ -3401,6 +3562,18 @@ export async function createTriageCase(...args: Parameters<typeof seed_createTri
 }
 export async function deleteTriageCase(...args: Parameters<typeof seed_deleteTriageCase>): ReturnType<typeof seed_deleteTriageCase> {
   return seedMode() ? seed_deleteTriageCase(...args) : (apiActions.deleteTriageCase as typeof seed_deleteTriageCase)(...args);
+}
+export async function createOrder(...args: Parameters<typeof seed_createOrder>): ReturnType<typeof seed_createOrder> {
+  return seedMode() ? seed_createOrder(...args) : (apiActions.createOrder as typeof seed_createOrder)(...args);
+}
+export async function recordOrderPayment(...args: Parameters<typeof seed_recordOrderPayment>): ReturnType<typeof seed_recordOrderPayment> {
+  return seedMode() ? seed_recordOrderPayment(...args) : (apiActions.recordOrderPayment as typeof seed_recordOrderPayment)(...args);
+}
+export async function unrecordOrderPayment(...args: Parameters<typeof seed_unrecordOrderPayment>): ReturnType<typeof seed_unrecordOrderPayment> {
+  return seedMode() ? seed_unrecordOrderPayment(...args) : (apiActions.unrecordOrderPayment as typeof seed_unrecordOrderPayment)(...args);
+}
+export async function deleteOrder(...args: Parameters<typeof seed_deleteOrder>): ReturnType<typeof seed_deleteOrder> {
+  return seedMode() ? seed_deleteOrder(...args) : (apiActions.deleteOrder as typeof seed_deleteOrder)(...args);
 }
 export async function advanceOrder(...args: Parameters<typeof seed_advanceOrder>): ReturnType<typeof seed_advanceOrder> {
   return seedMode() ? seed_advanceOrder(...args) : (apiActions.advanceOrder as typeof seed_advanceOrder)(...args);

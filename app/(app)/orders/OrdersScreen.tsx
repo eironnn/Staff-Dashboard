@@ -9,20 +9,27 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   ORDER_STATUS_LABEL,
+  PAYMENT_METHOD_LABEL,
   formatDateTime,
   orderTotal,
   peso,
   productPhoto,
   type Order,
   type OrderStatus,
+  type Owner,
+  type PaymentMethod,
   type Product,
 } from '@/lib/data';
 import {
   advanceOrder,
   cancelOrder,
+  createOrder,
+  deleteOrder,
+  recordOrderPayment,
   stepBackOrder,
   undoCancelOrder,
   undoPickupOrder,
+  unrecordOrderPayment,
   verifyPickupCode,
 } from '@/lib/actions';
 import {
@@ -35,10 +42,14 @@ import { UndoToast } from '@/components/UndoToast';
 import {
   BADGE,
   BADGE_TONE,
+  CARD_PAD,
   HERO,
   HERO_SUB,
   HERO_TITLE,
   REQUEST_CARD,
+  SECTION_HEAD,
+  SECTION_SUB,
+  SECTION_TITLE,
   SNAPSHOT,
 } from '@/components/ui/html';
 
@@ -79,6 +90,7 @@ function OrderCard({
   products,
   canCancelRefund,
   onChanged,
+  onRemoved,
   onToast,
 }: {
   o: Order;
@@ -86,10 +98,12 @@ function OrderCard({
   /** Admin-only (ordersCancelRefund), computed server-side. */
   canCancelRefund: boolean;
   onChanged: (next: Order) => void;
+  onRemoved: (id: string) => void;
   onToast: (message: string, undo: () => Promise<void>) => void;
 }) {
   const [code, setCode] = useState('');
-  const [panel, setPanel] = useState<'none' | 'verify' | 'refund'>('none');
+  const [panel, setPanel] = useState<'none' | 'verify' | 'refund' | 'pay'>('none');
+  const [payMethod, setPayMethod] = useState<PaymentMethod>('cash');
   const [refundReason, setRefundReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -139,6 +153,7 @@ function OrderCard({
             </h3>
             <p className="mb-0 mt-[7px] text-[11px] text-[var(--muted)]">
               {o.method} order · {formatDateTime(o.placedAt)}
+              {o.clientName ? ` · ${o.clientName}` : ''}
             </p>
           </div>
         </div>
@@ -192,6 +207,30 @@ function OrderCard({
       </div>
 
       <div className="mt-3 flex flex-wrap gap-[7px]">
+        {o.status === 'pendingPayment' ? (
+          <PrimaryButton
+            label="Record payment"
+            disabled={busy}
+            onClick={() => setPanel(panel === 'pay' ? 'none' : 'pay')}
+          />
+        ) : null}
+        {o.status === 'pendingPayment' ? (
+          <SecondaryButton
+            label="Delete unpaid order"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setError(null);
+              const r = await deleteOrder(o.id);
+              setBusy(false);
+              if (!r.ok) {
+                setError(r.error);
+                return;
+              }
+              onRemoved(o.id);
+            }}
+          />
+        ) : null}
         {advanceable ? (
           <PrimaryButton
             label={NEXT_LABEL[o.status]!}
@@ -250,6 +289,42 @@ function OrderCard({
         ) : null}
       </div>
 
+      {o.status === 'pendingPayment' && panel === 'pay' ? (
+        <div className="mt-3 flex flex-col gap-2 border-t border-[var(--line)] pt-3 min-[621px]:flex-row min-[621px]:items-end">
+          <label className={FIELD10} htmlFor={`pay-${o.id}`} style={{ flex: '0 1 220px' }}>
+            Payment method · {peso(orderTotal(o))}
+            <select
+              id={`pay-${o.id}`}
+              value={payMethod}
+              onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}
+              className={CONTROL15}
+              aria-label="Payment method"
+            >
+              {(Object.keys(PAYMENT_METHOD_LABEL) as PaymentMethod[]).map((m) => (
+                <option key={m} value={m}>
+                  {PAYMENT_METHOD_LABEL[m]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <PrimaryButton
+            label="Confirm payment"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                const r = await recordOrderPayment(o.id, payMethod);
+                if (!r.ok) throw new Error(r.error);
+                onToast(`Payment recorded for order ${o.pickupCode}.`, async () => {
+                  const back = await unrecordOrderPayment(o.id);
+                  if (back.ok) onChanged(back.order);
+                });
+                setPanel('none');
+                return r.order;
+              }, 'Payment recorded — order is paid.')
+            }
+          />
+        </div>
+      ) : null}
       {verifiable && panel === 'verify' ? (
         <div className="mt-3 flex flex-col gap-2 border-t border-[var(--line)] pt-3 min-[621px]:flex-row min-[621px]:items-end">
           <label className={FIELD10} htmlFor={`pickup-${o.id}`}>
@@ -342,13 +417,176 @@ function OrderCard({
 // Phase B focus landing (?focus=<orderId> from global search): the row is
 // highlighted and scrolled into view. The list is NOT filtered — it is
 // short, and the highlight alone lands the user on the order.
+interface DraftLine {
+  productId: string;
+  qty: number;
+}
+
+/** New-order form: client (optional) + product/qty lines. Prices shown
+ *  are the catalog prices; the server locks them at creation. The order
+ *  starts pending payment — record payment on its card. */
+function NewOrderForm({
+  products,
+  owners,
+  onCreated,
+}: {
+  products: Product[];
+  owners: Owner[];
+  onCreated: (o: Order) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [clientId, setClientId] = useState('');
+  const [lines, setLines] = useState<DraftLine[]>([{ productId: '', qty: 1 }]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const total = lines.reduce((sum, l) => {
+    const p = products.find((x) => x.id === l.productId);
+    return sum + (p ? p.price * (l.qty || 0) : 0);
+  }, 0);
+
+  async function submit() {
+    const chosen = lines.filter((l) => l.productId);
+    if (chosen.length === 0) {
+      setError('Add at least one product to the order.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const r = await createOrder({
+      clientId: clientId || undefined,
+      lines: chosen,
+    });
+    setBusy(false);
+    if (!r.ok) {
+      setError(r.error);
+      return;
+    }
+    onCreated(r.order);
+    setLines([{ productId: '', qty: 1 }]);
+    setClientId('');
+    setOpen(false);
+  }
+
+  if (!open) {
+    return (
+      <div className="mb-4">
+        <PrimaryButton label="New order" onClick={() => setOpen(true)} />
+      </div>
+    );
+  }
+  return (
+    <article className={`${CARD_PAD} mb-4`} aria-label="New order">
+      <div className={SECTION_HEAD}>
+        <div>
+          <h2 className={SECTION_TITLE}>New order</h2>
+          <p className={SECTION_SUB}>
+            Prices lock from Inventory at creation. Stock drops at pickup,
+            not now. Record payment on the order card next.
+          </p>
+        </div>
+      </div>
+      <div className="flex flex-col gap-3">
+        <label className={FIELD10} htmlFor="order-client">
+          Client (optional)
+          <select
+            id="order-client"
+            value={clientId}
+            onChange={(e) => setClientId(e.target.value)}
+            className={CONTROL15}
+            aria-label="Client for the new order"
+          >
+            <option value="">Walk-in (no client)</option>
+            {owners.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {lines.map((line, i) => (
+          <div key={i} className="flex flex-col gap-2 min-[621px]:flex-row min-[621px]:items-end">
+            <label className={FIELD10} htmlFor={`order-product-${i}`}>
+              Product
+              <select
+                id={`order-product-${i}`}
+                value={line.productId}
+                onChange={(e) =>
+                  setLines((prev) =>
+                    prev.map((l, j) => (j === i ? { ...l, productId: e.target.value } : l)),
+                  )
+                }
+                className={CONTROL15}
+                aria-label={`Product ${i + 1}`}
+              >
+                <option value="">Choose a product…</option>
+                {products.map((p) => (
+                  <option key={p.id} value={p.id} disabled={p.stock <= 0}>
+                    {p.name} · {peso(p.price)} · {p.stock} in stock
+                    {p.restricted && !p.signoff ? ' · needs vet sign-off' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={FIELD10} style={{ flex: '0 1 120px' }} htmlFor={`order-qty-${i}`}>
+              Qty
+              <input
+                id={`order-qty-${i}`}
+                type="number"
+                min={1}
+                max={1000}
+                value={line.qty}
+                onChange={(e) =>
+                  setLines((prev) =>
+                    prev.map((l, j) =>
+                      j === i ? { ...l, qty: Number(e.target.value) } : l,
+                    ),
+                  )
+                }
+                className={CONTROL15}
+                aria-label={`Quantity ${i + 1}`}
+              />
+            </label>
+            {lines.length > 1 ? (
+              <SecondaryButton
+                label="Remove line"
+                onClick={() => setLines((prev) => prev.filter((_, j) => j !== i))}
+              />
+            ) : null}
+          </div>
+        ))}
+        <div className="flex flex-wrap items-center gap-[7px]">
+          <SecondaryButton
+            label="Add another product"
+            onClick={() => setLines((prev) => [...prev, { productId: '', qty: 1 }])}
+          />
+          <span className="text-[11px] font-[800] text-[var(--title)]">
+            Total {peso(total)}
+          </span>
+        </div>
+        {error ? (
+          <p className="m-0 text-[11px] font-[700] text-[var(--red)]" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap gap-[7px]">
+          <PrimaryButton label="Create order" onClick={submit} disabled={busy} />
+          <SecondaryButton label="Cancel" onClick={() => setOpen(false)} disabled={busy} />
+        </div>
+      </div>
+    </article>
+  );
+}
+
 export default function OrdersScreen({
   initialOrders,
   products,
+  owners,
   canCancelRefund,
 }: {
   initialOrders: Order[];
   products: Product[];
+  owners: Owner[];
   canCancelRefund: boolean;
 }) {
   const [orders, setOrders] = useState<Order[]>(initialOrders);
@@ -406,6 +644,20 @@ export default function OrdersScreen({
           </span>
         ))}
       </div>
+      <NewOrderForm
+        products={products}
+        owners={owners}
+        onCreated={(o) => {
+          setOrders((prev) => [o, ...prev]);
+          setToast({
+            message: `Order ${o.pickupCode} created — record payment to proceed.`,
+            undo: async () => {
+              const r = await deleteOrder(o.id);
+              if (r.ok) setOrders((prev) => prev.filter((x) => x.id !== o.id));
+            },
+          });
+        }}
+      />
       <div className="grid gap-[10px]">
         {orders.map((o, i) => (
           <FadeIn key={o.id} index={i}>
@@ -418,6 +670,9 @@ export default function OrdersScreen({
                 products={products}
                 canCancelRefund={canCancelRefund}
                 onChanged={updateOrder}
+                onRemoved={(id) =>
+                  setOrders((prev) => prev.filter((x) => x.id !== id))
+                }
                 onToast={(message, undo) => setToast({ message, undo })}
               />
             </div>

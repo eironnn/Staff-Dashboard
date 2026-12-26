@@ -100,7 +100,7 @@ describe('order board actions', () => {
     // posts a refund instead of rejecting.
     const r = await cancelOrder('o2');
     expect(getOrder('o2').status).toBe('cancelled');
-    expect(r.refund.orderId).toBe('o2');
+    expect(r.refund!.orderId).toBe('o2');
     await expect(cancelOrder('o2')).rejects.toThrow(); // already cancelled
   });
 });

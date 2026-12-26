@@ -11,7 +11,9 @@ import {
   NotificationsService, type NotificationDb,
 } from '../comms/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { randomInt } from 'crypto';
 import { centavosToPesos } from './money';
+import type { CreateOrderDto } from './dto';
 
 /** Frontend ORDER_FLOW: the only advance path. PENDING_PAYMENT and
  *  CANCELLED sit outside it and cannot advance/step back. */
@@ -45,6 +47,19 @@ interface StockTx {
 
 const ORDER_INCLUDE = { lines: true } as const;
 
+/** Payment method allowlist: frontend label keyed by accepted input. */
+const PAYMENT_METHOD_LABEL: Record<string, string> = {
+  cash: 'Cash',
+  card: 'Card',
+  gcash: 'GCash',
+  CASH: 'Cash',
+  CARD: 'Card',
+  GCASH: 'GCash',
+  Cash: 'Cash',
+  Card: 'Card',
+  GCash: 'GCash',
+};
+
 /**
  * Orders — parity with the frontend advanceOrder / stepBackOrder /
  * verifyPickupCode / undoPickupOrder / cancelOrder / undoCancelOrder
@@ -77,6 +92,266 @@ export class OrdersService {
 
   async get(id: string) {
     return this.mapOrder(await this.mustFind(id));
+  }
+
+  /**
+   * Create a pickup order at the counter. ordersAdvance (all roles,
+   * override-denial respected). Prices lock from the product rows in
+   * centavos; client-sent totals never reach here (DTO whitelist).
+   * Stock is checked but NOT deducted — deduction stays at pickup, so
+   * an unpaid/cancelled order never moves inventory. Restricted
+   * products need a vet sign-off on file before they can be sold.
+   * Duplicate product lines merge before the stock check.
+   */
+  async create(actor: AuthenticatedUser, dto: CreateOrderDto) {
+    await assertCapability(
+      this.prisma, actor, 'ordersAdvance',
+      'Orders are not available for your role.',
+    );
+    if (!dto.lines?.length) {
+      throw new BadRequestException('Add at least one product to the order.');
+    }
+    let client: { id: string; name: string } | null = null;
+    if (dto.clientId) {
+      client = await this.prisma.client.findUnique({
+        where: { id: dto.clientId },
+        select: { id: true, name: true },
+      });
+      if (!client) {
+        throw new NotFoundException(`Unknown client ${dto.clientId}.`);
+      }
+    }
+    const merged = new Map<string, number>();
+    for (const line of dto.lines) {
+      if (!Number.isInteger(line.qty) || line.qty < 1 || line.qty > 1000) {
+        throw new BadRequestException(
+          'Quantities must be whole numbers between 1 and 1000.',
+        );
+      }
+      merged.set(line.productId, (merged.get(line.productId) ?? 0) + line.qty);
+    }
+    const lines: { productId: string; qty: number; unitPriceCentavos: number }[] = [];
+    for (const [productId, qty] of merged) {
+      const product = await this.prisma.product.findUnique({
+        where: { id: productId },
+      });
+      if (!product) {
+        throw new NotFoundException(`Unknown product ${productId}.`);
+      }
+      if (product.restricted && !product.signoffById) {
+        throw new BadRequestException(
+          `${product.name} is restricted and needs a vet sign-off in Inventory before it can be sold.`,
+        );
+      }
+      if (qty > product.stock) {
+        throw new BadRequestException(
+          `Only ${product.stock} × ${product.name} in stock.`,
+        );
+      }
+      lines.push({ productId, qty, unitPriceCentavos: product.priceCentavos });
+    }
+    const pickupCode = await this.newPickupCode();
+    const order = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.order.create({
+        data: {
+          status: 'PENDING_PAYMENT',
+          pickupCode,
+          method: 'Cash',
+          clientId: client?.id ?? null,
+          clientName: client?.name ?? null,
+          lines: { create: lines },
+        },
+        include: ORDER_INCLUDE,
+      });
+      await this.audit.record(
+        {
+          actorId: actor.id,
+          actorName: actor.name,
+          action: 'Created order',
+          target: created.id,
+          detail:
+            `Order ${created.id} (${pickupCode}) created by ${actor.name}` +
+            `${client ? ` for ${client.name}` : ''}; awaiting payment.`,
+        },
+        tx,
+      );
+      await this.notifications.emit(
+        {
+          kind: 'ORDER',
+          title: `Order ${pickupCode} awaiting payment`,
+          body:
+            `Order ${created.id} was created by ${actor.name}` +
+            `${client ? ` for ${client.name}` : ''} and is awaiting payment.`,
+          href: '/orders',
+          actorId: actor.id,
+          sourceRef: `order:${created.id}`,
+          event: 'order-awaiting-payment',
+          dedupeKey: `order:${created.id}:awaiting-payment`,
+        },
+        tx,
+      );
+      return created;
+    });
+    return { order: this.mapOrder(order as OrderRow) };
+  }
+
+  /**
+   * Record payment: PENDING_PAYMENT -> PAID with an allowlisted
+   * method. Amount is the server-derived order total — the client
+   * sends only the method. No stock movement (pickup deducts).
+   */
+  async recordPayment(actor: AuthenticatedUser, id: string, methodInput: string) {
+    await assertCapability(
+      this.prisma, actor, 'ordersAdvance',
+      'Orders are not available for your role.',
+    );
+    const method = PAYMENT_METHOD_LABEL[methodInput ?? ''];
+    if (!method) throw new BadRequestException('Pick a payment method.');
+    const order = await this.mustFind(id);
+    if (order.status !== 'PENDING_PAYMENT') {
+      throw new BadRequestException(
+        `Order ${id} cannot take payment from ${order.status}`,
+      );
+    }
+    const totalCentavos = order.lines.reduce(
+      (sum, l) => sum + l.qty * l.unitPriceCentavos, 0,
+    );
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.order.update({
+        where: { id },
+        data: { status: 'PAID', method, paidAt: new Date() },
+        include: ORDER_INCLUDE,
+      });
+      await this.audit.record(
+        {
+          actorId: actor.id,
+          actorName: actor.name,
+          action: 'Recorded order payment',
+          target: id,
+          detail:
+            `Order ${id} paid via ${method} ` +
+            `(${centavosToPesos(totalCentavos)} pesos) by ${actor.name}.`,
+        },
+        tx,
+      );
+      await this.notifications.retract(
+        { dedupeKey: `order:${id}:awaiting-payment` }, tx,
+      );
+      await this.notifications.emit(
+        {
+          kind: 'ORDER',
+          title: `Order ${order.pickupCode} paid`,
+          body: `Order ${id} was paid via ${method}; recorded by ${actor.name}.`,
+          href: '/orders',
+          actorId: actor.id,
+          sourceRef: `order:${id}`,
+          event: 'order-paid',
+          dedupeKey: `order:${id}:paid`,
+        },
+        tx,
+      );
+      return row;
+    });
+    return { order: this.mapOrder(updated as OrderRow) };
+  }
+
+  /** Undo a recorded payment: PAID (with paidAt) -> PENDING_PAYMENT. */
+  async unrecordPayment(actor: AuthenticatedUser, id: string) {
+    await assertCapability(
+      this.prisma, actor, 'ordersAdvance',
+      'Orders are not available for your role.',
+    );
+    const order = await this.mustFind(id);
+    if (order.status !== 'PAID' || !order.paidAt) {
+      throw new BadRequestException(
+        `Order ${id} has no recorded payment to undo.`,
+      );
+    }
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.order.update({
+        where: { id },
+        data: { status: 'PENDING_PAYMENT', paidAt: null },
+        include: ORDER_INCLUDE,
+      });
+      await this.audit.record(
+        {
+          actorId: actor.id,
+          actorName: actor.name,
+          action: 'Undid order payment',
+          target: id,
+          detail: `Order ${id} returned to awaiting payment by ${actor.name}.`,
+        },
+        tx,
+      );
+      await this.notifications.retract({ dedupeKey: `order:${id}:paid` }, tx);
+      await this.notifications.emit(
+        {
+          kind: 'ORDER',
+          title: `Order ${order.pickupCode} awaiting payment`,
+          body: `Order ${id} payment was undone by ${actor.name}; awaiting payment again.`,
+          href: '/orders',
+          actorId: actor.id,
+          sourceRef: `order:${id}`,
+          event: 'order-awaiting-payment',
+          dedupeKey: `order:${id}:awaiting-payment`,
+        },
+        tx,
+      );
+      return row;
+    });
+    return { order: this.mapOrder(updated as OrderRow) };
+  }
+
+  /**
+   * Delete an unpaid order — the Undo path of create. Paid or further
+   * orders go through cancel/refund (Admin) instead.
+   */
+  async deleteOrder(actor: AuthenticatedUser, id: string) {
+    await assertCapability(
+      this.prisma, actor, 'ordersAdvance',
+      'Orders are not available for your role.',
+    );
+    const order = await this.mustFind(id);
+    if (order.status !== 'PENDING_PAYMENT') {
+      throw new BadRequestException(
+        `Order ${id} cannot be deleted from ${order.status}; cancel it instead.`,
+      );
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.order.delete({ where: { id } });
+      await this.audit.record(
+        {
+          actorId: actor.id,
+          actorName: actor.name,
+          action: 'Deleted order',
+          target: id,
+          detail: `Unpaid order ${id} deleted by ${actor.name} (undo of create).`,
+        },
+        tx,
+      );
+      await this.notifications.retract(
+        { dedupeKey: `order:${id}:awaiting-payment` }, tx,
+      );
+    });
+    return { ok: true as const, id };
+  }
+
+  /** PC-XXXX pickup code, unique among open orders. */
+  private async newPickupCode(): Promise<string> {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const code = `PC-${String(randomInt(0, 10000)).padStart(4, '0')}`;
+      const clash = await this.prisma.order.findFirst({
+        where: {
+          pickupCode: code,
+          status: { notIn: ['PICKED_UP', 'CANCELLED'] },
+        },
+        select: { id: true },
+      });
+      if (!clash) return code;
+    }
+    throw new BadRequestException(
+      'Could not assign a pickup code — try again.',
+    );
   }
 
   /** advanceOrder: PAID -> PREPARING -> READY_FOR_PICKUP -> PICKED_UP. */
@@ -159,6 +434,9 @@ export class OrdersService {
     if (order.status === 'PICKED_UP' || order.status === 'CANCELLED') {
       throw new BadRequestException(`Order ${id} is already ${order.status}`);
     }
+    if (order.status === 'PENDING_PAYMENT') {
+      throw new BadRequestException('Record payment before pickup.');
+    }
     if (code.trim().toUpperCase() !== order.pickupCode.toUpperCase()) {
       throw new BadRequestException('That code does not match this order.');
     }
@@ -224,25 +502,30 @@ export class OrdersService {
       0,
     );
     const wasPickedUp = order.status === 'PICKED_UP';
+    // An unpaid order was never charged, so cancelling it posts no
+    // refund — only paid orders refund.
+    const wasPaid = order.status !== 'PENDING_PAYMENT';
     const result = await this.prisma.$transaction(async (tx) => {
       const restocked = wasPickedUp
         ? (await this.restock(tx, order.lines, actor.id)).length > 0
         : false;
-      const refund = await tx.refund.create({
-        data: {
-          orderId: id,
-          amountCentavos,
-          reason: `Order ${id} cancelled and refunded`,
-          by: actor.name,
-        },
-      });
+      const refund = wasPaid
+        ? await tx.refund.create({
+            data: {
+              orderId: id,
+              amountCentavos,
+              reason: `Order ${id} cancelled and refunded`,
+              by: actor.name,
+            },
+          })
+        : null;
       const updated = await tx.order.update({
         where: { id },
         data: {
           status: 'CANCELLED',
           cancelPreviousStatus: order.status,
           cancelRestocked: restocked,
-          cancelRefundId: refund.id,
+          cancelRefundId: refund?.id ?? null,
         },
         include: ORDER_INCLUDE,
       });
@@ -252,7 +535,9 @@ export class OrdersService {
           actorName: actor.name,
           action: 'Cancelled order',
           target: id,
-          detail: `Order ${id} cancelled and refunded by ${actor.name}${restocked ? '; items restocked' : ''}.`,
+          detail: wasPaid
+            ? `Order ${id} cancelled and refunded by ${actor.name}${restocked ? '; items restocked' : ''}.`
+            : `Unpaid order ${id} cancelled by ${actor.name}; no refund posted.`,
         },
         tx,
       );
@@ -270,7 +555,9 @@ export class OrdersService {
         {
           kind: 'ORDER',
           title: `Order ${order.pickupCode} cancelled`,
-          body: `Order ${id} was cancelled and refunded by ${actor.name}.`,
+          body: wasPaid
+            ? `Order ${id} was cancelled and refunded by ${actor.name}.`
+            : `Unpaid order ${id} was cancelled by ${actor.name}.`,
           href: '/orders',
           actorId: actor.id,
           sourceRef: `order:${id}`,
@@ -282,10 +569,12 @@ export class OrdersService {
       return { refund, order: updated };
     });
     return {
-      refund: {
-        ...result.refund,
-        amount: centavosToPesos(result.refund.amountCentavos),
-      },
+      refund: result.refund
+        ? {
+            ...result.refund,
+            amount: centavosToPesos(result.refund.amountCentavos),
+          }
+        : null,
       order: this.mapOrder(result.order),
     };
   }

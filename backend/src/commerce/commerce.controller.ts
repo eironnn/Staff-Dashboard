@@ -1,3 +1,4 @@
+import { Throttle } from '@nestjs/throttler';
 import {
   Body,
   Controller,
@@ -14,8 +15,10 @@ import { BillingService } from './billing.service';
 import {
   AddProductDto,
   AdjustStockDto,
+  CreateOrderDto,
   CreatePurchaseOrderDto,
   MarkInvoicePaidDto,
+  RecordOrderPaymentDto,
   RestorePurchaseOrderDto,
   SignOffProductDto,
   UpdateProductDto,
@@ -194,6 +197,41 @@ export class OrdersController {
   @Get(':id')
   get(@Param('id') id: string) {
     return this.orders.get(id);
+  }
+
+  /** Create an unpaid pickup order (server-derived prices). */
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Post()
+  create(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() dto: CreateOrderDto,
+  ) {
+    return this.orders.create(actor, dto);
+  }
+
+  /** Record payment: PENDING_PAYMENT -> PAID, method allowlisted. */
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Post(':id/record-payment')
+  recordPayment(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: RecordOrderPaymentDto,
+  ) {
+    return this.orders.recordPayment(actor, id, dto.method);
+  }
+
+  @Post(':id/unrecord-payment')
+  unrecordPayment(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.orders.unrecordPayment(actor, id);
+  }
+
+  /** Undo of create: deletes an unpaid order only. */
+  @Delete(':id')
+  remove(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string) {
+    return this.orders.deleteOrder(actor, id);
   }
 
   @Post(':id/advance')

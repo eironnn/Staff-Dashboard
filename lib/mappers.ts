@@ -452,6 +452,9 @@ export function mapOrder(r: Row): Order {
     status: ORDER_STATUS[r.status] ?? (r.status as Order['status']) ?? 'paid',
     pickupCode: r.pickupCode,
     method: r.method,
+    clientId: opt(r.clientId),
+    clientName: opt(r.clientName),
+    paidAt: toManilaWallOpt(r.paidAt),
   };
 }
 

@@ -414,6 +414,7 @@ model Client {
   pets          Pet[]
   invoices      Invoice[]
   feedbacks     Feedback[]
+  orders        Order[]
 
   @@index([name])
 }
@@ -843,12 +844,17 @@ model PurchaseOrderLine {
   @@index([productId])
 }
 
-/// Customer pickup order (lib/data.ts Order). Flow: PAID -> PREPARING ->
-/// READY_FOR_PICKUP -> PICKED_UP (stock deducts at pickup, by advance or
-/// pickup-code verification). previousStatus snapshots the pre-pickup
+/// Customer pickup order (lib/data.ts Order). Flow: PENDING_PAYMENT ->
+/// PAID (record payment) -> PREPARING -> READY_FOR_PICKUP -> PICKED_UP
+/// (stock deducts at pickup, by advance or pickup-code verification —
+/// never at creation or payment). previousStatus snapshots the pre-pickup
 /// status for undo; cancelPreviousStatus/cancelRestocked/cancelRefundId
 /// snapshot a cancel so undo-cancel can reverse it exactly (the frontend
-/// keeps these in in-memory maps; the API persists them).
+/// keeps these in in-memory maps; the API persists them). clientId links
+/// the buyer when known (staff-created orders); clientName snapshots the
+/// display name so history survives client deletion. paidAt stamps the
+/// recorded payment; method stays the display label ("Cash"/"Card"/
+/// "GCash"), allowlisted server-side at payment time.
 model Order {
   id                   String      @id @default(cuid())
   placedAt             DateTime    @default(now())
@@ -856,6 +862,10 @@ model Order {
   pickupCode           String
   /// Payment method label as placed (e.g. "GCash"); free text in frontend.
   method               String
+  clientId             String?
+  client               Client?     @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  clientName           String?
+  paidAt               DateTime?
   previousStatus       OrderStatus?
   cancelPreviousStatus OrderStatus?
   cancelRestocked      Boolean     @default(false)
@@ -867,6 +877,7 @@ model Order {
 
   @@index([status])
   @@index([placedAt])
+  @@index([clientId])
 }
 
 /// One order line; unitPriceCentavos locked at placement.

@@ -587,6 +587,18 @@ export interface Order {
   status: OrderStatus;
   pickupCode: string;
   method: string;
+  /** Buyer client when known (staff-created orders). */
+  clientId?: string;
+  clientName?: string;
+  /** Asia/Manila wall-time ISO when payment was recorded. */
+  paidAt?: string;
+}
+
+/** Staff-created order payload: product + qty lines only; prices are
+ *  always derived from the product rows, never sent by the client. */
+export interface OrderInput {
+  clientId?: string;
+  lines: { productId: string; qty: number }[];
 }
 export type ReviewStatus = 'new' | 'reviewed';
 export type Verdict = 'confirmed' | 'adjusted' | 'dismissed';
