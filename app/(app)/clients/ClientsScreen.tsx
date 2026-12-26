@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
-  formatDate,
   getPet,
   outstandingTotal,
   peso,
@@ -12,30 +11,43 @@ import {
   type Species,
 } from '@/lib/data';
 import { registerClient, undoRegisterClient } from '@/lib/actions';
-import {
-  DataRow,
-  Icon,
-  PetPhoto,
-  PrimaryButton,
-  SectionHeader,
-} from '@/components/ui';
+import { Icon, PrimaryButton, SecondaryButton } from '@/components/ui';
 import { UndoToast } from '@/components/UndoToast';
-import { CARD_PAD, EMPTY_STATE, HERO_TITLE, REQUEST_CARD } from '@/components/ui/html';
+import {
+  ACTION_ROW,
+  BADGE,
+  BADGE_TONE,
+  BTN_SECONDARY,
+  CARD,
+  CONTROL,
+  EMPTY_STATE,
+  FACT,
+  FACT_LABEL,
+  FACT_VALUE,
+  FIELD,
+  HERO,
+  HERO_SUB,
+  HERO_TITLE,
+  REPLY_CHIP,
+  SECTION_HEAD,
+  SECTION_SUB,
+  SECTION_TITLE,
+  SNAPSHOT,
+} from '@/components/ui/html';
 
-// /clients — owner profiles with linked pets, visit stats, payment status,
-// search (name / pet / phone), and a register-client form with 8-second
-// Undo. All roles (plan §1.2).
-//
-// Initial seed snapshots only; the client bundle holds its own copy of the
-// seed store, so every later change comes from the server actions' return
-// values — get* is never called again after init.
+// /clients — exact-HTML view-clients: hero + "{n} client families"
+// snapshot, .inventory-tools (search max-340 + Register client),
+// collapsible .product-form register card, .client-grid of
+// .card.pad owner cards (.client-head / .client-pets reply-chips /
+// .client-stats facts / Message family). Address + species are
+// backend fields the HTML form lacks; they sit in a second form row
+// and an extra sub-line so no data is dropped. All roles.
 
 interface Toast {
   message: string;
   undo: () => Promise<void>;
 }
 
-/** Outstanding balance for one owner across the invoice list. */
 function ownerOutstanding(ownerId: string, invoices: Invoice[]): number {
   return outstandingTotal(invoices.filter((i) => i.ownerId === ownerId));
 }
@@ -58,99 +70,105 @@ function matchesQuery(o: Owner, q: string): boolean {
     .every((w) => hay.includes(w));
 }
 
-function OwnerCard({ owner, invoices }: { owner: Owner; invoices: Invoice[] }) {
+function OwnerCard({
+  owner,
+  invoices,
+  fresh,
+}: {
+  owner: Owner;
+  invoices: Invoice[];
+  fresh: boolean;
+}) {
   const due = ownerOutstanding(owner.id, invoices);
   const linkedPets = (
     owner.petSummaries ??
     owner.petIds.map((id) => ({ id, name: getPet(id)?.name, photoUrl: getPet(id)?.photoUrl }))
   ).filter((p) => p.name);
+  const initials = owner.name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w.charAt(0).toUpperCase())
+    .join('');
+  const badge = fresh
+    ? { tone: BADGE_TONE.blue, label: 'New client' }
+    : due > 0
+      ? { tone: BADGE_TONE.amber, label: `Balance ${peso(due)}` }
+      : { tone: BADGE_TONE.green, label: 'Paid up' };
   return (
-    <div className={`${REQUEST_CARD} flex flex-col gap-2`}>
+    <article className={`${CARD} p-[15px] min-[621px]:p-5`}>
       <div className="flex items-center gap-[11px]">
         <span
           aria-hidden="true"
-          className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full text-[11px] font-[850] text-white"
+          className="flex h-[42px] w-[42px] shrink-0 items-center justify-center overflow-hidden rounded-full text-[11px] font-[850] text-white"
           style={{ background: 'var(--grad-brand)' }}
         >
-          {owner.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}
+          {initials}
         </span>
         <div className="min-w-0 flex-1">
-          <h3 className="truncate text-[13px] font-[800] leading-[1.25] text-[var(--title)]">{owner.name}</h3>
-          <p className="t-footnote" style={{ color: 'var(--muted)' }}>
-            Client since {formatDate(owner.joinedAt)}
-          </p>
-        </div>
-        <span
-          className="t-footnote shrink-0 font-semibold"
-          style={{ color: due > 0 ? 'var(--brand-strong)' : 'var(--title)' }}
-        >
-          {due > 0 ? `${peso(due)} outstanding` : 'Paid up'}
-        </span>
-      </div>
-      <div className="flex flex-col gap-1">
-        <DataRow icon="phone" title={owner.phone} label={`Call ${owner.name} at ${owner.phone}`} />
-        {owner.email ? (
-          <DataRow icon="chat" title={owner.email} wrapTitle label={`Email ${owner.name}`} />
-        ) : null}
-        {owner.address ? (
-          <DataRow icon="pin" title={owner.address} wrapTitle label={`Address of ${owner.name}`} />
-        ) : null}
-      </div>
-      <div>
-        <p className="t-caption pb-1 font-semibold uppercase tracking-wide" style={{ color: 'var(--muted)' }}>
-          Pets
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {linkedPets.map((p) => (
-            <Link
-              key={p.id}
-              href={`/patients/${p.id}`}
-              className="pressable chip min-h-[44px] gap-2"
-              aria-label={`${p.name}'s patient profile`}
-            >
-              <PetPhoto name={p.name ?? 'Pet'} photoUrl={p.photoUrl} size={28} radius={10} decorative />
-              {p.name}
-            </Link>
-          ))}
-          {owner.unlinkedPets.map((name) => (
-            <span key={name} className="chip" title="No patient record yet">
-              {name}
-            </span>
-          ))}
-          {linkedPets.length === 0 && owner.unlinkedPets.length === 0 ? (
-            <span className="rounded-[10px] border border-[var(--line)] bg-[var(--raised)] px-[9px] py-2 text-[10px] text-[var(--muted)]">
-              No pets on file yet.
+          <strong className="block truncate text-[13px] font-[700] leading-[1.35] text-[var(--title)]">
+            {owner.name}
+          </strong>
+          <span className="mt-[2px] block text-[10px] leading-[1.4] text-[var(--muted)] [overflow-wrap:anywhere]">
+            {owner.phone} · {owner.email || 'No email on file'}
+          </span>
+          {owner.address ? (
+            <span className="block text-[10px] leading-[1.4] text-[var(--muted)] [overflow-wrap:anywhere]">
+              {owner.address}
             </span>
           ) : null}
         </div>
-      </div>
-      <div
-        className="mt-1 grid grid-cols-3 gap-2"
-        aria-label={`${owner.name}: ${owner.visitCount} visits, ${peso(owner.lifetimeSpend)} lifetime spend, ${owner.noShows} no-shows`}
-      >
-        <span className="rounded-[10px] border border-[var(--line)] bg-[var(--raised)] px-[9px] py-2 text-[10px] text-[var(--muted)]">
-          <span className="block text-[12px] font-[800] text-[var(--title)]">
-            {owner.visitCount}
-          </span>{' '}
-          visits
-        </span>
-        <span className="rounded-[10px] border border-[var(--line)] bg-[var(--raised)] px-[9px] py-2 text-[10px] text-[var(--muted)]">
-          <span className="block text-[12px] font-[800] text-[var(--title)]">
-            {peso(owner.lifetimeSpend)}
-          </span>{' '}
-          lifetime
-        </span>
-        <span
-          className="rounded-[10px] border border-[var(--line)] bg-[var(--raised)] px-[9px] py-2 text-[10px] font-semibold"
-          style={{ color: owner.noShows > 0 ? 'var(--brand-strong)' : 'var(--muted)' }}
-        >
-          <span className="block text-[12px] font-[800]" style={{ color: owner.noShows > 0 ? 'var(--brand-strong)' : 'var(--title)' }}>
-            {owner.noShows}
-          </span>{' '}
-          no-show{owner.noShows === 1 ? '' : 's'}
+        <span className={`${BADGE} ${badge.tone} shrink-0`}>
+          <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+          <span className="min-w-0 truncate">{badge.label}</span>
         </span>
       </div>
-    </div>
+      <div className="mt-[11px] flex flex-wrap gap-1.5">
+        {linkedPets.map((p) => {
+          const pet = getPet(p.id);
+          const detail = pet?.breed ?? (pet ? (pet.species === 'cat' ? 'Cat' : 'Dog') : null);
+          return (
+            <Link
+              key={p.id}
+              href={`/patients/${p.id}`}
+              className={`${REPLY_CHIP} min-h-[44px] cursor-pointer transition-[border-color,transform] duration-150 hover:border-[var(--taupe)] active:scale-[.98]`}
+              aria-label={`${p.name}'s patient profile`}
+            >
+              {p.name}
+              {detail ? ` · ${detail}` : ''}
+            </Link>
+          );
+        })}
+        {owner.unlinkedPets.map((name) => (
+          <span key={name} className={REPLY_CHIP} title="No patient record yet">
+            {name}
+          </span>
+        ))}
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        <div className={FACT}>
+          <span className={FACT_LABEL}>Visits</span>
+          <strong className={FACT_VALUE}>{owner.visitCount}</strong>
+        </div>
+        <div className={FACT}>
+          <span className={FACT_LABEL}>Lifetime spend</span>
+          <strong className={FACT_VALUE}>{peso(owner.lifetimeSpend)}</strong>
+        </div>
+        <div className={FACT}>
+          <span className={FACT_LABEL}>No-shows</span>
+          <strong className={FACT_VALUE}>{owner.noShows}</strong>
+        </div>
+      </div>
+      {owner.noShows >= 2 ? (
+        <p className="mb-0 mt-2 text-[10px] leading-[1.45] text-[var(--red)]">
+          Repeat no-shows — confirm the next booking by phone before reserving a slot.
+        </p>
+      ) : null}
+      <div className={ACTION_ROW}>
+        <Link href="/inbox" className={BTN_SECONDARY} aria-label={`Message ${owner.name}'s family`}>
+          Message family
+        </Link>
+      </div>
+    </article>
   );
 }
 
@@ -166,10 +184,6 @@ export default function ClientsScreen({
 }) {
   const [owners, setOwners] = useState<Owner[]>(initialOwners);
   const [invoices, setInvoices] = useState<Invoice[]>(initialInvoices);
-  // Fresh server props on navigation / revalidation replace local state
-  // (own mutations already match server truth via return values).
-  // Render-phase adjustment (React's documented prop-change pattern):
-  // an effect-based sync trips the set-state-in-effect lint rule.
   const [prevOwners, setPrevOwners] = useState(initialOwners);
   if (prevOwners !== initialOwners) {
     setPrevOwners(initialOwners);
@@ -182,6 +196,8 @@ export default function ClientsScreen({
   }
   const [query, setQuery] = useState('');
   const [toast, setToast] = useState<Toast | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [freshIds, setFreshIds] = useState<Set<string>>(new Set());
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -194,20 +210,12 @@ export default function ClientsScreen({
 
   const clearToast = useCallback(() => setToast(null), []);
 
-  // Phase B focus landing: a valid focus id narrows the list to that one
-  // family (invalid ids are ignored — the full list shows instead).
-  const focusedOwner = focusId
-    ? owners.find((o) => o.id === focusId)
-    : undefined;
-  const visible = focusedOwner
-    ? [focusedOwner]
-    : owners.filter((o) => matchesQuery(o, query));
+  const focusedOwner = focusId ? owners.find((o) => o.id === focusId) : undefined;
+  const visible = focusedOwner ? [focusedOwner] : owners.filter((o) => matchesQuery(o, query));
 
   useEffect(() => {
     if (!focusedOwner) return;
-    document
-      .getElementById(`client-${focusedOwner.id}`)
-      ?.scrollIntoView({ block: 'center' });
+    document.getElementById(`client-${focusedOwner.id}`)?.scrollIntoView({ block: 'center' });
   }, [focusedOwner]);
 
   const doRegister = async () => {
@@ -222,25 +230,22 @@ export default function ClientsScreen({
         firstPetName: petName || undefined,
         firstPetSpecies: petName ? species : undefined,
       });
-      // Validation failures come back as { ok: false, error } — server
-      // action throws are redacted in production. Surface inline.
       if (!r.ok) {
         setError(r.error);
         return;
       }
       const created = r.owner;
-      // Client state comes from the action's return value — the client
-      // bundle holds its own stale seed copy, so it never re-reads get*.
-      setOwners((prev) =>
-        [...prev, created].sort((a, b) => a.name.localeCompare(b.name)),
-      );
+      setOwners((prev) => [...prev, created].sort((a, b) => a.name.localeCompare(b.name)));
+      setFreshIds((prev) => new Set(prev).add(created.id));
       setName('');
       setPhone('');
       setEmail('');
       setAddress('');
       setPetName('');
+      setQuery('');
+      setFormOpen(false);
       setToast({
-        message: `${created.name} registered.`,
+        message: 'Client registered — profile created',
         undo: () =>
           undoRegisterClient(created.id).then(() => {
             setOwners((prev) => prev.filter((o) => o.id !== created.id));
@@ -253,123 +258,163 @@ export default function ClientsScreen({
     }
   };
 
-  const inputCls = 't-body mt-1 block min-h-[44px] w-full px-3 outline-none';
-  const inputStyle = { background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 } as const;
-
   return (
     <div>
-      <h1 className={`${HERO_TITLE} mb-6 pt-6`}>Clients</h1>
+      <div className={HERO}>
+        <div>
+          <h1 className={HERO_TITLE}>Clients</h1>
+          <p className={HERO_SUB}>
+            Owner profiles with contact details, their pets, and visit &amp; payment history.
+          </p>
+        </div>
+        <span className={SNAPSHOT}>{owners.length} client families</span>
+      </div>
 
-      <div className="pb-1">
-        <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="client-search">
-          Search clients
-        </label>
-        <div className="relative">
+      <div className="mb-[14px] flex flex-col items-stretch gap-[10px] min-[621px]:flex-row min-[621px]:items-center min-[621px]:justify-between">
+        <label className="relative min-w-0 flex-1 min-[621px]:max-w-[340px]">
+          <span className="sr-only">Search clients</span>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute left-[11px] top-1/2 -translate-y-1/2 text-[var(--taupe)]"
+          >
+            <Icon name="search" size={16} />
+          </span>
           <input
-            id="client-search"
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Name, pet, or phone"
-            className={`${inputCls} max-w-[420px] pl-10`}
-            style={{ ...inputStyle, borderRadius: 999 }}
+            placeholder="Search by name, pet, or phone number"
             autoComplete="off"
+            className={`${CONTROL} pl-[35px]`}
           />
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
-            style={{ color: 'var(--taupe)' }}
-          >
-            <Icon name="search" size={18} />
-          </span>
+        </label>
+        <div className="flex items-center gap-2">
+          <PrimaryButton label="Register client" onClick={() => setFormOpen(true)} />
         </div>
       </div>
 
-      <SectionHeader title="Register client" icon="plus" />
-      <div className={`${CARD_PAD}`}>
-        <div className="flex flex-col gap-3">
-          <div>
-            <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="reg-name">
-              Full name
+      {formOpen ? (
+        <section className={`${CARD} mb-[14px] p-[17px]`} aria-labelledby="client-form-title">
+          <div className={SECTION_HEAD}>
+            <div>
+              <h2 id="client-form-title" className={SECTION_TITLE}>
+                Register a new client
+              </h2>
+              <p className={SECTION_SUB}>
+                Add the owner and their first pet — the profile starts with a clean history.
+              </p>
+            </div>
+          </div>
+          <div className="grid items-end gap-[10px] min-[621px]:grid-cols-[1.15fr_.95fr_.55fr_.55fr]">
+            <label className={FIELD} htmlFor="reg-name">
+              Owner name
+              <input
+                id="reg-name"
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Maria Santos"
+                autoComplete="name"
+                className={CONTROL}
+              />
             </label>
-            <input id="reg-name" type="text" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} style={inputStyle} autoComplete="name" />
+            <label className={FIELD} htmlFor="reg-phone">
+              Phone number
+              <input
+                id="reg-phone"
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="e.g. (555) 010-0000"
+                autoComplete="tel"
+                className={CONTROL}
+              />
+            </label>
+            <label className={FIELD} htmlFor="reg-email">
+              Email
+              <input
+                id="reg-email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@mail.com"
+                autoComplete="email"
+                className={CONTROL}
+              />
+            </label>
+            <label className={FIELD} htmlFor="reg-pet">
+              First pet’s name
+              <input
+                id="reg-pet"
+                type="text"
+                value={petName}
+                onChange={(e) => setPetName(e.target.value)}
+                placeholder="e.g. Rocky"
+                autoComplete="off"
+                className={CONTROL}
+              />
+            </label>
           </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="reg-phone">
-                Phone
-              </label>
-              <input id="reg-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} style={inputStyle} autoComplete="tel" />
-            </div>
-            <div>
-              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="reg-email">
-                Email (optional)
-              </label>
-              <input id="reg-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} style={inputStyle} autoComplete="email" />
-            </div>
-          </div>
-          <div>
-            <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="reg-address">
+          <div className="mt-[10px] grid items-end gap-[10px] min-[621px]:grid-cols-2">
+            <label className={FIELD} htmlFor="reg-address">
               Address (optional)
+              <input
+                id="reg-address"
+                type="text"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                autoComplete="street-address"
+                className={CONTROL}
+              />
             </label>
-            <input id="reg-address" type="text" value={address} onChange={(e) => setAddress(e.target.value)} className={inputCls} style={inputStyle} autoComplete="street-address" />
-          </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="reg-pet">
-                First pet (optional)
-              </label>
-              <input id="reg-pet" type="text" value={petName} onChange={(e) => setPetName(e.target.value)} className={inputCls} style={inputStyle} autoComplete="off" />
-            </div>
-            <div>
-              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="reg-species">
-                Species
-              </label>
+            <label className={FIELD} htmlFor="reg-species">
+              Species
               <select
                 id="reg-species"
                 value={species}
                 onChange={(e) => setSpecies(e.target.value as Species)}
-                className={inputCls}
-                style={inputStyle}
+                className={CONTROL}
               >
                 <option value="dog">Dog</option>
                 <option value="cat">Cat</option>
               </select>
-            </div>
+            </label>
           </div>
           {error ? (
-            <p role="alert" className="t-footnote font-semibold" style={{ color: 'var(--red)' }}>
+            <p role="alert" className="mb-0 mt-2 text-[10px] font-[700] text-[var(--red)]">
               {error}
             </p>
           ) : null}
-          <PrimaryButton label="Register client" disabled={busy} onClick={doRegister} />
-        </div>
-      </div>
+          <div className="mt-[13px] flex flex-wrap gap-[7px]">
+            <PrimaryButton label="Register client" disabled={busy} onClick={doRegister} />
+            <SecondaryButton label="Cancel" disabled={busy} onClick={() => setFormOpen(false)} />
+          </div>
+        </section>
+      ) : null}
 
-      <SectionHeader title={`All clients (${visible.length})`} icon="person" />
       {focusedOwner ? (
-        <p className="t-footnote pb-2" style={{ color: 'var(--muted)' }}>
+        <p className="mb-2 mt-0 text-[12px] text-[var(--muted)]">
           Showing {focusedOwner.name} from search.{' '}
-          <Link href="/clients" className="font-semibold" style={{ color: 'var(--brand-strong)' }}>
+          <Link href="/clients" className="font-[800] text-[var(--accent-text,var(--brand))]">
             Show all clients
           </Link>
         </p>
       ) : null}
       {visible.length === 0 ? (
-        <div className={`${EMPTY_STATE}`}>
-          <p className="t-body" style={{ color: 'var(--muted)' }}>
-            No clients match “{query}”.
-          </p>
+        <div className={EMPTY_STATE}>
+          <strong className="text-[var(--title)]">No clients match that search.</strong>
+          <br />
+          Try a name, a pet’s name, or part of a phone number.
         </div>
       ) : (
-        <div className="grid grid-cols-1 items-start gap-3 min-[900px]:grid-cols-2 min-[1500px]:grid-cols-3">
+        <div className="grid grid-cols-1 items-start gap-3 min-[621px]:grid-cols-2">
           {visible.map((o) => (
             <div
               key={o.id}
               id={`client-${o.id}`}
               className={`scroll-mt-40 md:scroll-mt-24 ${focusedOwner?.id === o.id ? 'search-focus' : ''}`}
             >
-              <OwnerCard owner={o} invoices={invoices} />
+              <OwnerCard owner={o} invoices={invoices} fresh={freshIds.has(o.id)} />
             </div>
           ))}
         </div>

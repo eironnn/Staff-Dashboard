@@ -6,8 +6,20 @@
 import { useState } from 'react';
 import type { CsvExport } from '@/lib/actions';
 import { Icon, type IconName } from '@/components/ui/icons';
-import { SecondaryButton, SectionHeader } from '@/components/ui';
-import { HERO_TITLE, REQUEST_CARD } from '@/components/ui/html';
+import {
+  BTN_SECONDARY,
+  CARD_PAD,
+  HERO,
+  HERO_SUB,
+  HERO_TITLE,
+  MINI_ROW,
+  MINI_SUB,
+  MINI_TITLE,
+  SECTION_HEAD,
+  SECTION_SUB,
+  SECTION_TITLE,
+  SNAPSHOT,
+} from '@/components/ui/html';
 
 function downloadCsv(filename: string, csv: string) {
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
@@ -85,50 +97,61 @@ export default function ExportsScreen({
 
   return (
     <>
-      <h1 className={`${HERO_TITLE} pt-6`}>Data exports</h1>
-      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
-        Download clinic data as CSV. Admin only — the file is generated in
-        your browser session and sent nowhere else.
-      </p>
-
-      <SectionHeader title="Download" icon="download" />
-      <div className="grid items-start gap-[17px] sm:grid-cols-2">
-        {EXPORTS.map((def) => (
-          <div key={def.key} className={`${REQUEST_CARD} flex flex-col items-start gap-3`}>
-            <span
-              className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px]"
-              style={{ background: 'var(--grad-tint)', color: 'var(--brand-strong)' }}
-              aria-hidden="true"
-            >
-              <Icon name={def.icon} size={22} />
-            </span>
-            <div>
-              <p className="t-headline">{def.title}</p>
-              <p className="t-footnote mt-0.5" style={{ color: 'var(--muted)' }}>
-                {def.desc}
-              </p>
-            </div>
-            <SecondaryButton
-              label={busyKey === def.key ? 'Preparing…' : 'Download CSV'}
-              icon="download"
-              compact
-              disabled={busyKey !== null}
-              onClick={() => run(def)}
-            />
-          </div>
-        ))}
+      <div className={HERO}>
+        <div>
+          <h1 className={HERO_TITLE}>Data export</h1>
+          <p className={HERO_SUB}>Download CSV files for accounting and records.</p>
+        </div>
+        <span className={SNAPSHOT}>Admin only</span>
       </div>
 
-      {error ? (
-        <p className="t-body mt-3" role="alert" style={{ color: 'var(--red)' }}>
-          {error}
+      <article className={CARD_PAD}>
+        <div className={SECTION_HEAD}>
+          <div>
+            <h2 className={SECTION_TITLE}>Data export</h2>
+            <p className={SECTION_SUB}>Download CSV files for accounting and records.</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-[7px]">
+          {EXPORTS.map((def) => (
+            <button
+              key={def.key}
+              type="button"
+              disabled={busyKey !== null}
+              onClick={() => run(def)}
+              className={BTN_SECONDARY}
+              aria-label={`Download ${def.title} CSV`}
+            >
+              <Icon name="download" size={18} />
+              {busyKey === def.key ? 'Preparing…' : `${def.title} CSV`}
+            </button>
+          ))}
+        </div>
+        <div className="mt-3">
+          {EXPORTS.map((def) => (
+            <div key={def.key} className={MINI_ROW}>
+              <div className="min-w-0">
+                <strong className={MINI_TITLE}>{def.title}</strong>
+                <span className={MINI_SUB}>{def.desc}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+        <p className="mb-0 mt-3 text-[10px] leading-[1.45] text-[var(--muted)]">
+          Exports use the latest clinic data, including today&apos;s stock changes. The file is
+          generated in your browser session and sent nowhere else.
         </p>
-      ) : null}
-      {notice ? (
-        <p className="t-body mt-3 break-all" role="status" style={{ color: 'var(--green)' }}>
-          {notice}
-        </p>
-      ) : null}
+        {error ? (
+          <p className="mb-0 mt-2 text-[10px] font-[700] text-[var(--red)]" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {notice ? (
+          <p className="mb-0 mt-2 break-all text-[10px] font-[700] text-[var(--green)]" role="status">
+            {notice}
+          </p>
+        ) : null}
+      </article>
     </>
   );
 }

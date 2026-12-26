@@ -1,43 +1,56 @@
-// Patients — client screen. The list is seeded per request by page.tsx
-// (server-wrapper pattern) and rendered from props on every render, so
-// pet records edited elsewhere never show a stale client-bundle copy.
-// Only the search query is local state.
+// Patients list — no list view exists in the HTML file (pets open
+// from search/clients/schedule), so this keeps the HTML language:
+// hero, .inventory-tools search, .schedule-row list in a card.
 'use client';
 
 import { useState } from 'react';
 import { ageLabel, type Pet } from '@/lib/data';
 import { Chip, DataRow, FadeIn, Icon, PetPhoto, RowList } from '@/components/ui';
-import { HERO_TITLE } from '@/components/ui/html';
+import { CONTROL, EMPTY_STATE, HERO, HERO_TITLE, SNAPSHOT } from '@/components/ui/html';
 
 export default function PatientsScreen({ pets: allPets }: { pets: Pet[] }) {
   const [q, setQ] = useState('');
   const needle = q.trim().toLowerCase();
   const pets = allPets.filter(
-    (p) => !needle || `${p.name} ${p.petCode}`.toLowerCase().includes(needle),
+    (p) => !needle || `${p.name} ${p.petCode} ${p.breed}`.toLowerCase().includes(needle),
   );
 
   return (
     <>
-      <h1 className={`${HERO_TITLE} mb-6 pt-6`}>Patients</h1>
-      <div
-        className="flex min-h-[48px] max-w-[420px] items-center gap-2 px-4"
-        style={{ background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 999, boxShadow: '0 1px 2px rgba(42,26,14,.04)' }}
-      >
-        <span style={{ color: 'var(--taupe)' }} aria-hidden="true">
-          <Icon name="search" size={20} />
-        </span>
-        <input
-          type="search"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Search name or patient code"
-          aria-label="Search patients by name or patient code"
-          className="t-body w-full bg-transparent py-3 outline-none placeholder:text-[var(--taupe)]"
-        />
+      <div className={HERO}>
+        <div>
+          <h1 className={HERO_TITLE}>Patients</h1>
+        </div>
+        <span className={SNAPSHOT}>{allPets.length} patients</span>
+      </div>
+      <div className="mb-[14px] flex items-center gap-[10px]">
+        <label className="relative min-w-0 flex-1 min-[621px]:max-w-[340px]">
+          <span className="sr-only">Search patients</span>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute left-[11px] top-1/2 -translate-y-1/2 text-[var(--taupe)]"
+          >
+            <Icon name="search" size={16} />
+          </span>
+          <input
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search by name, breed, or patient code"
+            autoComplete="off"
+            className={`${CONTROL} pl-[35px]`}
+          />
+        </label>
       </div>
 
-      <FadeIn index={0}>
-        <div className="pt-4">
+      {pets.length === 0 ? (
+        <div className={EMPTY_STATE}>
+          <strong className="text-[var(--title)]">No patients match that search.</strong>
+          <br />
+          Try a name, a breed, or a patient code.
+        </div>
+      ) : (
+        <FadeIn index={0}>
           <RowList>
             {pets.map((p) => (
               <DataRow
@@ -46,16 +59,13 @@ export default function PatientsScreen({ pets: allPets }: { pets: Pet[] }) {
                 title={p.name}
                 subtitle={`${p.breed} · ${p.sex}, ${ageLabel(p.birthDate)}`}
                 label={`${p.name}, ${p.petCode}`}
-                trailing={<Chip label={p.petCode} compact />}
+                trailing={<Chip label={p.petCode} />}
                 href={`/patients/${p.id}`}
               />
             ))}
           </RowList>
-        </div>
-      </FadeIn>
-      {pets.length === 0 ? (
-        <p className="mt-4 break-words rounded-[16px] border border-dashed border-[var(--taupe)] p-8 text-center text-[12px] text-[var(--muted)] [overflow-wrap:anywhere]">No patients match “{q.trim()}”.</p>
-      ) : null}
+        </FadeIn>
+      )}
     </>
   );
 }

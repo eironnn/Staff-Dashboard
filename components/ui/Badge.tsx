@@ -21,7 +21,7 @@ function Badge({ tone, label, outline = false }: { tone: BadgeTone; label: strin
       style={outline ? { border: '1px solid currentColor', background: 'transparent' } : undefined}
     >
       <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
-      <span className="min-w-0">{label}</span>
+      <span className="min-w-0 truncate">{label}</span>
     </span>
   );
 }

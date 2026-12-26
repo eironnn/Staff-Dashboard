@@ -1,6 +1,7 @@
 import { connection } from 'next/server';
 import { getAnnouncements, getAuditLog, getBranches, getLeaveRequests, getTeamMembers, recentAuditEntries } from '@/lib/data';
 import AdminScreen from './AdminScreen';
+import { getCurrentDemoUser } from '@/lib/session';
 
 // Admin home: the overview counts derive from data mutated on other pages
 // (team invites on /admin/team, announcements on /announcements, audit
@@ -13,11 +14,16 @@ export const instant = false;
 
 export default async function AdminHomePage() {
   await connection();
+  const user = await getCurrentDemoUser();
+  const audit = getAuditLog();
   return (
     <AdminScreen
       initialTeam={getTeamMembers()}
       initialAnnouncements={getAnnouncements()}
-      initialWeekCount={recentAuditEntries(getAuditLog(), new Date()).length}
+      initialWeekCount={recentAuditEntries(audit, new Date()).length}
+      initialAudit={audit}
+      adminName={user.name}
+      adminPhotoUrl={user.photoUrl}
       initialLeave={getLeaveRequests()}
       initialBranches={getBranches()}
     />

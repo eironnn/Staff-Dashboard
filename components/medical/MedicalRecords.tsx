@@ -1,11 +1,14 @@
-// MedicalRecords — Phase K1: visit history (SOAP), vaccinations with
-// "Send reminder", lab results, prescriptions, and a native-SVG weight chart.
-// Demo: every clinical value here is simulated seed data (labeled below).
+// MedicalRecords — exact-HTML patient records: "Visit history & SOAP
+// notes" card, .records-grid (Vaccinations / Weight history / Lab
+// results / Prescription history), then "Discharge & documents".
+// Visit-note add/edit and vaccination reminders keep their actions.
 'use client';
 
 import { useState, type ChangeEvent } from 'react';
+import Link from 'next/link';
 import {
   SEED_TODAY,
+  addDaysISO,
   formatDate,
   type LabResult,
   type Prescription,
@@ -21,16 +24,24 @@ import {
   deleteVisitNote,
   updateVisitNote,
 } from '@/lib/actions';
+import { PrimaryButton, SecondaryButton } from '@/components/ui';
 import {
-  DataRow,
-  Icon,
-  PrimaryButton,
-  RowList,
-  SecondaryButton,
-  SectionHeader,
-  SoftCard,
-} from '@/components/ui';
-import { BADGE, BADGE_TONE, CONTROL, FIELD } from '@/components/ui/html';
+  ACTION_ROW,
+  BADGE,
+  BADGE_TONE,
+  BTN_PRIMARY,
+  BTN_SECONDARY,
+  CARD_PAD,
+  CONTROL,
+  FIELD,
+  MINI_ROW,
+  MINI_SUB,
+  MINI_TITLE,
+  SECTION_HEAD,
+  SECTION_SUB,
+  SECTION_TITLE,
+  type BadgeTone,
+} from '@/components/ui/html';
 import { UndoToast } from '@/components/UndoToast';
 
 const EMPTY_FORM: VisitNoteInput = {
@@ -44,84 +55,95 @@ const EMPTY_FORM: VisitNoteInput = {
   consentSigned: false,
 };
 
-// Exact-HTML .field/.control form language.
 const inputCls = CONTROL;
 
+function Head({ title, sub }: { title: string; sub: string }) {
+  return (
+    <div className={SECTION_HEAD}>
+      <div>
+        <h2 className={SECTION_TITLE}>{title}</h2>
+        <p className={SECTION_SUB}>{sub}</p>
+      </div>
+    </div>
+  );
+}
+
+function Pill({ tone, label }: { tone: BadgeTone; label: string }) {
+  return (
+    <span className={`${BADGE} ${BADGE_TONE[tone]} shrink-0`}>
+      <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+      <span className="min-w-0 truncate">{label}</span>
+    </span>
+  );
+}
+
 // ---------------------------------------------------------------- weight chart
+// Exact-HTML weightChartSvg: 320x118, padding 30/30/16/20, pad 35%,
+// brand polyline 2.5, r3 dots, 8px taupe month labels.
 
 function WeightChart({ entries }: { entries: WeightEntry[] }) {
   if (entries.length === 0) {
-    return <p className="m-0 text-[12px] text-[var(--muted)]">No weight entries yet.</p>;
+    return <p className={SECTION_SUB}>No weight entries yet.</p>;
   }
-  const W = 340;
-  const H = 150;
-  const PL = 36;
-  const PR = 12;
-  const PT = 14;
-  const PB = 26;
+  const w = 320;
+  const h = 118;
+  const pl = 30;
+  const pr = 30;
+  const pt = 16;
+  const pb = 20;
   const vals = entries.map((e) => e.kg);
-  const min = Math.min(...vals);
-  const max = Math.max(...vals);
-  const pad = Math.max((max - min) * 0.25, 0.4);
-  const lo = min - pad;
-  const hi = max + pad;
-  const x = (i: number) => PL + (i / Math.max(entries.length - 1, 1)) * (W - PL - PR);
-  const y = (v: number) => PT + (1 - (v - lo) / (hi - lo)) * (H - PT - PB);
-  const pts = entries.map((e, i) => `${x(i).toFixed(1)},${y(e.kg).toFixed(1)}`).join(' ');
+  let min = Math.min(...vals);
+  let max = Math.max(...vals);
+  const pad = (max - min) * 0.35 || 0.5;
+  min -= pad;
+  max += pad;
+  const iw = w - pl - pr;
+  const ih = h - pt - pb;
+  const pts = entries.map((e, i) => {
+    const px = pl + iw * (entries.length === 1 ? 0.5 : i / (entries.length - 1));
+    const py = pt + ih * (1 - (e.kg - min) / (max - min));
+    return [Math.round(px * 10) / 10, Math.round(py * 10) / 10] as const;
+  });
   const first = entries[0];
   const last = entries[entries.length - 1];
   const delta = last.kg - first.kg;
-  const deltaText =
-    delta === 0
-      ? 'unchanged'
-      : `${delta > 0 ? '+' : ''}${delta.toFixed(1)} kg`;
+  const month = (iso: string) =>
+    new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-US', { month: 'short' });
   return (
-    <div>
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        className="mx-auto w-full max-w-[560px]"
-        role="img"
-        aria-label={`Weight trend: ${first.kg} kg on ${first.date} to ${last.kg} kg on ${last.date}`}
-      >
-        <line x1={PL} y1={H - PB} x2={W - PR} y2={H - PB} stroke="var(--taupe)" strokeWidth="1" opacity="0.5" />
-        {[hi, lo].map((v) => (
-          <text
-            key={v}
-            x={PL - 6}
-            y={y(v) + 4}
-            textAnchor="end"
-            fontSize="10"
-            fill="var(--taupe)"
-          >
-            {v.toFixed(1)}
-          </text>
-        ))}
-        {[0, entries.length - 1].map((i) => (
-          <text
-            key={i}
-            x={x(i)}
-            y={H - 8}
-            textAnchor={i === 0 ? 'start' : 'end'}
-            fontSize="10"
-            fill="var(--taupe)"
-          >
-            {formatDate(entries[i].date)}
-          </text>
-        ))}
-        <polyline points={pts} fill="none" stroke="var(--brand)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
-        {entries.map((e, i) => (
-          <g key={e.date}>
-            <circle cx={x(i)} cy={y(e.kg)} r="4" fill="var(--brand-strong)" />
-            <text x={x(i)} y={y(e.kg) - 9} textAnchor="middle" fontSize="10" fontWeight="600" fill="var(--muted)">
-              {e.kg.toFixed(1)}
-            </text>
-          </g>
-        ))}
-      </svg>
-      <p className="mb-0 pt-1 text-[12px] text-[var(--muted)]">
-        {last.kg.toFixed(1)} kg on {formatDate(last.date)} — {deltaText} since {formatDate(first.date)}.
+    <>
+      <div className="mt-1.5">
+        <svg
+          viewBox={`0 0 ${w} ${h}`}
+          className="block h-auto w-full"
+          role="img"
+          aria-label={`Weight trend from ${first.kg} kg to ${last.kg} kg`}
+        >
+          <polyline
+            points={pts.map((p) => p.join(',')).join(' ')}
+            fill="none"
+            stroke="var(--brand)"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {pts.map((p, i) => (
+            <g key={entries[i].date}>
+              <circle cx={p[0]} cy={p[1]} r="3" fill="var(--brand)" />
+              <text x={p[0]} y={h - 6} textAnchor="middle" fontSize="8" fill="var(--taupe)">
+                {month(entries[i].date)}
+              </text>
+            </g>
+          ))}
+        </svg>
+      </div>
+      <p className={`${SECTION_SUB} mt-2`}>
+        Latest {last.kg.toFixed(1)} kg ·{' '}
+        {delta === 0
+          ? 'unchanged'
+          : `${delta > 0 ? 'up' : 'down'} ${Math.abs(delta).toFixed(1)} kg`}{' '}
+        since {formatDate(first.date)}.
       </p>
-    </div>
+    </>
   );
 }
 
@@ -198,57 +220,25 @@ function VisitNoteForm({
           className={`${inputCls} min-h-[70px] resize-y`}
         />
       </label>
-      <label className="flex min-h-[44px] cursor-pointer items-center gap-3 text-[13px] text-[var(--text,var(--ink))]">
+      <label className="flex min-h-[44px] cursor-pointer items-center gap-[7px] text-[11px] font-[800] text-[var(--text)]">
         <input
           type="checkbox"
           checked={f.consentSigned}
           onChange={set('consentSigned')}
-          className="h-5 w-5 accent-[var(--brand)]"
+          className="h-5 w-5 accent-[var(--green)]"
         />
         Consent form signed
       </label>
       {error ? (
-        <p className="m-0 text-[12px] font-[700] text-[var(--red,var(--destructive))]" role="alert">
+        <p className="m-0 text-[10px] font-[700] text-[var(--red)]" role="alert">
           {error}
         </p>
       ) : null}
-      <div className="mt-3 flex flex-wrap gap-[7px]">
-        <PrimaryButton label={submitLabel} compact onClick={() => onSubmit(f)} disabled={busy} />
-        <SecondaryButton label="Cancel" compact onClick={onCancel} disabled={busy} />
+      <div className={ACTION_ROW}>
+        <PrimaryButton label={submitLabel} onClick={() => onSubmit(f)} disabled={busy} />
+        <SecondaryButton label="Cancel" onClick={onCancel} disabled={busy} />
       </div>
     </div>
-  );
-}
-
-// ---------------------------------------------------------------- visits
-
-function SoapRow({ letter, label, text }: { letter: string; label: string; text: string }) {
-  if (!text) return null;
-  return (
-    <div className="flex gap-2 pt-1.5">
-      <span
-        aria-hidden="true"
-        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[image:var(--grad-tint,linear-gradient(135deg,var(--brand-soft),var(--brand-soft)))] text-[11px] font-[850] text-[var(--brand-strong)]"
-      >
-        {letter}
-      </span>
-      <p className="m-0 min-w-0 text-[12px] leading-[1.5] text-[var(--text,var(--ink))] [overflow-wrap:anywhere]">
-        <span className="sr-only">{label}: </span>
-        {text}
-      </p>
-    </div>
-  );
-}
-
-function ConsentLine({ signed }: { signed: boolean }) {
-  return (
-    <p
-      className="mb-0 flex items-center gap-1.5 pt-2 text-[11px] font-[800]"
-      style={{ color: signed ? 'var(--green, var(--success))' : 'var(--amber)' }}
-    >
-      <Icon name={signed ? 'checkCircle' : 'alert'} size={16} strokeWidth={2.2} />
-      Consent form — {signed ? 'Signed' : 'Awaiting signature'}
-    </p>
   );
 }
 
@@ -273,15 +263,9 @@ export function MedicalRecords({
   labResults: LabResult[];
   prescriptions: Prescription[];
   weightHistory: WeightEntry[];
-  /** Vaccination ids with a pending reminder, read per request on the
-   * server — the client bundle's copy would go stale after reminder
-   * mutations on /reminders and cause a hydration mismatch. */
   initialRemindedVaccinationIds: string[];
 }) {
   const [visitList, setVisitList] = useState<VisitNote[]>(visits);
-  // Fresh server props on navigation / revalidation replace local state
-  // (own mutations already match server truth via return values), via
-  // render-phase adjustment (an effect-based sync trips the lint rule).
   const [prevVisits, setPrevVisits] = useState(visits);
   if (prevVisits !== visits) {
     setPrevVisits(visits);
@@ -351,8 +335,6 @@ export function MedicalRecords({
   }
 
   async function handleSetReminder(v: Vaccination) {
-    // Instant-send is global (Joanne, 2026-12-22): same as the Reminders
-    // composer, this sends now instead of scheduling a pending reminder.
     const r = await createReminder({
       petId,
       type: 'vaccine',
@@ -362,7 +344,7 @@ export function MedicalRecords({
       sendNow: true,
     });
     if (!r.ok) {
-      showToast(r.error); // error toast: no undo, never clobbers shell offer
+      showToast(r.error);
       return;
     }
     setReminded((prev) => new Set(prev).add(v.id));
@@ -376,188 +358,236 @@ export function MedicalRecords({
     });
   }
 
+  const latest = visitList[0];
+  const dueSoonUntil = addDaysISO(SEED_TODAY, 30);
+
   return (
     <>
-      <SectionHeader title="Medical records" icon="clipboard" />
-      <p className="mb-0 pb-2 text-[11px] text-[var(--taupe)]">
-        Clinical records below.
-      </p>
-
-      <h3 className="m-0 pb-2 pt-1 text-[15px] font-[700] leading-[1.25] text-[var(--title,var(--ink))]">Visit history</h3>
-      {visitList.length === 0 ? (
-        <p className="m-0 pb-2 text-[12px] text-[var(--muted)]">No visit notes yet.</p>
-      ) : (
-        <div className="grid gap-2">
-          {visitList.map((v) => (
-            <SoftCard key={v.id}>
-              <div className="flex flex-wrap items-center gap-2">
-                <h4 className="m-0 flex-1 text-[13px] font-[800] text-[var(--title,var(--ink))] [overflow-wrap:anywhere]">
-                  {formatDate(v.date)} · {v.vet}
-                </h4>
-                {canEdit ? (
-                  <SecondaryButton
-                    label="Edit"
-                    icon="pencil"
-                    compact
-                    onClick={() => {
-                      setFormError(null);
-                      setMode({ edit: v });
-                    }}
-                  />
-                ) : null}
+      <article className={`${CARD_PAD} mt-[17px]`}>
+        <Head
+          title="Visit history & SOAP notes"
+          sub="Clinical record for this patient, most recent first."
+        />
+        {visitList.length === 0 ? (
+          <p className={SECTION_SUB}>No visit notes yet.</p>
+        ) : (
+          <div>
+            {visitList.map((v) => (
+              <div
+                key={v.id}
+                className="border-b border-[var(--line)] py-3 last:border-b-0 last:pb-0"
+              >
+                <div className="flex flex-wrap items-center gap-[7px]">
+                  <strong className="min-w-0 flex-1 text-[12px] font-[700] leading-[1.35] text-[var(--title)] [overflow-wrap:anywhere]">
+                    {formatDate(v.date)} · {v.vet}
+                  </strong>
+                  {canEdit ? (
+                    <SecondaryButton
+                      label="Edit"
+                      onClick={() => {
+                        setFormError(null);
+                        setMode({ edit: v });
+                      }}
+                    />
+                  ) : null}
+                </div>
+                <div className="mt-2 grid gap-[3px] text-[10.5px] leading-[1.45] text-[var(--muted)]">
+                  {(
+                    [
+                      ['Subjective', v.subjective],
+                      ['Objective', v.objective],
+                      ['Assessment', v.assessment],
+                      ['Plan', v.plan],
+                    ] as const
+                  )
+                    .filter(([, text]) => text)
+                    .map(([label, text]) => (
+                      <span key={label} className="[overflow-wrap:anywhere]">
+                        <b className="font-[800] text-[var(--title)]">{label}</b> — {text}
+                      </span>
+                    ))}
+                </div>
               </div>
-              <SoapRow letter="S" label="Subjective" text={v.subjective} />
-              <SoapRow letter="O" label="Objective" text={v.objective} />
-              <SoapRow letter="A" label="Assessment" text={v.assessment} />
-              <SoapRow letter="P" label="Plan" text={v.plan} />
-              {v.dischargeInstructions ? (
-                <p className="mb-0 pt-2 text-[12px] text-[var(--muted)] [overflow-wrap:anywhere]">
-                  <span className="font-[800] text-[var(--title,var(--ink))]">Discharge: </span>
-                  {v.dischargeInstructions}
-                </p>
-              ) : null}
-              <ConsentLine signed={v.consentSigned} />
-            </SoftCard>
-          ))}
-        </div>
-      )}
-      {canEdit ? (
-        <div className="pt-3">
-          {mode === 'add' ? (
-            <SoftCard>
+            ))}
+          </div>
+        )}
+        {canEdit ? (
+          mode === 'add' || mode !== 'idle' ? (
+            <div className="mt-3">
               <VisitNoteForm
-                initial={EMPTY_FORM}
-                busy={busy}
-                error={formError}
-                submitLabel="Save visit note"
-                onSubmit={handleAdd}
-                onCancel={() => setMode('idle')}
-              />
-            </SoftCard>
-          ) : mode !== 'idle' ? (
-            <SoftCard>
-              <VisitNoteForm
-                initial={{
-                  date: mode.edit.date,
-                  vet: mode.edit.vet,
-                  subjective: mode.edit.subjective,
-                  objective: mode.edit.objective,
-                  assessment: mode.edit.assessment,
-                  plan: mode.edit.plan,
-                  dischargeInstructions: mode.edit.dischargeInstructions,
-                  consentSigned: mode.edit.consentSigned,
-                }}
-                busy={busy}
-                error={formError}
-                submitLabel="Save changes"
-                onSubmit={handleEdit}
-                onCancel={() => setMode('idle')}
-              />
-            </SoftCard>
-          ) : (
-            <SecondaryButton label="Add visit note" icon="plus" compact onClick={() => setMode('add')} />
-          )}
-        </div>
-      ) : (
-        <p className="mb-0 pt-2 text-[11px] text-[var(--taupe)]">
-          Medical-note edits are limited to the vet and admin roles.
-        </p>
-      )}
-
-      <SectionHeader title="Vaccinations" icon="syringe" />
-      {vaccinations.length === 0 ? (
-        <p className="m-0 text-[12px] text-[var(--muted)]">No vaccination records.</p>
-      ) : (
-        <RowList>
-          {vaccinations.map((v) => {
-            const overdue = v.dueDate < SEED_TODAY;
-            const isReminded = reminded.has(v.id);
-            return (
-              <div key={v.id}>
-              <DataRow
-                icon="syringe"
-                title={v.name}
-                subtitle={`Given ${formatDate(v.dateGiven)} · Due ${formatDate(v.dueDate)}`}
-                label={`${v.name} vaccination for ${petName}, due ${formatDate(v.dueDate)}`}
-                trailing={
-                  <span className="flex shrink-0 flex-col items-end gap-1.5">
-                    {overdue ? (
-                      <span className={`${BADGE} ${BADGE_TONE.red} shrink-0`}>
-                        <Icon name="alert" size={11} strokeWidth={2.4} />
-                        Overdue
-                      </span>
-                    ) : null}
-                    {isReminded ? (
-                      <span className={`${BADGE} ${BADGE_TONE.green} shrink-0`}>
-                        <Icon name="check" size={11} strokeWidth={2.4} />
-                        Reminder sent
-                      </span>
-                    ) : null}
-                  </span>
+                initial={
+                  mode === 'add'
+                    ? EMPTY_FORM
+                    : {
+                        date: mode.edit.date,
+                        vet: mode.edit.vet,
+                        subjective: mode.edit.subjective,
+                        objective: mode.edit.objective,
+                        assessment: mode.edit.assessment,
+                        plan: mode.edit.plan,
+                        dischargeInstructions: mode.edit.dischargeInstructions,
+                        consentSigned: mode.edit.consentSigned,
+                      }
                 }
+                busy={busy}
+                error={formError}
+                submitLabel={mode === 'add' ? 'Save visit note' : 'Save changes'}
+                onSubmit={mode === 'add' ? handleAdd : handleEdit}
+                onCancel={() => setMode('idle')}
               />
-              {!isReminded ? (
-                <div className="px-[14px] pb-3 pl-[62px]">
-                  <SecondaryButton
-                    label="Send reminder"
-                    icon="bell"
-                    compact
-                    onClick={() => handleSetReminder(v)}
+            </div>
+          ) : (
+            <div className={ACTION_ROW}>
+              <SecondaryButton label="Add visit note" onClick={() => setMode('add')} />
+            </div>
+          )
+        ) : (
+          <p className={`${SECTION_SUB} mt-2`}>
+            Medical-note edits are limited to the vet and admin roles.
+          </p>
+        )}
+      </article>
+
+      <div className="mt-[17px] grid items-start gap-[17px] min-[861px]:grid-cols-2">
+        <article className={CARD_PAD}>
+          <Head title="Vaccinations" sub="Due dates drive automatic reminders." />
+          {vaccinations.length === 0 ? (
+            <p className={SECTION_SUB}>No vaccination records.</p>
+          ) : (
+            <div>
+              {vaccinations.map((v) => {
+                const overdue = v.dueDate < SEED_TODAY;
+                const dueSoon = !overdue && v.dueDate <= dueSoonUntil;
+                const isReminded = reminded.has(v.id);
+                return (
+                  <div
+                    key={v.id}
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[10px] border-b border-[var(--line)] py-[11px] last:border-b-0 min-[621px]:grid-cols-[minmax(0,1fr)_auto_auto]"
+                  >
+                    <div className="min-w-0">
+                      <strong className="block text-[11.5px] font-[700] leading-[1.35] text-[var(--title)]">
+                        {v.name}
+                      </strong>
+                      <span className="mt-[2px] block text-[9.5px] leading-[1.4] text-[var(--muted)]">
+                        Given {formatDate(v.dateGiven)} · Due {formatDate(v.dueDate)}
+                      </span>
+                    </div>
+                    <Pill
+                      tone={overdue ? 'red' : dueSoon ? 'amber' : 'green'}
+                      label={overdue ? 'Overdue' : dueSoon ? 'Due soon' : 'Current'}
+                    />
+                    <span className="col-span-2 min-[621px]:col-span-1">
+                      {isReminded ? (
+                        <Pill tone="green" label="Reminder sent" />
+                      ) : (
+                        <SecondaryButton
+                          label="Send reminder"
+                          onClick={() => handleSetReminder(v)}
+                        />
+                      )}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </article>
+
+        <article className={CARD_PAD}>
+          <Head title="Weight history" sub="Recorded at check-in weigh-ins." />
+          <WeightChart entries={weightHistory} />
+        </article>
+
+        <article className={CARD_PAD}>
+          <Head title="Lab results" sub="Tests run at CarePaws." />
+          {labResults.length === 0 ? (
+            <p className={SECTION_SUB}>No lab results on file yet.</p>
+          ) : (
+            <div>
+              {labResults.map((l: LabResult) => (
+                <div key={l.id} className={MINI_ROW}>
+                  <div className="min-w-0">
+                    <strong className={MINI_TITLE}>{l.name}</strong>
+                    <span className={MINI_SUB}>
+                      {l.result} · {formatDate(l.date)}
+                    </span>
+                  </div>
+                  <Pill
+                    tone={l.flag === 'abnormal' ? 'amber' : 'green'}
+                    label={l.flag === 'abnormal' ? 'Abnormal' : 'Within range'}
                   />
                 </div>
-              ) : null}
-              </div>
-            );
-          })}
-        </RowList>
-      )}
+              ))}
+            </div>
+          )}
+        </article>
 
-      <SectionHeader title="Lab results" icon="doc" />
-      {labResults.length === 0 ? (
-        <p className="m-0 text-[12px] text-[var(--muted)]">No lab results.</p>
-      ) : (
-        <RowList>
-          {labResults.map((l: LabResult) => (
-            <DataRow
-              key={l.id}
-              icon="doc"
-              title={l.name}
-              subtitle={`${l.result} · ${formatDate(l.date)}`}
-              label={`${l.name} lab result for ${petName}: ${l.flag}`}
-              trailing={
-                <span
-                  className={`${BADGE} ${l.flag === 'abnormal' ? BADGE_TONE.red : BADGE_TONE.green} shrink-0`}
-                >
-                  {l.flag === 'abnormal' ? 'Abnormal' : 'Normal'}
-                </span>
-              }
+        <article className={CARD_PAD}>
+          <Head title="Prescription history" sub="Current and past medication courses." />
+          {prescriptions.length === 0 ? (
+            <p className={SECTION_SUB}>No prescriptions on file.</p>
+          ) : (
+            <div>
+              {prescriptions.map((p: Prescription) => (
+                <div key={p.id} className={MINI_ROW}>
+                  <div className="min-w-0">
+                    <strong className={MINI_TITLE}>{p.medication}</strong>
+                    <span className={MINI_SUB}>
+                      {p.dosage} · {p.instructions}
+                    </span>
+                  </div>
+                  <Pill tone="blue" label={formatDate(p.date)} />
+                </div>
+              ))}
+            </div>
+          )}
+        </article>
+      </div>
+
+      <article className={`${CARD_PAD} mt-[17px]`}>
+        <Head
+          title="Discharge & documents"
+          sub="Instructions and consent forms tied to the latest visit."
+        />
+        <div className="rounded-[11px] bg-[var(--field)] p-3 text-[11px] leading-[1.45]">
+          <strong className="mb-[2px] block font-[700] text-[var(--title)]">
+            Discharge instructions
+          </strong>
+          <span className="text-[var(--text)] [overflow-wrap:anywhere]">
+            {latest?.dischargeInstructions || 'No discharge instructions on the latest visit.'}
+          </span>
+        </div>
+        <div className="mt-1.5">
+          <div className={MINI_ROW}>
+            <div className="min-w-0">
+              <strong className={MINI_TITLE}>Consent form</strong>
+              <span className={MINI_SUB}>
+                {latest
+                  ? latest.consentSigned
+                    ? `Signed · ${formatDate(latest.date)}`
+                    : 'Awaiting signature'
+                  : 'On file'}
+              </span>
+            </div>
+            <Pill
+              tone={latest && !latest.consentSigned ? 'amber' : 'green'}
+              label={latest && !latest.consentSigned ? 'Awaiting signature' : 'Signed'}
             />
-          ))}
-        </RowList>
-      )}
-
-      <SectionHeader title="Prescriptions" icon="pill" />
-      {prescriptions.length === 0 ? (
-        <p className="m-0 text-[12px] text-[var(--muted)]">No prescriptions.</p>
-      ) : (
-        <RowList>
-          {prescriptions.map((p: Prescription) => (
-            <DataRow
-              key={p.id}
-              icon="pill"
-              title={p.medication}
-              subtitle={`${p.dosage} · ${p.instructions}`}
-              detail={`Prescribed ${formatDate(p.date)}`}
-              label={`${p.medication} prescription for ${petName}`}
-            />
-          ))}
-        </RowList>
-      )}
-
-      <SectionHeader title="Weight trend" icon="scale" />
-      <SoftCard>
-        <WeightChart entries={weightHistory} />
-      </SoftCard>
+          </div>
+        </div>
+        <div className={ACTION_ROW}>
+          <Link
+            href="/inbox"
+            className={BTN_PRIMARY}
+            aria-label={`Send discharge instructions for ${petName}`}
+          >
+            Send discharge instructions
+          </Link>
+          <Link href="/inbox" className={BTN_SECONDARY} aria-label={`Resend consent form for ${petName}`}>
+            Resend consent form
+          </Link>
+        </div>
+      </article>
 
       {toast ? (
         <UndoToast

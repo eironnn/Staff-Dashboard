@@ -20,15 +20,24 @@ import {
 import { ACCESS_ROLE_LABEL } from '@/lib/access';
 import type { ClinicalRole } from '@/lib/data';
 import {
-  DataRow,
   PrimaryButton,
-  RowList,
   SecondaryButton,
-  SectionHeader,
   Avatar,
 } from '@/components/ui';
 import { UndoToast } from '@/components/UndoToast';
-import { CARD_PAD, HERO_TITLE } from '@/components/ui/html';
+import {
+  ACTION_ROW,
+  CARD_PAD,
+  CONTROL,
+  FIELD,
+  HERO,
+  HERO_SUB,
+  HERO_TITLE,
+  SECTION_HEAD,
+  SECTION_SUB,
+  SECTION_TITLE,
+  SNAPSHOT,
+} from '@/components/ui/html';
 
 // /admin/team — invite, deactivate/reactivate, change clinical role.
 // The single admin (Joanne) has no TeamMember row and never appears here.
@@ -111,15 +120,15 @@ function InviteLinkPanel({
   }
   return (
     <div
-      className="mx-4 mb-3 rounded-[11px] border border-[var(--line)] p-[13px]"
+      className="mt-3 rounded-[11px] border border-[var(--line)] p-[13px]"
       style={{ background: 'var(--field)' }}
       role="status"
       aria-label={`Accept link for ${invite.memberName}`}
     >
-      <p className="t-headline break-words">Accept link for {invite.memberName}</p>
+      <p className="text-[12px] font-[700] leading-[1.35] text-[var(--title)] break-words">Accept link for {invite.memberName}</p>
       {invite.link ? (
         <>
-          <p className="t-footnote pt-1" style={{ color: 'var(--muted)' }}>
+          <p className="text-[10px] leading-[1.45] text-[var(--muted)] pt-1" style={{ color: 'var(--muted)' }}>
             No email is sent — share this link yourself; it won&rsquo;t be
             shown again. It works once
             {invite.expiresAt
@@ -133,25 +142,25 @@ function InviteLinkPanel({
               value={invite.link}
               onFocus={(e) => e.target.select()}
               aria-label="Invite accept link"
-              className="t-body min-h-[44px] min-w-0 flex-1 basis-full px-3 outline-none min-[560px]:basis-auto"
+              className="min-h-[44px] min-w-0 flex-1 basis-full rounded-[12px] border border-[var(--line)] bg-[var(--field)] px-[10px] py-2 outline-none min-[560px]:basis-auto"
               style={inputStyle}
             />
             <SecondaryButton
-              compact
+             
               label={copied ? 'Copied' : 'Copy link'}
               onClick={copy}
             />
-            <SecondaryButton compact label="Done" onClick={onDismiss} />
+            <SecondaryButton label="Done" onClick={onDismiss} />
           </div>
         </>
       ) : (
         <>
-          <p className="t-footnote pt-1" style={{ color: 'var(--muted)' }}>
+          <p className="text-[10px] leading-[1.45] text-[var(--muted)] pt-1" style={{ color: 'var(--muted)' }}>
             Seed mode: no accept link is generated and no email is sent.
             Invite links work against the live API.
           </p>
           <div className="flex gap-2 pt-3">
-            <SecondaryButton compact label="Done" onClick={onDismiss} />
+            <SecondaryButton label="Done" onClick={onDismiss} />
           </div>
         </>
       )}
@@ -182,30 +191,30 @@ function DeactivateConfirm({
 
   return (
     <div
-      className="mx-4 mb-3 rounded-[11px] border border-[var(--line)] p-[13px]"
+      className="mt-3 rounded-[11px] border border-[var(--line)] p-[13px]"
       style={{ background: 'var(--field)' }}
       role="alertdialog"
       aria-label={`Deactivate ${member.name}?`}
     >
-      <p className="t-headline">Deactivate {member.name}?</p>
-      <p className="t-footnote pt-1" style={{ color: 'var(--muted)' }}>
+      <p className="text-[12px] font-[700] leading-[1.35] text-[var(--title)]">Deactivate {member.name}?</p>
+      <p className="text-[10px] leading-[1.45] text-[var(--muted)] pt-1" style={{ color: 'var(--muted)' }}>
         They lose dashboard access and disappear from inbox assignees and
         availability. You can reactivate them later.
       </p>
       {loadingAssigned ? (
-        <p className="t-footnote pt-3" style={{ color: 'var(--muted)' }}>
+        <p className="text-[10px] leading-[1.45] text-[var(--muted)] pt-3" style={{ color: 'var(--muted)' }}>
           Checking assigned inbox threads…
         </p>
       ) : assigned.length > 0 ? (
         <div className="pt-3">
-          <p className="t-footnote-emph pb-2">
+          <p className="text-[10px] font-[800] leading-[1.4] text-[var(--title)] pb-2">
             {assigned.length} inbox thread{assigned.length === 1 ? '' : 's'}{' '}
             still assigned — reassign first:
           </p>
           {noTarget ? (
             <p
               role="alert"
-              className="t-footnote pb-2"
+              className="text-[10px] leading-[1.45] text-[var(--muted)] pb-2"
               style={{ color: 'var(--red)' }}
             >
               No other active team members to reassign to. Reactivate someone
@@ -215,8 +224,8 @@ function DeactivateConfirm({
             <div className="flex flex-col gap-2">
               {assigned.map((t) => (
                 <div key={t.id} className="flex flex-wrap items-center gap-2">
-                  <span className="t-body min-w-0 flex-1 basis-full truncate min-[560px]:basis-auto">{t.title}</span>
-                  <label className="t-caption shrink-0" htmlFor={`reassign-${t.id}`}>
+                  <span className="text-[11px] leading-[1.45] text-[var(--text)] min-w-0 flex-1 basis-full truncate min-[560px]:basis-auto">{t.title}</span>
+                  <label className="text-[9px] leading-[1.4] text-[var(--muted)] shrink-0" htmlFor={`reassign-${t.id}`}>
                     Reassign to
                   </label>
                   <select
@@ -225,7 +234,7 @@ function DeactivateConfirm({
                     onChange={(e) =>
                       setReassign((r) => ({ ...r, [t.id]: e.target.value }))
                     }
-                    className="t-body min-h-[44px] min-w-0 max-w-full flex-1 px-2 outline-none min-[560px]:max-w-[160px] min-[560px]:flex-none"
+                    className="min-h-[44px] min-w-0 max-w-full flex-1 rounded-[12px] border border-[var(--line)] bg-[var(--field)] px-[10px] py-2 outline-none min-[560px]:max-w-[160px] min-[560px]:flex-none"
                     style={inputStyle}
                   >
                     <option value="">Choose…</option>
@@ -244,12 +253,12 @@ function DeactivateConfirm({
       <div className="flex flex-wrap gap-2 pt-3">
         <PrimaryButton
           destructive
-          compact
+         
           label={assigned.length > 0 ? 'Reassign & deactivate' : 'Deactivate'}
           disabled={busy || loadingAssigned || needsChoice || noTarget}
           onClick={() => onConfirm(assigned, reassign)}
         />
-        <SecondaryButton compact label="Cancel" onClick={onCancel} />
+        <SecondaryButton label="Cancel" onClick={onCancel} />
       </div>
     </div>
   );
@@ -468,55 +477,58 @@ export default function TeamScreen({ initialMembers }: TeamScreenProps) {
     }
   }
 
+  const activeCount = members.filter((m) => m.status === 'active').length;
   return (
     <>
-      <h1 className={`${HERO_TITLE} pt-6`}>Team management</h1>
-      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
-        Invite, deactivate, and change clinical roles. Joanne is the single
-        admin — the admin role cannot be granted or transferred.
-      </p>
+      <div className={HERO}>
+        <div>
+          <h1 className={HERO_TITLE}>Team access</h1>
+          <p className={HERO_SUB}>Add a team member, change a role, or pause access.</p>
+        </div>
+        <span className={SNAPSHOT}>{activeCount} active team members</span>
+      </div>
 
-      <SectionHeader title="Invite a team member" icon="mail" />
-      <div className={`${CARD_PAD}`}>
-        <div className="flex flex-col gap-3">
+      <article className={CARD_PAD}>
+        <div className={SECTION_HEAD}>
           <div>
-            <label className="block pb-1 text-[11px] font-[720] text-[var(--muted)]" htmlFor="inv-name">
-              Full name
-            </label>
+            <h2 className={SECTION_TITLE}>New team account</h2>
+            <p className={SECTION_SUB}>
+              Joanne is the single admin — the admin role cannot be granted or transferred.
+            </p>
+          </div>
+        </div>
+        <div className="grid items-end gap-[10px] min-[621px]:grid-cols-[1.15fr_.95fr_.55fr]">
+          <label className={FIELD} htmlFor="inv-name">
+            Full name
             <input
               id="inv-name"
               type="text"
               autoComplete="name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="t-body min-h-[48px] w-full px-3 outline-none"
-              style={inputStyle}
+              placeholder="Team member name"
+              className={CONTROL}
             />
-          </div>
-          <div>
-            <label className="block pb-1 text-[11px] font-[720] text-[var(--muted)]" htmlFor="inv-email">
-              Email
-            </label>
+          </label>
+          <label className={FIELD} htmlFor="inv-email">
+            Work email
             <input
               id="inv-email"
               type="email"
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="t-body min-h-[48px] w-full px-3 outline-none"
-              style={inputStyle}
+              placeholder="name@carepaws.test"
+              className={CONTROL}
             />
-          </div>
-          <div>
-            <label className="block pb-1 text-[11px] font-[720] text-[var(--muted)]" htmlFor="inv-role">
-              Role
-            </label>
+          </label>
+          <label className={FIELD} htmlFor="inv-role">
+            Role
             <select
               id="inv-role"
               value={inviteRole}
               onChange={(e) => setInviteRole(e.target.value as InviteRoleChoice)}
-              className="t-body min-h-[48px] w-full px-3 outline-none"
-              style={inputStyle}
+              className={CONTROL}
             >
               {INVITE_ROLES.map((r) => (
                 <option key={r.value} value={r.value}>
@@ -524,134 +536,119 @@ export default function TeamScreen({ initialMembers }: TeamScreenProps) {
                 </option>
               ))}
             </select>
-          </div>
-          {error ? (
-            <p role="alert" className="t-footnote" style={{ color: 'var(--red)' }}>
-              {error}
-            </p>
-          ) : null}
-          <div>
-            <PrimaryButton
-              label="Create invite link"
-              icon="send"
-              compact
-              disabled={busy}
-              onClick={doInvite}
-            />
-          </div>
-          <p className="t-caption">
-            No email is sent. You get a one-time accept link to share
-            yourself; it expires in 7 days. Invited members appear below
-            as Invited until they join. The admin role is never offered
-            here.
-          </p>
+          </label>
         </div>
-      </div>
+        {error ? (
+          <p role="alert" className="mb-0 mt-2 text-[10px] font-[700] text-[var(--red)]">
+            {error}
+          </p>
+        ) : null}
+        <div className={ACTION_ROW}>
+          <PrimaryButton label="Add account" disabled={busy} onClick={doInvite} />
+        </div>
+        <p className="mb-0 mt-3 text-[10px] leading-[1.45] text-[var(--muted)]">
+          No email is sent. You get a one-time accept link to share yourself; it expires in 7
+          days. Invited members appear below as Invited until they join. The admin role is never
+          offered here.
+        </p>
+        {inviteLink ? (
+          <InviteLinkPanel invite={inviteLink} onDismiss={() => setInviteLink(null)} />
+        ) : null}
+      </article>
 
-      {inviteLink ? (
-        <InviteLinkPanel
-          invite={inviteLink}
-          onDismiss={() => setInviteLink(null)}
-        />
-      ) : null}
-
-      <SectionHeader
-        title={`Team (${members.length})`}
-        icon="person"
-      />
-      <RowList>
-        {members.map((m) => {
-          const others = members.filter(
-            (o) => o.id !== m.id && o.status === 'active',
-          );
-          const assigned =
-            confirmId === m.id && assignedFor?.id === m.id
-              ? assignedFor.threads
-              : [];
-          return (
-            <div key={m.id}>
-              <DataRow
-                leading={<Avatar src={m.photoUrl} name={m.name} initials={m.initials} size={38} decorative />}
-                title={m.name}
-                subtitle={`${ROLE_LABEL[m.role]}${m.loginEmail ? ` · ${m.loginEmail}` : ''}`}
-                trailing={<StatusBadge status={m.status} />}
-                wrapTitle
-              />
-              <div className="flex flex-wrap items-center gap-2 px-4 pb-[13px] min-[560px]:pl-[62px]">
-                <label className="t-footnote" htmlFor={`role-${m.id}`}>
-                  Clinical role
-                </label>
-                <select
-                  id={`role-${m.id}`}
-                  value={m.role}
-                  onChange={(e) => doRoleChange(m, e.target.value as StaffRole)}
-                  className="t-body min-h-[44px] px-3 outline-none"
-                  style={inputStyle}
-                  aria-label={`Change clinical role for ${m.name}`}
-                >
-                  {CLINICAL_ROLES.map((r) => (
-                    <option key={r} value={r}>
-                      {ROLE_LABEL[r]}
-                    </option>
-                  ))}
-                </select>
-                {m.status === 'invited' ? (
-                  <>
-                    <SecondaryButton
-                      compact
-                      label="Resend link"
-                      icon="refresh"
-                      disabled={busy}
-                      onClick={() => doResend(m)}
+      <article className={`${CARD_PAD} mt-[17px]`}>
+        <div className={SECTION_HEAD}>
+          <div>
+            <h2 className={SECTION_TITLE}>Team access</h2>
+            <p className={SECTION_SUB}>Change a role, or pause access.</p>
+          </div>
+        </div>
+        <div>
+          {members.map((m) => {
+            const others = members.filter((o) => o.id !== m.id && o.status === 'active');
+            const assigned =
+              confirmId === m.id && assignedFor?.id === m.id ? assignedFor.threads : [];
+            return (
+              <div key={m.id} className="border-b border-[var(--line)] last:border-b-0">
+                <div className="grid grid-cols-[38px_minmax(0,1fr)_auto] items-center gap-3 py-[13px] min-[861px]:grid-cols-[40px_minmax(150px,1fr)_minmax(130px,.55fr)_auto]">
+                  <Avatar src={m.photoUrl} name={m.name} initials={m.initials} size={38} decorative />
+                  <div className="min-w-0">
+                    <strong className="block truncate text-[11px] font-[700] leading-[1.35] text-[var(--title)]">
+                      {m.name}
+                    </strong>
+                    <span className="mt-[2px] block text-[9px] leading-[1.4] text-[var(--muted)]">
+                      {m.status === 'active'
+                        ? 'Active'
+                        : m.status === 'invited'
+                          ? 'Invited'
+                          : 'Deactivated'}
+                      {m.loginEmail ? ` · ${m.loginEmail}` : ''}
+                    </span>
+                  </div>
+                  <label className={`${FIELD} col-span-2 min-[861px]:col-span-1`} htmlFor={`role-${m.id}`}>
+                    <span className="sr-only">Role for {m.name}</span>
+                    <select
+                      id={`role-${m.id}`}
+                      value={m.role}
+                      onChange={(e) => doRoleChange(m, e.target.value as StaffRole)}
+                      className={CONTROL}
+                      aria-label={`Change clinical role for ${m.name}`}
+                    >
+                      {CLINICAL_ROLES.map((r) => (
+                        <option key={r} value={r}>
+                          {ROLE_LABEL[r]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <span className="flex flex-wrap items-center gap-[7px]">
+                    <StatusBadge status={m.status} />
+                    {m.status === 'invited' ? (
+                      <>
+                        <SecondaryButton label="Resend link" disabled={busy} onClick={() => doResend(m)} />
+                        <SecondaryButton label="Revoke invite" disabled={busy} onClick={() => doRevoke(m)} />
+                      </>
+                    ) : m.status === 'deactivated' ? (
+                      <SecondaryButton label="Reactivate" disabled={busy} onClick={() => doReactivate(m)} />
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => openDeactivate(m)}
+                        className="inline-flex min-h-[44px] items-center justify-center gap-[7px] rounded-[11px] border border-[color-mix(in_srgb,var(--red)_35%,var(--line))] bg-transparent px-[15px] text-[12px] font-[800] text-[var(--red)] transition-[background,transform] duration-150 hover:bg-[var(--red-bg)] active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-[.55]"
+                      >
+                        Deactivate
+                      </button>
+                    )}
+                  </span>
+                </div>
+                {confirmId === m.id ? (
+                  <div className="pb-[13px]">
+                    <DeactivateConfirm
+                      member={m}
+                      assigned={assigned}
+                      loadingAssigned={loadingAssigned}
+                      others={others}
+                      busy={busy}
+                      onCancel={() => {
+                        setConfirmId(null);
+                        setAssignedFor(null);
+                      }}
+                      onConfirm={(assignedThreads, reassign) =>
+                        doDeactivate(m, assignedThreads, reassign)
+                      }
                     />
-                    <SecondaryButton
-                      compact
-                      label="Revoke invite"
-                      disabled={busy}
-                      onClick={() => doRevoke(m)}
-                    />
-                  </>
-                ) : m.status === 'deactivated' ? (
-                  <SecondaryButton
-                    compact
-                    label="Reactivate"
-                    icon="refresh"
-                    disabled={busy}
-                    onClick={() => doReactivate(m)}
-                  />
-                ) : (
-                  <SecondaryButton
-                    compact
-                    label="Deactivate"
-                    disabled={busy}
-                    onClick={() => openDeactivate(m)}
-                  />
-                )}
+                  </div>
+                ) : null}
               </div>
-              {confirmId === m.id ? (
-                <DeactivateConfirm
-                  member={m}
-                  assigned={assigned}
-                  loadingAssigned={loadingAssigned}
-                  others={others}
-                  busy={busy}
-                  onCancel={() => {
-                    setConfirmId(null);
-                    setAssignedFor(null);
-                  }}
-                  onConfirm={(assignedThreads, reassign) =>
-                    doDeactivate(m, assignedThreads, reassign)
-                  }
-                />
-              ) : null}
-            </div>
-          );
-        })}
-      </RowList>
-      <p className="t-caption pt-4">
-        Deactivated members are hidden from inbox assignees and availability.
-        Deactivation is blocked while inbox threads are assigned to the member.
-      </p>
+            );
+          })}
+        </div>
+        <p className="mb-0 mt-3 text-[10px] leading-[1.45] text-[var(--muted)]">
+          Deactivated members are hidden from inbox assignees and availability. Deactivation is
+          blocked while inbox threads are assigned to the member.
+        </p>
+      </article>
 
       {toast ? (
         <UndoToast

@@ -15,11 +15,19 @@ import { savePermissions } from '@/lib/actions';
 import {
   PrimaryButton,
   SecondaryButton,
-  SectionHeader,
 } from '@/components/ui';
 import { Icon } from '@/components/ui/icons';
 import { UndoToast } from '@/components/UndoToast';
-import { CARD_PAD, HERO_TITLE } from '@/components/ui/html';
+import {
+  CARD_PAD,
+  HERO,
+  HERO_SUB,
+  HERO_TITLE,
+  SECTION_HEAD,
+  SECTION_SUB,
+  SECTION_TITLE,
+  SNAPSHOT,
+} from '@/components/ui/html';
 
 // /admin/roles — role & permission editor for clinical roles.
 // Rows: capabilities (plan §1.2). Columns: Admin (locked), Doctor,
@@ -141,18 +149,31 @@ export default function RolesScreen({ initialDraft }: { initialDraft: Draft }) {
 
   return (
     <>
-      <h1 className={`${HERO_TITLE} pt-6`}>Roles &amp; permissions</h1>
-      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
-        Edit what Doctor and Staff &amp; Groomer can do. The Admin column is
-        fixed — Joanne is the single admin.
-      </p>
+      <div className={HERO}>
+        <div>
+          <h1 className={HERO_TITLE}>Role policies</h1>
+          <p className={HERO_SUB}>
+            Two team roles: doctors include every staff tool, while staff and grooming access are
+            combined.
+          </p>
+        </div>
+        <span className={SNAPSHOT}>1 protected admin account</span>
+      </div>
 
-      <SectionHeader title="Permission matrix" icon="shield" />
+      <div className={SECTION_HEAD}>
+        <div>
+          <h2 className={SECTION_TITLE}>Permission matrix</h2>
+          <p className={SECTION_SUB}>
+            Edit what Doctor and Staff &amp; Groomer can do. The Admin column is fixed — Joanne is
+            the single admin.
+          </p>
+        </div>
+      </div>
       <div className="overflow-x-auto rounded-[20px] border border-[var(--line)] bg-[var(--card)] shadow-[var(--glass-sheen),var(--shadow)] [backdrop-filter:var(--glass-blur)] [scrollbar-width:thin]">
         <table className="w-full min-w-[520px] border-collapse text-left min-[560px]:min-w-[600px]">
           <thead>
             <tr
-              className="t-caption"
+              className="text-[9px] leading-[1.4] text-[var(--muted)]"
               style={{ color: 'var(--muted)' }}
             >
               <th scope="col" className="sticky left-0 z-10 bg-[var(--bg)] px-4 py-3 font-semibold shadow-[1px_0_0_var(--line)]">
@@ -163,7 +184,7 @@ export default function RolesScreen({ initialDraft }: { initialDraft: Draft }) {
                   <Icon name="lock" size={13} aria-hidden="true" />
                   Admin
                 </span>
-                <span className="t-caption block pt-0.5 font-medium">
+                <span className="text-[9px] leading-[1.4] text-[var(--muted)] block pt-0.5 font-medium">
                   Single admin — fixed
                 </span>
               </th>
@@ -187,12 +208,12 @@ export default function RolesScreen({ initialDraft }: { initialDraft: Draft }) {
                 <tr key={cap}>
                   <th
                     scope="row"
-                    className="sticky left-0 z-10 bg-[var(--bg)] px-4 py-2 text-[12px] font-[650] text-[var(--text)] shadow-[1px_0_0_var(--line)]"
+                    className="sticky left-0 z-10 bg-[var(--bg)] px-4 py-2 text-[11px] font-[650] text-[var(--text)] shadow-[1px_0_0_var(--line)]"
                   >
                     {CAPABILITY_LABEL[cap]}
                     {critical ? (
                       <span
-                        className="t-caption block font-semibold"
+                        className="text-[9px] leading-[1.4] text-[var(--muted)] block font-semibold"
                         style={{ color: 'var(--amber)' }}
                       >
                         Critical — needs a holder
@@ -255,10 +276,10 @@ export default function RolesScreen({ initialDraft }: { initialDraft: Draft }) {
           className="mt-3 rounded-[16px] bg-[var(--red-bg)] p-4"
           style={{ border: '1.5px solid var(--red)' }}
         >
-          <p className="t-headline" style={{ color: 'var(--red)' }}>
+          <p className="text-[12px] font-[700] leading-[1.35] text-[var(--title)]" style={{ color: 'var(--red)' }}>
             Cannot save yet
           </p>
-          <p className="t-footnote pt-1">
+          <p className="text-[10px] leading-[1.45] text-[var(--muted)] pt-1">
             {blocked
               .map((cap) => `\u201C${CAPABILITY_LABEL[cap]}\u201D`)
               .join(', ')}{' '}
@@ -271,7 +292,7 @@ export default function RolesScreen({ initialDraft }: { initialDraft: Draft }) {
       {error ? (
         <p
           role="alert"
-          className="t-footnote pt-3"
+          className="text-[10px] leading-[1.45] text-[var(--muted)] pt-3"
           style={{ color: 'var(--red)' }}
         >
           {error}
@@ -281,14 +302,13 @@ export default function RolesScreen({ initialDraft }: { initialDraft: Draft }) {
       <div className="flex flex-wrap gap-2 pt-4">
         <PrimaryButton
           label="Save permissions"
-          icon="check"
-          compact
+         
           disabled={busy || !dirty || blocked.length > 0}
           onClick={() => setConfirming(true)}
         />
         {dirty ? (
           <SecondaryButton
-            compact
+           
             label="Discard changes"
             disabled={busy}
             onClick={() => {
@@ -302,20 +322,20 @@ export default function RolesScreen({ initialDraft }: { initialDraft: Draft }) {
       {confirming ? (
         <div className={`${CARD_PAD} mt-3`}>
           <div role="alertdialog" aria-label="Save permission changes?">
-            <p className="t-headline">Save permission changes?</p>
-            <p className="t-footnote pt-1" style={{ color: 'var(--muted)' }}>
+            <p className="text-[12px] font-[700] leading-[1.35] text-[var(--title)]">Save permission changes?</p>
+            <p className="text-[10px] leading-[1.45] text-[var(--muted)] pt-1" style={{ color: 'var(--muted)' }}>
               The new permissions take effect immediately for Doctor and
               Staff &amp; Groomer. You can undo for 8 seconds after saving.
             </p>
             <div className="flex flex-wrap gap-2 pt-3">
               <PrimaryButton
-                compact
+               
                 label="Confirm save"
                 disabled={busy}
                 onClick={doSave}
               />
               <SecondaryButton
-                compact
+               
                 label="Keep editing"
                 onClick={() => setConfirming(false)}
               />
@@ -324,7 +344,11 @@ export default function RolesScreen({ initialDraft }: { initialDraft: Draft }) {
         </div>
       ) : null}
 
-      <SectionHeader title="Notes" icon="info" />
+      <div className={`${SECTION_HEAD} mt-[17px]`}>
+        <div>
+          <h2 className={SECTION_TITLE}>Notes</h2>
+        </div>
+      </div>
       <ul className="grid gap-[10px] rounded-[12px] bg-[var(--blue-bg)] px-3 py-[10px] text-[11px] leading-[1.55] text-[var(--blue)]">
         <li>Clinical authority: vet only — triage and medical decisions stay with the Doctor role.</li>
         <li>Admin only — team management, the roles editor, the audit log, and clinic settings are the single admin&apos;s.</li>

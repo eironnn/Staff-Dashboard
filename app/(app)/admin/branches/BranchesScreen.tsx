@@ -9,18 +9,30 @@ import { useState } from 'react';
 import type { Branch } from '@/lib/data';
 import { restoreBranch, updateBranch } from '@/lib/actions';
 import { UndoToast } from '@/components/UndoToast';
-import { Icon } from '@/components/ui/icons';
-import { PrimaryButton, SecondaryButton, SectionHeader } from '@/components/ui';
-import { HERO_TITLE, REQUEST_CARD } from '@/components/ui/html';
-
-const fieldBox = { background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 } as const;
+import { PrimaryButton, SecondaryButton } from '@/components/ui';
+import {
+  ACTION_ROW,
+  BADGE,
+  BADGE_TONE,
+  CARD_PAD,
+  CONTROL,
+  FIELD,
+  HERO,
+  HERO_SUB,
+  HERO_TITLE,
+  MINI_SUB,
+  MINI_TITLE,
+  SNAPSHOT,
+} from '@/components/ui/html';
 
 function BranchCard({
   b,
+  active,
   onUpdated,
   notify,
 }: {
   b: Branch;
+  active: boolean;
   onUpdated: (b: Branch) => void;
   notify: (message: string, undo?: () => Promise<void>) => void;
 }) {
@@ -65,67 +77,63 @@ function BranchCard({
   }
 
   return (
-    <div className={`${REQUEST_CARD}`}>
-      <div className="flex items-start gap-3">
-        <span
-          className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px]"
-          style={{ background: 'var(--grad-tint)', color: 'var(--brand-strong)' }}
-          aria-hidden="true"
-        >
-          <Icon name="pin" size={22} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="t-headline">{b.name}</p>
-          <p className="t-footnote mt-0.5" style={{ color: 'var(--muted)' }}>
-            {b.address}
-          </p>
+    <div className={CARD_PAD}>
+      <div>
+        <div className="min-w-0">
+          <div className="flex items-start justify-between gap-[10px]">
+            <div className="min-w-0">
+              <strong className={MINI_TITLE}>{b.name} · {b.address}</strong>
+              <span className={MINI_SUB}>
+                {active ? 'Every workspace in this dashboard points here' : `${b.phone} · ${b.hours}`}
+              </span>
+            </div>
+            <span className={`${BADGE} ${active ? BADGE_TONE.green : BADGE_TONE.amber} shrink-0`}>
+              <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+              {active ? 'Active branch' : 'Opening soon'}
+            </span>
+          </div>
           {!editing ? (
             <>
-              <p className="t-body mt-2">{b.phone}</p>
-              <p className="t-footnote mt-0.5">{b.hours}</p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <SecondaryButton label="Edit phone & hours" icon="pencil" compact onClick={() => setEditing(true)} />
+              <p className="mb-0 mt-2 text-[11px] leading-[1.45] text-[var(--text)]">
+                {b.phone} · {b.hours}
+              </p>
+              <div className={ACTION_ROW}>
+                <SecondaryButton label="Edit phone & hours" onClick={() => setEditing(true)} />
                 {savedPrev ? (
-                  <SecondaryButton label="Undo edit" compact disabled={busy} onClick={() => void undoEdit()} />
+                  <SecondaryButton label="Undo edit" disabled={busy} onClick={() => void undoEdit()} />
                 ) : null}
               </div>
             </>
           ) : (
             <div className="mt-3 flex flex-col gap-2">
-              <div>
-                <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`br-phone-${b.id}`}>
-                  Phone
-                </label>
+              <label className={FIELD} htmlFor={`br-phone-${b.id}`}>
+                Phone
                 <input
                   id={`br-phone-${b.id}`}
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
-                  style={fieldBox}
+                  className={CONTROL}
                 />
-              </div>
-              <div>
-                <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`br-hours-${b.id}`}>
-                  Hours
-                </label>
+              </label>
+              <label className={FIELD} htmlFor={`br-hours-${b.id}`}>
+                Hours
                 <input
                   id={`br-hours-${b.id}`}
                   value={hours}
                   onChange={(e) => setHours(e.target.value)}
-                  className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
-                  style={fieldBox}
+                  className={CONTROL}
                 />
-              </div>
+              </label>
               {error ? (
-                <p className="t-body" role="alert" style={{ color: 'var(--red)' }}>
+                <p className="text-[11px] leading-[1.45] text-[var(--text)]" role="alert" style={{ color: 'var(--red)' }}>
                   {error}
                 </p>
               ) : null}
               <div className="flex gap-2">
-                <PrimaryButton label="Save" compact disabled={busy} onClick={save} />
+                <PrimaryButton label="Save" disabled={busy} onClick={save} />
                 <SecondaryButton
                   label="Cancel"
-                  compact
+                 
                   disabled={busy}
                   onClick={() => {
                     setPhone(b.phone);
@@ -162,18 +170,21 @@ export default function BranchesScreen({
 
   return (
     <>
-      <h1 className={`${HERO_TITLE} pt-6`}>Branches</h1>
-      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
-        {branches.length} branch{branches.length === 1 ? '' : 'es'}. Phone and
-        hours are editable; changes are logged to the activity log.
-      </p>
-
-      <SectionHeader title="Locations" icon="pin" />
-      <div className="grid items-start gap-[17px] lg:grid-cols-2">
-        {branches.map((b) => (
+      <div className={HERO}>
+        <div>
+          <h1 className={HERO_TITLE}>Branches</h1>
+          <p className={HERO_SUB}>CarePaws locations on this account.</p>
+        </div>
+        <span className={SNAPSHOT}>
+          {branches.length} branch{branches.length === 1 ? '' : 'es'}
+        </span>
+      </div>
+      <div className="grid items-start gap-[17px] min-[901px]:grid-cols-2">
+        {branches.map((b, i) => (
           <BranchCard
             key={b.id}
             b={b}
+            active={i === 0}
             onUpdated={(updated) =>
               setBranches((prev) => prev.map((x) => (x.id === updated.id ? updated : x)))
             }

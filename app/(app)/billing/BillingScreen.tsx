@@ -10,6 +10,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   PAYMENT_METHOD_LABEL,
+  SEED_TODAY,
   collectedTotal,
   formatDate,
   formatDateTime,
@@ -32,21 +33,35 @@ import {
   unmarkInvoicePaid,
 } from '@/lib/actions';
 import {
-  DataRow,
   InvoiceStatusBadge,
   PrimaryButton,
-  RowList,
   SecondaryButton,
-  SectionHeader,
   StatStrip,
 } from '@/components/ui';
 import { UndoToast } from '@/components/UndoToast';
-import { CARD_PAD, HERO_TITLE } from '@/components/ui/html';
+import {
+  ACTION_ROW,
+  BADGE,
+  BADGE_TONE,
+  CARD_PAD,
+  HERO,
+  HERO_SUB,
+  HERO_TITLE,
+  HOWTO,
+  HOWTO_STEP,
+  MINI_ROW,
+  MINI_SUB,
+  MINI_TITLE,
+  SECTION_HEAD,
+  SECTION_SUB,
+  SECTION_TITLE,
+  SNAPSHOT,
+} from '@/components/ui/html';
 
-// /billing — per-visit invoices (Mark paid with 8s Undo), promo codes with
-// copy buttons, refund history, and end-of-day reconciliation with a
-// demo-labeled Close the day. Admin + doctor only (plan §1.2): nav hiding in
-// lib/access.ts plus a notice card in layout.tsx for deep-links.
+// /billing — exact-HTML view-billing: hero, .howto steps, 4 .stat
+// cards, .grid-main with Invoices (.invoice-row) beside a stack of
+// Discounts & promo codes / Refund history / End-of-day
+// reconciliation (.mini-row). Admin + doctor only.
 
 interface Toast {
   message: string;
@@ -98,72 +113,69 @@ function InvoiceRow({
 
   const open = invoice.status !== 'paid';
   return (
-    <div>
-      <DataRow
-        icon="doc"
-        title={invoice.description}
-        subtitle={`${ownerName(owners, invoice.ownerId)} · ${invoice.petName} · visit ${formatDate(invoice.visitDate)}${
-          open ? ` · due ${formatDate(invoice.dueAt)}` : invoice.paidAt ? ` · paid ${formatDateTime(invoice.paidAt)}` : ''
-        }`}
-        wrapTitle
-        label={`Invoice ${invoice.id}: ${invoice.description}, ${peso(invoice.amount)}, ${invoice.status}`}
-        trailing={
-          <span className="flex flex-col items-end gap-1">
-            <span className="text-[12px] font-[800] text-[var(--title)]">{peso(invoice.amount)}</span>
-            <InvoiceStatusBadge status={invoice.status} />
+    <div className="border-b border-[var(--line)] last:border-b-0">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[10px] py-3">
+        <div className="min-w-0">
+          <strong className="block text-[12px] font-[700] leading-[1.35] text-[var(--title)] [overflow-wrap:anywhere]">
+            {invoice.id} · {invoice.petName} — {invoice.description}
+          </strong>
+          <span className="mt-[2px] block text-[10px] leading-[1.4] text-[var(--muted)]">
+            {ownerName(owners, invoice.ownerId)} · Visit {formatDate(invoice.visitDate)}
+            {open
+              ? ` · due ${formatDate(invoice.dueAt)}`
+              : invoice.paidAt
+                ? ` · paid ${formatDateTime(invoice.paidAt)}`
+                : ''}
           </span>
-        }
-      />
-      {open ? (
-        <div className="px-4 pb-3 min-[560px]:px-5">
-          <SecondaryButton
-            compact
-            label="Mark paid"
-            disabled={busy}
-            onClick={() => {
-              setConfirming((c) => !c);
-              setError(null);
-            }}
-          />
         </div>
-      ) : null}
-      {!open ? (
-        <div className="px-4 pb-3 min-[560px]:px-5">
-          <SecondaryButton
-            compact
-            label="Undo payment"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              setError(null);
-              try {
-                const updated = await unmarkInvoicePaid(invoice.id);
-                onUnpaid(updated);
-              } catch (e) {
-                setError(e instanceof Error ? e.message : 'Something went wrong.');
-              } finally {
-                setBusy(false);
-              }
-            }}
-          />
-          {error ? (
-            <p role="alert" className="t-footnote pt-2 font-semibold" style={{ color: 'var(--red)' }}>
-              {error}
-            </p>
-          ) : null}
+        <div className="flex flex-wrap items-center justify-end gap-[7px]">
+          <strong className="text-[12px] font-[700] text-[var(--title)]">{peso(invoice.amount)}</strong>
+          <InvoiceStatusBadge status={invoice.status} />
+          {open ? (
+            <PrimaryButton
+              label="Mark paid"
+              disabled={busy}
+              onClick={() => {
+                setConfirming((c) => !c);
+                setError(null);
+              }}
+            />
+          ) : (
+            <SecondaryButton
+              label="Undo payment"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                setError(null);
+                try {
+                  const updated = await unmarkInvoicePaid(invoice.id);
+                  onUnpaid(updated);
+                } catch (e) {
+                  setError(e instanceof Error ? e.message : 'Something went wrong.');
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            />
+          )}
         </div>
+      </div>
+      {error && !confirming ? (
+        <p role="alert" className="mb-3 mt-0 text-[10px] font-[700] text-[var(--red)]">
+          {error}
+        </p>
       ) : null}
       {open && confirming ? (
         <div
-          className="mx-4 mb-3 rounded-[11px] p-[13px]"
+          className="mb-3 rounded-[11px] bg-[var(--field)] p-[13px]"
           role="alertdialog"
           aria-label={`Mark invoice ${invoice.id} paid`}
-          style={{ background: 'var(--field)', border: '1px solid var(--line)' }}
+          style={{ border: '1px solid var(--line)' }}
         >
-          <p className="t-headline">
+          <p className="m-0 text-[12px] font-[700] text-[var(--title)]">
             Mark {peso(invoice.amount)} as paid?
           </p>
-          <div className="flex flex-wrap gap-2 pt-3" role="radiogroup" aria-label="Payment method">
+          <div className="flex flex-wrap gap-[7px] pt-3" role="radiogroup" aria-label="Payment method">
             {METHODS.map((m) => (
               <button
                 key={m}
@@ -171,7 +183,7 @@ function InvoiceRow({
                 role="radio"
                 aria-checked={method === m}
                 onClick={() => setMethod(m)}
-                className="pressable chip min-h-[44px]"
+                className="inline-flex min-h-[44px] items-center rounded-full border border-[var(--line)] bg-[var(--chip-bg)] px-[10px] py-[7px] text-[10px] font-[760] text-[var(--chip-text)] transition-[border-color,transform] duration-150 hover:border-[var(--taupe)] active:scale-[.98]"
                 style={
                   method === m
                     ? { background: 'var(--brand)', color: 'var(--on-brand)', borderColor: 'var(--brand)' }
@@ -183,13 +195,13 @@ function InvoiceRow({
             ))}
           </div>
           {error ? (
-            <p role="alert" className="t-footnote pt-2 font-semibold" style={{ color: 'var(--red)' }}>
+            <p role="alert" className="mb-0 mt-2 text-[10px] font-[700] text-[var(--red)]">
               {error}
             </p>
           ) : null}
-          <div className="flex flex-wrap gap-2 pt-3">
-            <PrimaryButton compact label="Confirm paid" disabled={busy} onClick={doMarkPaid} />
-            <SecondaryButton compact label="Cancel" onClick={() => setConfirming(false)} />
+          <div className={ACTION_ROW}>
+            <PrimaryButton label="Confirm paid" disabled={busy} onClick={doMarkPaid} />
+            <SecondaryButton label="Cancel" onClick={() => setConfirming(false)} />
           </div>
         </div>
       ) : null}
@@ -209,20 +221,15 @@ function PromoRow({ promo }: { promo: PromoCode }) {
     setTimeout(() => setCopied(false), 2000);
   };
   return (
-    <DataRow
-      icon="gift"
-      title={promo.code}
-      subtitle={`${promo.label} · ${promo.detail}`}
-      wrapTitle
-      label={`Promo code ${promo.code}: ${promo.label}`}
-      trailing={
-        <SecondaryButton
-          compact
-          label={copied ? 'Copied' : 'Copy'}
-          onClick={copy}
-        />
-      }
-    />
+    <div className={MINI_ROW}>
+      <div className="min-w-0">
+        <strong className={MINI_TITLE}>{promo.code}</strong>
+        <span className={MINI_SUB}>
+          {promo.label} · {promo.detail}
+        </span>
+      </div>
+      <SecondaryButton label={copied ? 'Copied' : 'Copy code'} onClick={copy} />
+    </div>
   );
 }
 
@@ -230,37 +237,40 @@ function RefundRow({ refund, onUndo }: { refund: Refund; onUndo: (r: Refund) => 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
-    <div>
-      <DataRow
-        icon="refresh"
-        title={`${peso(refund.amount)} refunded`}
-        subtitle={`${refund.reason} · ${refund.by}, ${formatDateTime(refund.at)}`}
-        wrapTitle
-        label={`Refund of ${peso(refund.amount)}: ${refund.reason}`}
-      />
-      <div className="px-4 pb-3 min-[560px]:px-5">
-        <SecondaryButton
-          compact
-          label="Undo this refund"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            setError(null);
-            try {
-              await onUndo(refund);
-            } catch (e) {
-              setError(e instanceof Error ? e.message : 'Something went wrong.');
-            } finally {
-              setBusy(false);
-            }
-          }}
-        />
-        {error ? (
-          <p role="alert" className="t-footnote pt-2 font-semibold" style={{ color: 'var(--red)' }}>
-            {error}
-          </p>
-        ) : null}
+    <div className="border-b border-[var(--line)] last:border-b-0">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[10px] py-[10px]">
+        <div className="min-w-0">
+          <strong className={MINI_TITLE}>
+            {refund.orderId} · {refund.reason}
+          </strong>
+          <span className={MINI_SUB}>
+            {formatDateTime(refund.at)} · {refund.by}
+          </span>
+        </div>
+        <span className="flex flex-wrap items-center justify-end gap-[7px]">
+          <strong className="text-[11.5px] font-[700] text-[var(--title)]">{peso(refund.amount)}</strong>
+          <SecondaryButton
+            label="Undo refund"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setError(null);
+              try {
+                await onUndo(refund);
+              } catch (e) {
+                setError(e instanceof Error ? e.message : 'Something went wrong.');
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+        </span>
       </div>
+      {error ? (
+        <p role="alert" className="mb-[10px] mt-0 text-[10px] font-[700] text-[var(--red)]">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -413,87 +423,189 @@ export default function BillingScreen({
   };
 
   const collected = collectedTotal(invoices);
+  const collectedToday = invoices
+    .filter((i) => i.status === 'paid' && i.paidAt?.slice(0, 10) === SEED_TODAY)
+    .reduce((sum, i) => sum + i.amount, 0);
   const outstanding = outstandingTotal(invoices);
-  const refunded = refunds.reduce((sum, r) => sum + r.amount, 0);
+  const unpaidCount = invoices.filter((i) => i.status !== 'paid').length;
+  const refundsToday = refunds.filter((r) => r.at.slice(0, 10) === SEED_TODAY);
+  const refundedToday = refundsToday.reduce((sum, r) => sum + r.amount, 0);
   const split = paymentSplit(invoices);
+  const splitTotal = METHODS.reduce((sum, m) => sum + split[m], 0);
+  const todayLabel = new Date(`${SEED_TODAY}T00:00:00`).toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+  });
 
   return (
     <div>
-      <h1 className={`${HERO_TITLE} pt-6`}>Billing</h1>
-      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
-        What to do: review unpaid invoices first, mark each one paid when
-        payment arrives, share promo codes from the list below, and close
-        the day once everything is reconciled.
-      </p>
+      <div className={HERO}>
+        <div>
+          <h1 className={HERO_TITLE}>Billing</h1>
+          <p className={HERO_SUB}>
+            Invoices per visit, discounts and promo codes, refunds, and the end-of-day count.
+          </p>
+        </div>
+        <span className={SNAPSHOT}>{todayLabel}</span>
+      </div>
+
+      <div className={HOWTO} aria-label="End of day steps">
+        <span className={HOWTO_STEP}>
+          <strong className="mb-[2px] block text-[12px] font-[700] text-[var(--title)]">
+            During the day
+          </strong>
+          Mark each invoice paid as families settle up.
+        </span>
+        <span className={HOWTO_STEP}>
+          <strong className="mb-[2px] block text-[12px] font-[700] text-[var(--title)]">
+            Before closing
+          </strong>
+          Chase anything still outstanding — unpaid invoices are marked amber in the list below.
+        </span>
+        <span className={HOWTO_STEP}>
+          <strong className="mb-[2px] block text-[12px] font-[700] text-[var(--title)]">
+            At close
+          </strong>
+          Check the reconciliation below balances, then tap Close the day.
+        </span>
+      </div>
+
       {error ? (
-        <p role="alert" className="t-footnote pb-2 font-semibold" style={{ color: 'var(--red)' }}>
+        <p role="alert" className="mb-2 mt-0 text-[10px] font-[700] text-[var(--red)]">
           {error}
         </p>
       ) : null}
 
       <StatStrip
         stats={[
-          { icon: 'cash', value: peso(collected), label: 'Collected' },
-          { icon: 'wallet', value: peso(outstanding), label: 'Outstanding' },
-          { icon: 'refresh', value: peso(refunded), label: 'Refunded' },
+          { value: peso(collectedToday), label: 'Collected today', hint: 'Paid invoices today' },
+          {
+            value: peso(outstanding),
+            label: 'Outstanding',
+            hint: `${unpaidCount} unpaid invoice${unpaidCount === 1 ? '' : 's'}`,
+          },
+          {
+            value: peso(refundedToday),
+            label: 'Refunds today',
+            hint: `${refundsToday.length} order refund${refundsToday.length === 1 ? '' : 's'}`,
+          },
+          // No promo-redemption amounts exist in the data, so the
+          // HTML "Discounts given" peso total cannot be derived.
+          { value: String(promos.length), label: 'Promo codes', hint: 'Active codes below' },
         ]}
       />
 
-      <SectionHeader title="Invoices" icon="doc" />
-      <RowList>
-        {invoices.map((inv) => (
-          <div
-            key={inv.id}
-            id={`invoice-${inv.id}`}
-            className={`scroll-mt-40 md:scroll-mt-24 ${inv.id === focusId ? 'search-focus' : ''}`}
-          >
-            <InvoiceRow invoice={inv} owners={owners} onPaid={handlePaid} onUnpaid={handleUnpaid} />
-          </div>
-        ))}
-      </RowList>
-      <p className="t-caption pt-2" style={{ color: 'var(--muted)' }}>
-        Payments are recorded here.
-      </p>
-
-      <SectionHeader title="Promo codes" icon="gift" />
-      <RowList>
-        {promos.map((p) => (
-          <PromoRow key={p.code} promo={p} />
-        ))}
-      </RowList>
-
-      <SectionHeader title="Refund history" icon="refresh" />
-      <RowList>
-        {refunds.map((r) => (
-          <RefundRow key={r.id} refund={r} onUndo={handleUndoRefund} />
-        ))}
-      </RowList>
-
-      <SectionHeader title="End of day" icon="clock" />
-      <div className={`${CARD_PAD} flex flex-col gap-3`}>
-        <div className="flex justify-between gap-2" aria-label="Reconciliation by payment method">
-          {METHODS.map((m) => (
-            <div key={m} className="flex min-w-0 flex-1 flex-col items-center gap-1 rounded-[10px] border border-[var(--line)] bg-[var(--raised)] p-[9px] text-center">
-              <span className="t-caption" style={{ color: 'var(--muted)' }}>
-                {PAYMENT_METHOD_LABEL[m]}
-              </span>
-              <span className="t-subheadline max-w-full font-bold [overflow-wrap:anywhere]">{peso(split[m])}</span>
+      <div className="grid items-start gap-[17px] min-[1121px]:grid-cols-[minmax(0,1.45fr)_minmax(300px,.78fr)]">
+        <article className={CARD_PAD}>
+          <div className={SECTION_HEAD}>
+            <div>
+              <h2 className={SECTION_TITLE}>Invoices</h2>
+              <p className={SECTION_SUB}>One invoice per visit or order, with payment status.</p>
             </div>
-          ))}
+          </div>
+          <div>
+            {invoices.map((inv) => (
+              <div
+                key={inv.id}
+                id={`invoice-${inv.id}`}
+                className={`scroll-mt-40 md:scroll-mt-24 ${inv.id === focusId ? 'search-focus' : ''}`}
+              >
+                <InvoiceRow invoice={inv} owners={owners} onPaid={handlePaid} onUnpaid={handleUnpaid} />
+              </div>
+            ))}
+            {invoices.length === 0 ? (
+              <p className={SECTION_SUB}>No invoices yet.</p>
+            ) : null}
+          </div>
+        </article>
+
+        <div className="grid gap-[17px]">
+          <article className={CARD_PAD}>
+            <div className={SECTION_HEAD}>
+              <div>
+                <h2 className={SECTION_TITLE}>Discounts &amp; promo codes</h2>
+                <p className={SECTION_SUB}>Active codes for the shop and services.</p>
+              </div>
+            </div>
+            <div>
+              {promos.map((p) => (
+                <PromoRow key={p.code} promo={p} />
+              ))}
+              {promos.length === 0 ? <p className={SECTION_SUB}>No active codes.</p> : null}
+            </div>
+          </article>
+
+          <article className={CARD_PAD}>
+            <div className={SECTION_HEAD}>
+              <div>
+                <h2 className={SECTION_TITLE}>Refund history</h2>
+                <p className={SECTION_SUB}>Refunds across orders and visits.</p>
+              </div>
+            </div>
+            <div>
+              {refunds.map((r) => (
+                <RefundRow key={r.id} refund={r} onUndo={handleUndoRefund} />
+              ))}
+              {refunds.length === 0 ? <p className={SECTION_SUB}>No refunds yet.</p> : null}
+            </div>
+          </article>
+
+          <article className={CARD_PAD}>
+            <div className={SECTION_HEAD}>
+              <div>
+                <h2 className={SECTION_TITLE}>End-of-day reconciliation</h2>
+                <p className={SECTION_SUB}>Counted takings versus expected totals.</p>
+              </div>
+              <span
+                className={`${BADGE} ${splitTotal === collected ? BADGE_TONE.green : BADGE_TONE.amber} shrink-0`}
+              >
+                <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+                {splitTotal === collected ? 'Balanced' : 'Check totals'}
+              </span>
+            </div>
+            <div>
+              {(
+                [
+                  ['Cash counted', 'Drawer count at close', split.cash],
+                  ['Card payments', 'Terminal settlement', split.card],
+                  ['GCash', 'QR payments', split.gcash],
+                ] as [string, string, number][]
+              ).map(([label, sub, value]) => (
+                <div key={label} className={MINI_ROW}>
+                  <div className="min-w-0">
+                    <strong className={MINI_TITLE}>{label}</strong>
+                    <span className={MINI_SUB}>{sub}</span>
+                  </div>
+                  <strong className="text-[11.5px] font-[700] text-[var(--title)]">{peso(value)}</strong>
+                </div>
+              ))}
+              <div className={MINI_ROW}>
+                <div className="min-w-0">
+                  <strong className={MINI_TITLE}>Total</strong>
+                  <span className={MINI_SUB}>
+                    Expected {peso(collected)} · variance {peso(splitTotal - collected)}
+                  </span>
+                </div>
+                <strong className="text-[11.5px] font-[700] text-[var(--title)]">{peso(splitTotal)}</strong>
+              </div>
+            </div>
+            {dayClose ? (
+              <>
+                <p className="mb-0 mt-3 text-[11px] leading-[1.45] text-[var(--muted)]">
+                  Day closed {formatDateTime(dayClose.at)} by {dayClose.by}.
+                </p>
+                <div className={ACTION_ROW}>
+                  <SecondaryButton label="Reopen day" disabled={busy} onClick={doReopen} />
+                </div>
+              </>
+            ) : (
+              <div className={ACTION_ROW}>
+                <PrimaryButton label="Close the day" disabled={busy} onClick={doCloseDay} />
+              </div>
+            )}
+          </article>
         </div>
-        {dayClose ? (
-          <>
-            <p className="t-body" style={{ color: 'var(--muted)' }}>
-              Day closed {formatDateTime(dayClose.at)} by {dayClose.by}.
-            </p>
-            <SecondaryButton label="Reopen day" disabled={busy} onClick={doReopen} />
-          </>
-        ) : (
-          <PrimaryButton label="Close the day" disabled={busy} onClick={doCloseDay} />
-        )}
-        <p className="t-caption" style={{ color: 'var(--muted)' }}>
-          Closing the day is recorded here.
-        </p>
       </div>
 
       {toast ? (
@@ -510,4 +622,3 @@ export default function BillingScreen({
     </div>
   );
 }
-

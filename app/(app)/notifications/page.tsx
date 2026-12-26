@@ -1,6 +1,6 @@
 import { pageGate } from '@/lib/page-gate';
 import { getCurrentDemoUser } from '@/lib/session';
-import { visibleNotifications } from '@/lib/access';
+import { ACCESS_ROLE_LABEL, visibleNotifications } from '@/lib/access';
 import NotificationsList from './NotificationsList';
 
 // Role-scoped notification center: the role comes from the demo session
@@ -14,5 +14,5 @@ export default async function NotificationsPage() {
   const denied = await pageGate('notifications', 'Notifications are for clinic staff.');
   if (denied) return denied;
   const user = await getCurrentDemoUser();
-  return <NotificationsList initialItems={visibleNotifications(user.role, user.staffId)} />;
+  return <NotificationsList initialItems={visibleNotifications(user.role, user.staffId)} roleLabel={ACCESS_ROLE_LABEL[user.role]} />;
 }

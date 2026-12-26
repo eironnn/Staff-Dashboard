@@ -46,7 +46,7 @@ export function Avatar({
   src,
   name,
   initials,
-  size = 40,
+  size = 38,
   radius,
   gradient,
   decorative = false,
@@ -111,6 +111,7 @@ export function PetPhoto({
   radius = 11,
   decorative = false,
   className,
+  aspectRatio,
 }: {
   name: string;
   photoUrl?: string;
@@ -118,10 +119,14 @@ export function PetPhoto({
   radius?: number;
   decorative?: boolean;
   className?: string;
+  /** .pet-photo profile tile: full width, aspect-ratio instead of square. */
+  aspectRatio?: string;
 }) {
   const { failed, ref, onError } = useFailedImage();
   const r = radius;
-  const box = { width: size, height: size, borderRadius: r } as const;
+  const box = aspectRatio
+    ? ({ width: '100%', aspectRatio, borderRadius: r } as const)
+    : ({ width: size, height: size, borderRadius: r } as const);
   const showImg = photoUrl && !failed;
   return (
     <span

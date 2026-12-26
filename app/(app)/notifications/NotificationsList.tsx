@@ -3,18 +3,28 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  SEED_TODAY,
   formatDateTime,
   type ClinicNotification,
   type NotificationKind,
 } from '@/lib/data';
 import { markAllNotificationsRead, markNotificationRead, restoreNotificationsUnread, unmarkNotificationRead } from '@/lib/actions';
 import { UndoToast } from '@/components/UndoToast';
-import { FadeIn, RowList, SecondaryButton, SectionHeader } from '@/components/ui';
+import { SecondaryButton } from '@/components/ui';
 import { Icon, type IconName } from '@/components/ui/icons';
-import { HERO_TITLE } from '@/components/ui/html';
+import {
+  CARD_PAD,
+  HERO,
+  HERO_SUB,
+  HERO_TITLE,
+  ICON_TILE,
+  SNAPSHOT,
+} from '@/components/ui/html';
 
-// Notification center (Phase H) — role-scoped list with read controls.
-// Tapping a notification marks it read and opens its page.
+// Notifications — exact-HTML view-notifications: hero + role
+// snapshot, card with .notice-toolbar (Mark all as read) and
+// .notice-item rows (icon tile, copy, time + Open). Unread rows
+// carry the tint gradient. Open marks read and navigates.
 
 const KIND_ICON: Record<NotificationKind, IconName> = {
   booking: 'calendar',
@@ -36,74 +46,53 @@ function NotificationRow({
   onOpen: (n: ClinicNotification) => void;
   onUnmark: (n: ClinicNotification) => void;
 }) {
+  const time = n.at.slice(0, 10) === SEED_TODAY ? 'Today' : formatDateTime(n.at);
   return (
-    <button
-      type="button"
-      onClick={() => onOpen(n)}
-      aria-label={`${n.title}. ${n.read ? 'Read' : 'Unread'}. Opens ${n.href}.`}
-      className={`pressable grid min-h-[48px] w-full grid-cols-[38px_minmax(0,1fr)_auto_auto] max-[480px]:grid-cols-[38px_minmax(0,1fr)_auto] items-start gap-[11px] px-4 py-[14px] text-left ${n.read ? '' : 'rounded-[12px]'}`}
+    <div
+      className={`grid grid-cols-[34px_minmax(0,1fr)] items-start gap-[11px] border-b border-[var(--line)] py-[14px] last:border-b-0 min-[621px]:grid-cols-[38px_minmax(0,1fr)_auto] ${
+        n.read ? '' : '-mx-[14px] rounded-[12px] px-[14px]'
+      }`}
       style={n.read ? undefined : { background: 'var(--grad-tint)' }}
     >
-      <span
-        className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-[11px]"
-        style={{ background: 'var(--grad-tint)', color: 'var(--brand)' }}
-        aria-hidden="true"
-      >
+      <span className={ICON_TILE} aria-hidden="true">
         <Icon name={KIND_ICON[n.kind]} size={18} />
       </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[12px] font-[800] text-[var(--title)]">{n.title}</span>
-        <span className="mt-[3px] block text-[11px] leading-[1.45] text-[var(--muted)] [overflow-wrap:anywhere]">{n.body}</span>
-        <span className="mt-[3px] block text-[10px] text-[var(--taupe)]">
-          {formatDateTime(n.at)}
+      <span className="min-w-0">
+        <strong className="block text-[11px] font-[700] leading-[1.35] text-[var(--title)] [overflow-wrap:anywhere]">
+          {n.title}
+          {n.read ? null : <span className="sr-only"> (unread)</span>}
+        </strong>
+        <span className="mt-[3px] block text-[9px] leading-[1.45] text-[var(--muted)] [overflow-wrap:anywhere]">
+          {n.body}
         </span>
       </span>
-      {n.read ? (
-        // A <button> inside the row <button> is invalid HTML: the parser
-        // splits the row, so SSR HTML and the hydrated DOM disagree
-        // (React #418 on /notifications). A span with button behaviour
-        // keeps the DOM the parser produces identical to React's.
-        <span
-          role="button"
-          tabIndex={0}
-          onClick={(e) => {
-            e.stopPropagation();
-            onUnmark(n);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              e.stopPropagation();
-              onUnmark(n);
-            }
-          }}
-          aria-label={`Mark ${n.title} unread again`}
-          className="pressable t-caption inline-flex min-h-[44px] shrink-0 items-center px-1 font-semibold underline"
-          style={{ color: 'var(--brand-strong)' }}
-        >
-          Mark unread
-        </span>
-      ) : (
-        <span
-          className="t-caption shrink-0 font-semibold"
-          style={{ color: 'var(--brand-strong)' }}
-        >
-          Unread
-        </span>
-      )}
-      <span className="flex items-center justify-self-end max-[480px]:hidden" aria-hidden="true">
-        <span style={{ color: 'var(--taupe)' }}>
-          <Icon name="chevronRight" size={18} strokeWidth={2.2} />
-        </span>
+      <span className="col-start-2 flex items-center gap-1.5 justify-self-start min-[621px]:col-start-auto min-[621px]:justify-self-end">
+        <span className="whitespace-nowrap text-[9px] leading-[1.4] text-[var(--taupe)]">{time}</span>
+        {n.read ? (
+          <button
+            type="button"
+            onClick={() => onUnmark(n)}
+            aria-label={`Mark ${n.title} unread again`}
+            className="inline-flex min-h-[44px] items-center px-1 text-[12px] font-[800] text-[var(--accent-text,var(--brand))] underline underline-offset-[3px] transition-transform active:scale-[.98]"
+          >
+            Mark unread
+          </button>
+        ) : null}
+        <SecondaryButton
+          label="Open"
+          onClick={() => onOpen(n)}
+        />
       </span>
-    </button>
+    </div>
   );
 }
 
 export default function NotificationsList({
   initialItems,
+  roleLabel,
 }: {
   initialItems: ClinicNotification[];
+  roleLabel?: string;
 }) {
   const router = useRouter();
   // Seeded per request from the server (see page.tsx): the role-scoped list
@@ -183,42 +172,41 @@ export default function NotificationsList({
 
   return (
     <>
-      <h1 className={`${HERO_TITLE} pt-6`}>Notifications</h1>
-      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
-        What needs your attention — scoped to your role. Notifications are
-        alerts only; your task list lives in My Work.
-      </p>
-
-      <div className="flex items-center justify-between gap-2">
-        <SectionHeader title={unread > 0 ? `${unread} unread` : 'All caught up'} />
-        <SecondaryButton
-          compact
-          label="Mark all read"
-          disabled={busy || unread === 0}
-          onClick={markAll}
-        />
+      <div className={HERO}>
+        <div>
+          <h1 className={HERO_TITLE}>Notifications</h1>
+          <p className={HERO_SUB}>
+            Alerts only — tapping Open takes you to the page where the work happens. Your personal
+            to-do list is My work.
+          </p>
+        </div>
+        {roleLabel ? <span className={SNAPSHOT}>{roleLabel} alerts</span> : null}
       </div>
 
-      {error ? (
-        <p role="alert" className="t-footnote pb-2 font-semibold" style={{ color: 'var(--red)' }}>
-          {error}
-        </p>
-      ) : null}
-
-      {items.length === 0 ? (
-        <p className="t-body pt-2" style={{ color: 'var(--muted)' }}>
-          No notifications for your role.
-        </p>
-      ) : (
-        <FadeIn index={0}>
-          <RowList>
+      <article className={CARD_PAD}>
+        <div className="mb-3 flex justify-end">
+          <SecondaryButton
+            label="Mark all as read"
+            disabled={busy || unread === 0}
+            onClick={markAll}
+          />
+        </div>
+        {error ? (
+          <p role="alert" className="mb-2 mt-0 text-[10px] font-[700] text-[var(--red)]">
+            {error}
+          </p>
+        ) : null}
+        {items.length === 0 ? (
+          <div className="p-7 text-center text-[11px] text-[var(--muted)]">You’re all caught up.</div>
+        ) : (
+          <div>
             {items.map((n) => (
               <NotificationRow key={n.id} n={n} onOpen={(x) => void open(x)} onUnmark={(x) => void unmark(x)} />
             ))}
-          </RowList>
-        </FadeIn>
-      )}
-      <p className="t-footnote pt-3" style={{ color: 'var(--muted)' }}>
+          </div>
+        )}
+      </article>
+      <p className="mb-0 mt-3 text-[10px] leading-[1.45] text-[var(--muted)]">
         Types you&apos;ve switched off in Settings are hidden here.
       </p>
       {toast ? (

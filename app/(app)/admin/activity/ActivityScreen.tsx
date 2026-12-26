@@ -6,9 +6,21 @@ import {
   type AuditCategory,
   type AuditEntry,
 } from '@/lib/data';
-import { DataRow, FilterPill, RowList, SectionHeader } from '@/components/ui';
-import { Icon, type IconName } from '@/components/ui/icons';
-import { EMPTY_STATE, HERO_TITLE } from '@/components/ui/html';
+import { FilterPill } from '@/components/ui';
+import { Icon } from '@/components/ui/icons';
+import {
+  CARD_PAD,
+  CONTROL,
+  EMPTY_STATE,
+  HERO,
+  HERO_SUB,
+  HERO_TITLE,
+  SECTION_HEAD,
+  SECTION_SUB,
+  SECTION_TITLE,
+  SEGMENTED,
+  SNAPSHOT,
+} from '@/components/ui/html';
 
 // /admin/activity — append-only audit log, newest first.
 // Filter chips + search by actor/target. Read-only.
@@ -34,15 +46,6 @@ const FILTER_CATEGORY: Record<Exclude<Filter, 'All'>, AuditCategory> = {
   Announcements: 'announcements',
 };
 
-const CATEGORY_ICON: Record<AuditCategory, IconName> = {
-  bookings: 'calendar',
-  triage: 'alert',
-  orders: 'bag',
-  team: 'person',
-  settings: 'settings',
-  announcements: 'send',
-  other: 'info',
-};
 
 const MONTHS = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -64,7 +67,6 @@ function formatManila(iso: string): string {
   return `${da} ${MONTHS[mo - 1]} ${y}, ${hh}:${String(mi).padStart(2, '0')} ${ap}`;
 }
 
-const inputStyle = { background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 } as const;
 
 export default function ActivityScreen({
   initialEntries,
@@ -89,13 +91,16 @@ export default function ActivityScreen({
 
   return (
     <>
-      <h1 className={`${HERO_TITLE} pt-6`}>Activity log</h1>
-      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
-        Who did what, and when. The log is append-only.
-      </p>
+      <div className={HERO}>
+        <div>
+          <h1 className={HERO_TITLE}>Activity log</h1>
+          <p className={HERO_SUB}>Recent access and policy changes.</p>
+        </div>
+        <span className={SNAPSHOT}>{entries.length} entries · most recent first</span>
+      </div>
 
       <div
-        className="flex flex-wrap gap-2 pb-1 pt-2"
+        className={`${SEGMENTED} mb-4 flex-wrap`} style={{ display: 'inline-flex' }}
         role="group"
         aria-label="Filter activity"
       >
@@ -109,13 +114,11 @@ export default function ActivityScreen({
         ))}
       </div>
 
-      <div className="pt-3">
-        <label className="t-footnote pb-1 block" htmlFor="activity-search">
-          Search activity
-        </label>
-        <div className="flex max-w-[420px] items-center gap-2 px-4" style={{ ...inputStyle, borderRadius: 999 }}>
-          <span style={{ color: 'var(--taupe)' }} aria-hidden="true">
-            <Icon name="search" size={17} />
+      <div className="mb-[14px] flex items-center gap-[10px]">
+        <label className="relative min-w-0 flex-1 min-[621px]:max-w-[340px]">
+          <span className="sr-only">Search activity</span>
+          <span aria-hidden="true" className="pointer-events-none absolute left-[11px] top-1/2 -translate-y-1/2 text-[var(--taupe)]">
+            <Icon name="search" size={16} />
           </span>
           <input
             id="activity-search"
@@ -123,48 +126,49 @@ export default function ActivityScreen({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search by person or target"
-            aria-label="Search activity by person or target"
-            className="t-body min-h-[48px] min-w-0 flex-1 bg-transparent outline-none"
+            autoComplete="off"
+            className={`${CONTROL} pl-[35px]`}
           />
-          {query ? (
-            <button
-              type="button"
-              onClick={() => setQuery('')}
-              className="pressable flex min-h-[44px] min-w-[44px] items-center justify-center"
-              aria-label="Clear search"
-              style={{ color: 'var(--taupe)' }}
-            >
-              <Icon name="close" size={17} />
-            </button>
-          ) : null}
-        </div>
+        </label>
       </div>
 
-      <SectionHeader
-        title={visible.length === 1 ? '1 entry' : `${visible.length} entries`}
-        icon="clock"
-      />
-      {visible.length === 0 ? (
-        <div className={`${EMPTY_STATE}`}>
-          <p className="t-body" style={{ color: 'var(--muted)' }}>
-            No activity yet.
-          </p>
+      <article className={CARD_PAD}>
+        <div className={SECTION_HEAD}>
+          <div>
+            <h2 className={SECTION_TITLE}>Activity log</h2>
+            <p className={SECTION_SUB}>
+              {visible.length === 1 ? '1 entry' : `${visible.length} entries`} · timestamps are
+              Asia/Manila
+            </p>
+          </div>
         </div>
-      ) : (
-        <RowList>
-          {visible.map((e) => (
-            <DataRow
-              key={e.id}
-              icon={CATEGORY_ICON[auditCategory(e)]}
-              title={e.action}
-              subtitle={`${e.actor} · ${e.target}`}
-              detail={`${formatManila(e.at)}${e.detail ? ` — ${e.detail}` : ''}`}
-              wrapTitle
-            />
-          ))}
-        </RowList>
-      )}
-      <p className="t-caption pt-4">Timestamps are Asia/Manila.</p>
+        {visible.length === 0 ? (
+          <div className={EMPTY_STATE}>No activity yet.</div>
+        ) : (
+          <div>
+            {visible.map((e) => (
+              <div
+                key={e.id}
+                className="grid grid-cols-[8px_minmax(0,1fr)] items-start gap-[10px] border-b border-[var(--line)] py-[11px] last:border-b-0 min-[621px]:grid-cols-[8px_minmax(0,1fr)_auto]"
+              >
+                <i className="mt-[5px] h-2 w-2 rounded-full bg-[var(--brand)]" aria-hidden="true" />
+                <div className="min-w-0">
+                  <strong className="block text-[10px] font-[700] leading-[1.35] text-[var(--title)] [overflow-wrap:anywhere]">
+                    {e.action}
+                  </strong>
+                  <span className="mt-[2px] block text-[9px] leading-[1.4] text-[var(--muted)] [overflow-wrap:anywhere]">
+                    {e.actor} · {e.target}
+                    {e.detail ? ` — ${e.detail}` : ''}
+                  </span>
+                </div>
+                <time className="col-start-2 whitespace-nowrap text-[9px] text-[var(--taupe)] min-[621px]:col-start-auto">
+                  {formatManila(e.at)}
+                </time>
+              </div>
+            ))}
+          </div>
+        )}
+      </article>
     </>
   );
 }

@@ -10,18 +10,26 @@ import {
   LEAVE_STATUS_LABEL,
   formatDate,
   type LeaveRequest,
-  type LeaveStatus,
 } from '@/lib/data';
 import { decideLeaveRequest, restoreLeaveRequest } from '@/lib/actions';
-import { DataRow, FadeIn, PrimaryButton, RowList, SecondaryButton, SectionHeader } from '@/components/ui';
+import { FadeIn, PrimaryButton } from '@/components/ui';
 import { UndoToast } from '@/components/UndoToast';
-import { HERO_TITLE } from '@/components/ui/html';
+import {
+  BADGE,
+  BADGE_TONE,
+  CARD_PAD,
+  HERO,
+  HERO_SUB,
+  HERO_TITLE,
+  MINI_ROW,
+  MINI_SUB,
+  MINI_TITLE,
+  SECTION_HEAD,
+  SECTION_SUB,
+  SECTION_TITLE,
+  SNAPSHOT,
+} from '@/components/ui/html';
 
-const STATUS_TONE: Record<LeaveStatus, string> = {
-  pending: 'var(--brand-strong)',
-  approved: 'var(--green)',
-  declined: 'var(--muted)',
-};
 
 function dateSpan(r: LeaveRequest): string {
   return r.endDate === r.startDate
@@ -60,35 +68,44 @@ function RequestCard({
   }
 
   return (
-    <div className="rounded-[16px] border border-[var(--line)] bg-[var(--card)] p-4 shadow-[var(--glass-sheen),var(--shadow)] [backdrop-filter:var(--glass-blur)]">
-      <div className="flex items-start justify-between gap-2">
+    <div className="border-b border-[var(--line)] last:border-b-0">
+      <div className={MINI_ROW} style={{ borderBottom: 0 }}>
         <div className="min-w-0">
-          <p className="t-headline">{r.memberName}</p>
-          <p className="t-footnote mt-0.5">
-            {LEAVE_KIND_LABEL[r.kind]} · {dateSpan(r)}
-          </p>
+          <strong className={MINI_TITLE}>
+            {r.memberName} · {LEAVE_KIND_LABEL[r.kind]}
+          </strong>
+          <span className={MINI_SUB}>
+            {dateSpan(r)} · {r.reason}
+            {!pending && r.decidedBy
+              ? ` · ${LEAVE_STATUS_LABEL[r.status]} by ${r.decidedBy}${r.decidedAt ? ` · ${formatDate(r.decidedAt)}` : ''}`
+              : ''}
+          </span>
         </div>
-        <span className="t-footnote-emph shrink-0" style={{ color: STATUS_TONE[r.status] }}>
-          {LEAVE_STATUS_LABEL[r.status]}
-        </span>
+        {pending ? (
+          <span className="flex items-center gap-1.5">
+            <PrimaryButton label="Approve" disabled={busy} onClick={() => decide('approved')} />
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => decide('declined')}
+              className="inline-flex min-h-[44px] items-center justify-center gap-[7px] rounded-[11px] border border-[color-mix(in_srgb,var(--red)_35%,var(--line))] bg-transparent px-[15px] text-[12px] font-[800] text-[var(--red)] transition-[background,transform] duration-150 hover:bg-[var(--red-bg)] active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-[.55]"
+            >
+              Deny
+            </button>
+          </span>
+        ) : (
+          <span
+            className={`${BADGE} ${r.status === 'approved' ? BADGE_TONE.green : BADGE_TONE.amber} shrink-0`}
+          >
+            <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+            {LEAVE_STATUS_LABEL[r.status]}
+          </span>
+        )}
       </div>
-      <p className="t-body mt-2">{r.reason}</p>
-      {!pending && r.decidedBy ? (
-        <p className="t-footnote mt-1.5" style={{ color: 'var(--muted)' }}>
-          {LEAVE_STATUS_LABEL[r.status]} by {r.decidedBy}
-          {r.decidedAt ? ` · ${formatDate(r.decidedAt)}` : ''}
-        </p>
-      ) : null}
       {error ? (
-        <p className="t-body mt-2" role="alert" style={{ color: 'var(--red)' }}>
+        <p className="mb-[10px] mt-0 text-[10px] font-[700] text-[var(--red)]" role="alert">
           {error}
         </p>
-      ) : null}
-      {pending ? (
-        <div className="mt-3 flex gap-2">
-          <PrimaryButton label="Approve" compact disabled={busy} onClick={() => decide('approved')} />
-          <SecondaryButton label="Decline" compact disabled={busy} onClick={() => decide('declined')} />
-        </div>
       ) : null}
     </div>
   );
@@ -126,46 +143,53 @@ export default function LeaveScreen({
 
   return (
     <>
-      <h1 className={`${HERO_TITLE} pt-6`}>Leave &amp; shift swaps</h1>
-      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
-        {pending.length} pending request{pending.length === 1 ? '' : 's'}. Decisions
-        are logged to the activity log; Undo restores a request to pending
-        within 8 seconds.
-      </p>
-
-      <SectionHeader title="Pending" icon="clock" />
-      {pending.length === 0 ? (
-        <p className="t-body pb-2" style={{ color: 'var(--muted)' }}>
-          Nothing waiting — the team is all set.
-        </p>
-      ) : (
-        <div className="grid gap-[10px]">
-          {pending.map((r, i) => (
-            <FadeIn key={r.id} index={Math.min(i, 4)}>
-              <RequestCard r={r} onChanged={applyRequest} toast={showToast} />
-            </FadeIn>
-          ))}
+      <div className={HERO}>
+        <div>
+          <h1 className={HERO_TITLE}>Leave &amp; shift swaps</h1>
+          <p className={HERO_SUB}>Requests waiting for your decision.</p>
         </div>
-      )}
+        <span className={SNAPSHOT}>
+          {pending.length} pending request{pending.length === 1 ? '' : 's'}
+        </span>
+      </div>
 
-      <SectionHeader title="Decided" icon="checkCircle" />
-      {decided.length === 0 ? (
-        <p className="t-body pb-2" style={{ color: 'var(--muted)' }}>
-          No decided requests yet.
-        </p>
-      ) : (
-        <RowList>
-          {decided.map((r) => (
-            <DataRow
-              key={r.id}
-              icon="doc"
-              title={`${r.memberName} — ${LEAVE_KIND_LABEL[r.kind]}`}
-              subtitle={`${dateSpan(r)} · ${LEAVE_STATUS_LABEL[r.status]} by ${r.decidedBy ?? 'admin'}`}
-              label={`${LEAVE_KIND_LABEL[r.kind]} request from ${r.memberName}: ${LEAVE_STATUS_LABEL[r.status]}`}
-            />
-          ))}
-        </RowList>
-      )}
+      <article className={CARD_PAD}>
+        <div className={SECTION_HEAD}>
+          <div>
+            <h2 className={SECTION_TITLE}>Leave &amp; shift swaps</h2>
+            <p className={SECTION_SUB}>Requests waiting for your decision.</p>
+          </div>
+        </div>
+        {pending.length === 0 ? (
+          <p className={SECTION_SUB}>Nothing waiting — the team is all set.</p>
+        ) : (
+          <div>
+            {pending.map((r, i) => (
+              <FadeIn key={r.id} index={Math.min(i, 4)}>
+                <RequestCard r={r} onChanged={applyRequest} toast={showToast} />
+              </FadeIn>
+            ))}
+          </div>
+        )}
+      </article>
+
+      <article className={`${CARD_PAD} mt-[17px]`}>
+        <div className={SECTION_HEAD}>
+          <div>
+            <h2 className={SECTION_TITLE}>Decided</h2>
+            <p className={SECTION_SUB}>Approved and declined requests.</p>
+          </div>
+        </div>
+        {decided.length === 0 ? (
+          <p className={SECTION_SUB}>No decided requests yet.</p>
+        ) : (
+          <div>
+            {decided.map((r) => (
+              <RequestCard key={r.id} r={r} onChanged={applyRequest} toast={showToast} />
+            ))}
+          </div>
+        )}
+      </article>
 
       {toast ? (
         <UndoToast

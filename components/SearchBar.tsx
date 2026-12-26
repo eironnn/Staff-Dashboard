@@ -116,7 +116,7 @@ export default function SearchBar({
             if (trimmed.length > 0) setOpen(true);
           }}
           onKeyDown={onKeyDown}
-          placeholder="Search pets, clients, products, orders…"
+          placeholder="Search a pet, client, product, order, or page"
           aria-label="Search"
           autoComplete="off"
           role="combobox"
@@ -127,7 +127,7 @@ export default function SearchBar({
               ? `${listId}-option-${highlight}`
               : undefined
           }
-          className="h-[44px] w-full rounded-full border border-[var(--line)] bg-[var(--field,var(--field-bg))] pl-[37px] pr-[14px] text-[14px] text-[var(--text,var(--ink))] shadow-[0_1px_2px_rgba(42,26,14,.04)] outline-none transition-[border-color,box-shadow,background] duration-150 placeholder:text-[var(--muted)] focus:border-[var(--brand)] focus:bg-[var(--search-bg,var(--surface))] focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--brand)_16%,transparent)]"
+          className="h-[44px] w-full rounded-full border border-[var(--line)] bg-[var(--field,var(--field-bg))] pl-[37px] pr-[14px] text-[15px] leading-[1.45] text-[var(--text,var(--ink))] shadow-[0_1px_2px_rgba(42,26,14,.04)] outline-none transition-[border-color,box-shadow,background] duration-150 placeholder:text-[var(--muted)] focus:border-[var(--brand)] focus:bg-[var(--search-bg,var(--surface))] focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--brand)_16%,transparent)]"
         />
         <span
           aria-hidden="true"
@@ -146,9 +146,6 @@ export default function SearchBar({
           ) : (
             groups.map((g) => (
               <div key={g.group} role="group" aria-label={`${g.group} results`}>
-                <p className="px-[11px] pb-0.5 pt-2 text-[9px] font-[850] uppercase tracking-[.05em] text-[var(--taupe)]">
-                  {g.group}
-                </p>
                 {g.results.map((r) => {
                   flatIndex += 1;
                   const idx = flatIndex;
@@ -170,7 +167,7 @@ export default function SearchBar({
                     >
                       <span className="shrink-0 rounded-full border border-[var(--search-border,var(--taupe))] bg-[var(--brand-soft)] px-2 py-1 text-[9px] font-[850] uppercase tracking-[.05em] text-[var(--brand-strong)]">{r.group}</span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-[800] leading-[1.3] text-[var(--title,var(--ink))]">
+                        <span className="block truncate text-[13px] font-[800] leading-[1.35] text-[var(--title,var(--ink))]">
                           {r.title}
                         </span>
                         <span className="mt-px block truncate text-[11px] font-[600] text-[var(--search-sub,var(--muted))]">

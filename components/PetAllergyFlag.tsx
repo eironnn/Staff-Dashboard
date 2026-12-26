@@ -1,8 +1,8 @@
-// PetAllergyFlag — shared allergy-flag chip (Phase K1), styled as the
-// exact-HTML .rx chip (red on red-bg, 10px/850 pill); milder severities
-// step down through amber / brand tones. Text + color, never color alone.
+// PetAllergyFlag — exact-HTML patient flags: severe = .rx chip
+// (red on red-bg, 10px/850 pill, no dot, no icon); milder severities
+// = .badge with the 6px currentColor dot (amber / brand tones).
+// Text + color, never color alone.
 import { getPet, type AllergySeverity } from '@/lib/data';
-import { Icon } from './ui';
 import { BADGE, BADGE_TONE, type BadgeTone } from './ui/html';
 
 const SEVERITY_LABEL: Record<AllergySeverity, string> = {
@@ -30,14 +30,13 @@ export function PetAllergyFlag({ petId }: { petId: string }) {
           key={f.allergen}
           title={f.note}
           className={`${BADGE} ${BADGE_TONE[SEVERITY_TONE[f.severity]]} shrink-0`}
-          style={
-            f.severity === 'severe'
-              ? { border: '1px solid color-mix(in srgb, var(--red, var(--destructive)) 45%, transparent)' }
-              : undefined
-          }
         >
-          <Icon name="alert" size={11} strokeWidth={2.4} />
-          Allergy: {f.allergen} · {SEVERITY_LABEL[f.severity]}
+          {f.severity !== 'severe' ? (
+            <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+          ) : null}
+          <span className="min-w-0 truncate">
+            Allergy: {f.allergen} · {SEVERITY_LABEL[f.severity]}
+          </span>
         </span>
       ))}
     </span>

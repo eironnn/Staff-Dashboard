@@ -13,5 +13,5 @@ export default async function MyWorkPage() {
   const denied = await pageGate('myWork', 'My Work is for clinic staff.');
   if (denied) return denied;
   const user = await getCurrentDemoUser();
-  return <MyWorkList role={user.role} tasks={tasksFor(user.role)} />;
+  return <MyWorkList role={user.role} name={user.name} tasks={tasksFor(user.role)} />;
 }

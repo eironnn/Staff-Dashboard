@@ -36,6 +36,6 @@ export function GlassCard({
   className?: string;
 }) {
   return (
-    <div className={`${CARD} ${PAD} bg-[var(--panel,var(--surface))] ${className}`}>{children}</div>
+    <div className={`${CARD} ${PAD} ${className}`}>{children}</div>
   );
 }

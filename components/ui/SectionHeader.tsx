@@ -1,14 +1,15 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { Icon, type IconName } from './icons';
-import { ICON_TILE, LINK_BTN, SECTION_SUB, SECTION_TITLE } from './html';
+import type { IconName } from './icons';
+import { LINK_BTN, SECTION_HEAD, SECTION_SUB, SECTION_TITLE } from './html';
 
-// SectionHeader — exact-HTML .section-head: 19px display title,
-// 12px muted sub, .link-btn trailing action (12px/800 accent).
+// SectionHeader — exact-HTML .section-head: flex start, gap 14,
+// margin-bottom 15 (no top margin, no icon tile); 19px display
+// title, 12px muted .section-sub, .link-btn trailing action
+// (12px/800 accent, padding 8/4; 44px target kept for tablet).
 export function SectionHeader({
   title,
   sub,
-  icon,
   actionLabel,
   actionHref,
   trailing,
@@ -17,6 +18,7 @@ export function SectionHeader({
   title: string;
   /** Optional .section-sub line under the title. */
   sub?: string;
+  /** Kept for call-site compatibility; HTML .section-head has no icon. */
   icon?: IconName | string;
   actionLabel?: string;
   actionHref?: string;
@@ -26,28 +28,20 @@ export function SectionHeader({
   id?: string;
 }) {
   return (
-    <div className="mb-[15px] mt-[17px] flex items-start justify-between gap-[14px]">
-      <div className="flex min-w-0 items-start gap-[11px]">
-        {icon ? (
-          <span className={ICON_TILE}>
-            <Icon name={icon} size={18} />
-          </span>
-        ) : null}
-        <div className="min-w-0">
-          <h2
-            className={`${SECTION_TITLE}${id ? ' scroll-mt-40 md:scroll-mt-[72px]' : ''}`}
-            id={id}
-          >
-            {title}
-          </h2>
-          {sub ? <p className={SECTION_SUB}>{sub}</p> : null}
-        </div>
+    <div className={SECTION_HEAD}>
+      <div className="min-w-0">
+        <h2
+          className={`${SECTION_TITLE}${id ? ' scroll-mt-40 md:scroll-mt-[72px]' : ''}`}
+          id={id}
+        >
+          {title}
+        </h2>
+        {sub ? <p className={SECTION_SUB}>{sub}</p> : null}
       </div>
       {trailing ??
         (actionLabel && actionHref ? (
           <Link href={actionHref} className={LINK_BTN} aria-label={actionLabel}>
             <span className="text-right">{actionLabel}</span>
-            <Icon name="chevronRight" size={14} strokeWidth={2.2} />
           </Link>
         ) : null)}
     </div>

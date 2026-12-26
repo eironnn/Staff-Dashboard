@@ -1,328 +1,429 @@
-// Analytics (K5): adds a demand forecast, per-client no-show tracking,
-// AI-vs-vet triage agreement, and client feedback with star ratings on top
-// of the existing bookings-by-service / triage-by-urgency sections. All
-// figures derive from the seed store per request — triage reviews decided
-// on /triage must be reflected here — so this segment opts out of
-// prerendering (established server-wrapper pattern).
+// Analytics — exact-HTML view-analytics: hero, insight,
+// .analytics-top metric cards, .analytics-grid rows (Per-staff
+// utilization / Triage counts, Demand forecast / No-shows &
+// cancellations, AI triage agreement / Client feedback).
+// Per-staff utilization is derived: booked (non-cancelled)
+// appointment minutes this week ÷ hydrated weekly availability
+// minutes. Staff with no availability on file show "—".
+import Link from 'next/link';
 import {
   SEED_TODAY,
   URGENCY_LABEL,
+  addDaysISO,
   demandForecast,
   feedbackSummary,
-  formatDate,
   getAppointments,
   getFeedbacks,
+  getInvoices,
   getOrders,
   getOwner,
+  getOwners,
   getPet,
   getService,
-  getTriageQueue,
+  getStaff,
   getTriageAgreement,
-  getOwners,
-  orderTotal,
+  getTriageQueue,
+  getWeeklyHours,
   peso,
-  type Feedback,
   type Urgency,
 } from '@/lib/data';
-import Link from 'next/link';
 import { mostNoShowsClient } from '@/lib/insights';
-import {
-  DataRow,
-  RowList,
-  SectionHeader,
-  StatStrip,
-} from '@/components/ui';
 import { Icon } from '@/components/ui/icons';
-import { CARD_PAD, HERO_TITLE, REQUEST_CARD } from '@/components/ui/html';
+import {
+  BADGE,
+  BADGE_TONE,
+  BTN_SECONDARY,
+  CARD,
+  CARD_PAD,
+  HERO,
+  HERO_SUB,
+  HERO_TITLE,
+  INSIGHT,
+  INSIGHT_P,
+  MINI_ROW,
+  MINI_SUB,
+  MINI_TITLE,
+  SECTION_HEAD,
+  SECTION_SUB,
+  SECTION_TITLE,
+  SNAPSHOT,
+  type BadgeTone,
+} from '@/components/ui/html';
 
 export const instant = false;
 
-function Bar({ label, value, max, tone }: { label: string; value: number; max: number; tone: string }) {
-  const pct = max > 0 ? Math.round((value / max) * 100) : 0;
-  // Phase L: brand bars use the amber → terracotta gradient (dark variant
-  // via the token); neutral bars (taupe) keep their flat tone.
-  const fill = tone === 'var(--taupe)' ? tone : 'var(--grad-bar)';
+function Head({ title, sub }: { title: string; sub: string }) {
   return (
-    <div className="py-1.5">
-      <div className="flex items-baseline justify-between gap-2 pb-1">
-        <p className="min-w-0 flex-1 truncate text-[11px] text-[var(--muted)]">{label}</p>
-        <p className="shrink-0 text-[11px] font-[800] text-[var(--title)]">{value}</p>
-      </div>
-      <div
-        className="h-[9px] w-full"
-        role="img"
-        aria-label={`${label}: ${value}`}
-        style={{ background: 'var(--field)', borderRadius: 999 }}
-      >
-        <div
-          className="h-[9px]"
-          style={{ width: `${pct}%`, background: fill, borderRadius: 999, transition: 'width 240ms ease-out' }}
-        />
+    <div className={SECTION_HEAD}>
+      <div>
+        <h2 className={SECTION_TITLE}>{title}</h2>
+        <p className={SECTION_SUB}>{sub}</p>
       </div>
     </div>
   );
 }
 
-/** Five star icons, filled for the rating, outline style otherwise. */
-function Stars({ rating, size = 16 }: { rating: number; size?: number }) {
+function UtilRow({ label, pct, output }: { label: string; pct: number | null; output: string }) {
   return (
-    <span className="inline-flex items-center gap-0.5" role="img" aria-label={`${rating} out of 5 stars`}>
+    <div className="grid grid-cols-[110px_minmax(0,1fr)_42px] items-center gap-[10px] border-b border-[var(--line)] py-3 last:border-b-0 min-[621px]:grid-cols-[145px_minmax(0,1fr)_42px]">
+      <strong className="min-w-0 text-[10px] font-[700] leading-[1.35] text-[var(--title)] [overflow-wrap:anywhere]">
+        {label}
+      </strong>
+      <div
+        className="h-2 overflow-hidden rounded-full bg-[var(--field)]"
+        role="img"
+        aria-label={`${label}: ${output}`}
+      >
+        <i
+          className="block h-full rounded-full bg-[image:var(--grad-bar)]"
+          style={{ width: `${pct === null ? 0 : Math.min(100, Math.max(0, pct))}%` }}
+        />
+      </div>
+      <output className="text-right text-[10px] font-[820] text-[var(--title)]">{output}</output>
+    </div>
+  );
+}
+
+function CountRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-[11px] bg-[var(--field)] p-[11px]">
+      <span className="text-[10px] leading-[1.4] text-[var(--text)]">{label}</span>
+      <strong className="text-[18px] font-[700] leading-none text-[var(--title)]">{value}</strong>
+    </div>
+  );
+}
+
+function Pill({ tone, label }: { tone: BadgeTone; label: string }) {
+  return (
+    <span className={`${BADGE} ${BADGE_TONE[tone]} shrink-0`}>
+      <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+      {label}
+    </span>
+  );
+}
+
+function Stars({ rating }: { rating: number }) {
+  return (
+    <span
+      className="inline-flex shrink-0 gap-px text-[var(--amber)]"
+      role="img"
+      aria-label={`${rating} out of 5 stars`}
+    >
       {[1, 2, 3, 4, 5].map((i) => (
-        <span
-          key={i}
-          style={{ color: i <= rating ? 'var(--brand-strong)' : 'var(--taupe)' }}
-          aria-hidden="true"
-        >
-          <Icon name="star" size={size} filled={i <= rating} strokeWidth={1.8} />
-        </span>
+        <Icon key={i} name="star" size={13} filled={i <= rating} strokeWidth={1.8} />
       ))}
     </span>
   );
 }
 
-function NoShowRow({ ownerId }: { ownerId: string }) {
-  const o = getOwner(ownerId);
-  const pets = [...o.petIds.map((id) => getPet(id)?.name ?? id), ...o.unlinkedPets].join(', ');
-  const repeat = o.noShows >= 2;
-  return (
-    <DataRow
-      icon="person"
-      title={o.name}
-      subtitle={`${pets || 'No pets on record'} · ${o.visitCount} visits · ${peso(o.lifetimeSpend)} lifetime`}
-      trailing={
-        <span className="flex shrink-0 flex-col items-end gap-1">
-          <span className="t-headline">
-            {o.noShows} no-show{o.noShows === 1 ? '' : 's'}
-          </span>
-          {repeat ? (
-            <span className="t-footnote-emph hidden min-[480px]:block" style={{ color: 'var(--brand-strong)' }}>
-              Repeat no-show
-            </span>
-          ) : o.noShows > 0 ? (
-            <span className="t-footnote" style={{ color: 'var(--muted)' }}>
-              One miss
-            </span>
-          ) : (
-            <span className="t-footnote" style={{ color: 'var(--green)' }}>
-              Never missed
-            </span>
-          )}
-        </span>
-      }
-      label={`${o.name}: ${o.noShows} no-shows`}
-    />
-  );
-}
-
-function ReviewCard({ f }: { f: Feedback }) {
-  return (
-    <div className={`${REQUEST_CARD}`}>
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="text-[12px] font-[800] text-[var(--title)]">{getOwner(f.ownerId).name}</p>
-          <p className="t-footnote mt-0.5">
-            {f.petName}
-            {f.serviceId ? ` · ${getService(f.serviceId).name}` : ''} · {formatDate(f.createdAt)}
-          </p>
-        </div>
-        <Stars rating={f.rating} />
-      </div>
-      <p className="mt-2 text-[12px] leading-[1.55] text-[var(--muted)]">{f.comment}</p>
-    </div>
-  );
+function minutesOf(block: { start: string; end: string }): number {
+  const [sh, sm] = block.start.split(':').map(Number);
+  const [eh, em] = block.end.split(':').map(Number);
+  return Math.max(0, eh * 60 + em - (sh * 60 + sm));
 }
 
 export default function AnalyticsPage() {
   const appointments = getAppointments();
-  // Open triage queue only — reviewed history lives in the agreement
-  // section below. Matches the /triage awaiting-review count.
-  const triage = getTriageQueue().filter((t) => t.reviewStatus === 'new');
-  const orders = getOrders().filter((o) => o.status !== 'cancelled');
+  const triageAll = getTriageQueue();
+  const awaiting = triageAll.filter((t) => t.reviewStatus === 'new');
+  const reviewed = triageAll.filter((t) => t.reviewStatus === 'reviewed');
+  const confirmed = reviewed.filter((t) => t.verdict === 'confirmed').length;
+  const adjusted = reviewed.filter((t) => t.verdict === 'adjusted').length;
+  const dismissed = reviewed.filter((t) => t.verdict === 'dismissed').length;
+  const agreement = getTriageAgreement();
+
+  const invoices = getInvoices();
+  const paidToday = invoices.filter(
+    (i) => i.status === 'paid' && i.paidAt?.slice(0, 10) === SEED_TODAY,
+  );
+  const revenueToday = paidToday.reduce((sum, i) => sum + i.amount, 0);
+  const ordersToday = getOrders().filter(
+    (o) => o.status !== 'cancelled' && o.placedAt.slice(0, 10) === SEED_TODAY,
+  );
+
+  // Week window (Monday–Sunday) containing today.
+  const todayDow = (new Date(`${SEED_TODAY}T00:00:00`).getDay() + 6) % 7;
+  const weekStart = addDaysISO(SEED_TODAY, -todayDow);
+  const weekEnd = addDaysISO(weekStart, 6);
+  const inWeek = (iso: string) => {
+    const d = iso.slice(0, 10);
+    return d >= weekStart && d <= weekEnd;
+  };
+
+  const staffUtil = getStaff().map((member) => {
+    const booked = appointments
+      .filter((a) => a.staffId === member.id && a.status !== 'cancelled' && inWeek(a.start))
+      .reduce((sum, a) => sum + a.durationMinutes, 0);
+    let available: number | null = null;
+    try {
+      available = getWeeklyHours(member.id)
+        .filter((d) => d.enabled)
+        .reduce((sum, d) => sum + d.blocks.reduce((s, b) => s + minutesOf(b), 0), 0);
+    } catch {
+      available = null;
+    }
+    const pct = available && available > 0 ? Math.round((booked / available) * 100) : null;
+    return { member, booked, available, pct };
+  });
+  const totalBooked = staffUtil.reduce((sum, r) => sum + r.booked, 0);
+  const totalAvailable = staffUtil.reduce((sum, r) => sum + (r.available ?? 0), 0);
+  const overallUtil =
+    totalAvailable > 0 ? Math.round((totalBooked / totalAvailable) * 100) : null;
+
+  // Demand by weekday from appointment history (relative to busiest day).
+  const weekdayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const byWeekday = weekdayNames.map((name, i) => ({
+    name,
+    count: appointments.filter(
+      (a) =>
+        a.status !== 'cancelled' &&
+        (new Date(`${a.start.slice(0, 10)}T00:00:00`).getDay() + 6) % 7 === i,
+    ).length,
+  }));
+  const maxWeekday = Math.max(...byWeekday.map((d) => d.count), 1);
+  const demandRows = [...byWeekday]
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 4)
+    .map((d) => ({ ...d, pct: Math.round((d.count / maxWeekday) * 100) }));
+
+  const cancelled = appointments.filter((a) => a.status === 'cancelled').length;
+  const clinicRate =
+    appointments.length > 0 ? Math.round((cancelled / appointments.length) * 100) : 0;
+  const owners = getOwners();
+  const noShowOwners = owners.filter((o) => o.noShows > 0).sort((a, b) => b.noShows - a.noShows);
+  const reliableCount = owners.filter((o) => o.noShows === 0).length;
+  const topNoShow = mostNoShowsClient(owners);
+
+  const feedbacks = getFeedbacks();
+  const summary = feedbackSummary(feedbacks);
 
   const byService = new Map<string, number>();
   for (const a of appointments) byService.set(a.serviceId, (byService.get(a.serviceId) ?? 0) + 1);
   const serviceRows = [...byService.entries()]
     .map(([id, count]) => ({ label: getService(id).name, count }))
     .sort((a, b) => b.count - a.count);
-  const maxService = serviceRows[0]?.count ?? 0;
-
+  const maxService = serviceRows[0]?.count ?? 1;
   const urgencies: Urgency[] = ['urgent', 'high', 'moderate', 'low'];
-  const triageRows = urgencies.map((u) => ({
-    label: `${URGENCY_LABEL[u]} urgency`,
-    count: triage.filter((t) => t.urgency === u).length,
-  }));
-  const maxTriage = Math.max(...triageRows.map((r) => r.count), 1);
-
-  const revenue = orders.reduce((sum, o) => sum + orderTotal(o), 0);
-  const cancelled = appointments.filter((a) => a.status === 'cancelled').length;
-  const noShowRate = appointments.length > 0 ? Math.round((cancelled / appointments.length) * 100) : 0;
-
-  // ---- K5 additions ----
   const forecast = demandForecast();
-  const maxForecast = Math.max(...forecast.map((r) => r.expected), 0);
+  const maxForecast = Math.max(...forecast.map((r) => r.expected), 1);
 
-  const noShowOwners = [...getOwners()].sort((a, b) => b.noShows - a.noShows);
-
-  const agreement = getTriageAgreement();
-  const reviewedCases = getTriageQueue().filter((t) => t.reviewStatus === 'reviewed');
-  const adjusted = reviewedCases.filter((t) => t.verdict === 'adjusted').length;
-  const dismissed = reviewedCases.filter((t) => t.verdict === 'dismissed').length;
-
-  const feedbacks = getFeedbacks();
-  const summary = feedbackSummary(feedbacks);
-  const maxStars = Math.max(...Object.values(summary.distribution), 1);
-
-  // Phase A weekly insight: the client with the most no-shows, computed
-  // from the existing owner records (no invented data).
-  const topNoShow = mostNoShowsClient(getOwners());
+  const todayLabel = new Date(`${SEED_TODAY}T00:00:00`).toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+  });
 
   return (
     <>
-      <h1 className={`${HERO_TITLE} pt-6`}>Analytics</h1>
-      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
-        Check weekly: these figures come from the clinic&apos;s current data.
-        Review them once a week to spot patterns — busy services, missed
-        visits, and how triage reviews are going.
-      </p>
+      <div className={HERO}>
+        <div>
+          <h1 className={HERO_TITLE}>Analytics</h1>
+          <p className={HERO_SUB}>
+            Clinic performance at a glance. A weekly review tool — you do not need this during a
+            busy day.
+          </p>
+        </div>
+        <span className={SNAPSHOT}>{todayLabel}</span>
+      </div>
+
       {topNoShow ? (
-        <Link href="/reminders" aria-label={`Weekly insight: ${topNoShow.name} has the most no-shows. Send a reminder.`} className="pressable block">
-          <div className={`${CARD_PAD}`}>
-            <p className="t-footnote-emph uppercase tracking-wide" style={{ color: 'var(--brand-strong)' }}>
-              This week&apos;s insight
-            </p>
-            <p className="t-headline mt-1">
-              {topNoShow.name} has the most missed visits ({topNoShow.noShows} no-show
-              {topNoShow.noShows === 1 ? '' : 's'}).
-            </p>
-            <p className="t-body mt-1" style={{ color: 'var(--muted)' }}>
-              Suggested action: confirm their next booking in advance and send
-              a reminder before the visit.
-            </p>
-          </div>
-        </Link>
+        <div className={INSIGHT}>
+          <p className={INSIGHT_P}>
+            <strong className="text-[var(--title)]">One thing worth acting on:</strong>{' '}
+            {topNoShow.name} has the most missed visits ({topNoShow.noShows} no-show
+            {topNoShow.noShows === 1 ? '' : 's'}) — confirm their next booking in advance and send
+            a reminder before the visit.
+          </p>
+          <Link href="/reminders" className={BTN_SECONDARY}>
+            Open Reminders
+          </Link>
+        </div>
       ) : null}
 
-      <StatStrip
-        stats={[
-          { icon: 'calendar', value: String(appointments.length), label: 'Total bookings' },
-          { icon: 'alert', value: String(triage.length), label: 'Triage cases' },
-          { icon: 'wallet', value: peso(revenue), label: 'Shop revenue' },
-          { icon: 'close', value: `${noShowRate}%`, label: 'Cancellation rate' },
-        ]}
-      />
-
-      <div className="grid grid-cols-1 items-start gap-[15px] min-[900px]:grid-cols-2">
-        <div>
-      <SectionHeader title="Bookings by service" />
-      <div className={`${CARD_PAD}`}>
-        {serviceRows.map((r) => (
-          <Bar key={r.label} label={r.label} value={r.count} max={maxService} tone="var(--terracotta)" />
+      <div className="mb-[15px] grid gap-3 min-[621px]:grid-cols-[1.2fr_repeat(2,.8fr)]">
+        {(
+          [
+            [
+              'Revenue today',
+              peso(revenueToday),
+              `${paidToday.length} paid visit${paidToday.length === 1 ? '' : 's'} · ${ordersToday.length} pickup order${ordersToday.length === 1 ? '' : 's'}`,
+            ],
+            [
+              'Appointment utilization',
+              overallUtil === null ? '—' : `${overallUtil}%`,
+              'Across scheduled team hours this week',
+            ],
+            [
+              'Triage reviewed',
+              String(reviewed.length),
+              `${awaiting.length} still awaiting verdict`,
+            ],
+          ] as [string, string, string][]
+        ).map(([label, value, sub]) => (
+          <article key={label} className={`${CARD} p-[18px]`}>
+            <span className="text-[10px] leading-[1.4] text-[var(--muted)]">{label}</span>
+            <strong className="mt-2 block font-[family-name:var(--font-display)] text-[28px] font-[700] leading-none tracking-[-.04em] text-[var(--title)]">
+              {value}
+            </strong>
+            <small className="mt-[5px] block text-[9px] leading-[1.4] text-[var(--green)]">{sub}</small>
+          </article>
         ))}
       </div>
 
-        </div>
-        <div>
-      <SectionHeader title="Triage by urgency" />
-      <div className={`${CARD_PAD}`}>
-        {triageRows.map((r) => (
-          <Bar key={r.label} label={r.label} value={r.count} max={maxTriage} tone="var(--brand-strong)" />
-        ))}
-      </div>
-
-        </div>
-      </div>
-      <SectionHeader title="Demand forecast" icon="sparkle" />
-      <p className="t-footnote pb-2" style={{ color: 'var(--muted)' }}>
-        Estimate: expected bookings per service over the 7 days from{' '}
-        {formatDate(SEED_TODAY)}, based on the clinic&apos;s weekday patterns.
-      </p>
-      <div className={`${CARD_PAD}`}>
-        {forecast.map((r) => (
-          <Bar
-            key={r.serviceId}
-            label={r.serviceName}
-            value={r.expected}
-            max={Math.max(maxForecast, 1)}
-            tone="var(--terracotta)"
-          />
-        ))}
-      </div>
-
-      <SectionHeader title="No-show tracking" icon="person" />
-      <p className="t-footnote pb-2" style={{ color: 'var(--muted)' }}>
-        Owners with 2 or more no-shows are flagged for a reminder call.
-      </p>
-      <RowList>
-        {noShowOwners.map((o) => (
-          <NoShowRow key={o.id} ownerId={o.id} />
-        ))}
-      </RowList>
-
-      <SectionHeader title="AI-vs-vet triage agreement" icon="sparkle" />
-      <div className={`${CARD_PAD}`}>
-        <div className="flex items-baseline gap-2">
-          <p className="font-[family-name:var(--font-display)] text-[28px] font-[760] leading-none tracking-[-.04em] text-[var(--title)]">
-            {agreement.rate}%
-          </p>
-          <p className="t-body" style={{ color: 'var(--muted)' }}>
-            agreement
-          </p>
-        </div>
-        <p className="t-body mt-1">
-          {agreement.confirmed} of {agreement.reviewed} reviewed cases confirmed by the vet
-          ({adjusted} adjusted, {dismissed} dismissed).
-        </p>
-        <div className="mt-3">
-          <Bar label="Confirmed" value={agreement.confirmed} max={Math.max(agreement.reviewed, 1)} tone="var(--terracotta)" />
-          <Bar label="Adjusted" value={adjusted} max={Math.max(agreement.reviewed, 1)} tone="var(--brand-strong)" />
-          <Bar label="Dismissed" value={dismissed} max={Math.max(agreement.reviewed, 1)} tone="var(--taupe)" />
-        </div>
-      </div>
-
-      <SectionHeader title="Client feedback" icon="star" />
-      <div className={`${CARD_PAD}`}>
-        <div className="flex flex-wrap items-center gap-3">
-          <p className="font-[family-name:var(--font-display)] text-[28px] font-[760] leading-none tracking-[-.04em] text-[var(--title)]">
-            {summary.average.toFixed(1)}
-          </p>
+      <div className="grid items-start gap-[15px] min-[861px]:grid-cols-[1.2fr_.8fr]">
+        <article className={CARD_PAD}>
+          <Head title="Per-staff utilization" sub="Booked time versus available time this week" />
           <div>
-            <Stars rating={Math.round(summary.average)} />
-            <p className="t-footnote mt-0.5" style={{ color: 'var(--muted)' }}>
-              {summary.total} reviews
-            </p>
+            {staffUtil.map(({ member, pct }) => (
+              <UtilRow
+                key={member.id}
+                label={member.name}
+                pct={pct}
+                output={pct === null ? '—' : `${pct}%`}
+              />
+            ))}
+            {staffUtil.length === 0 ? (
+              <p className={SECTION_SUB}>No team members on file.</p>
+            ) : null}
           </div>
-        </div>
-        <div className="mt-2">
-          {[5, 4, 3, 2, 1].map((s) => (
-            <div key={s} className="flex items-center gap-2 py-1">
-              <Stars rating={s} size={13} />
-              <div
-                className="h-[9px] flex-1"
-                role="img"
-                aria-label={`${summary.distribution[s as 1 | 2 | 3 | 4 | 5]} reviews at ${s} stars`}
-                style={{ background: 'var(--field)', borderRadius: 999 }}
-              >
-                <div
-                  className="h-[9px]"
-                  style={{
-                    width: `${maxStars > 0 ? Math.round((summary.distribution[s as 1 | 2 | 3 | 4 | 5] / maxStars) * 100) : 0}%`,
-                    background: 'var(--terracotta)',
-                    borderRadius: 999,
-                  }}
-                />
-              </div>
-              <p className="t-footnote-emph w-6 shrink-0 text-right">
-                {summary.distribution[s as 1 | 2 | 3 | 4 | 5]}
-              </p>
-            </div>
-          ))}
-        </div>
+        </article>
+        <article className={CARD_PAD}>
+          <Head title="Triage counts" sub="By verdict state" />
+          <div className="grid gap-[10px]">
+            <CountRow label="Confirmed" value={String(confirmed)} />
+            <CountRow label="Adjusted" value={String(adjusted)} />
+            <CountRow label="Awaiting review" value={String(awaiting.length)} />
+            <CountRow label="Dismissed" value={String(dismissed)} />
+          </div>
+        </article>
       </div>
 
-      <div className="mt-4 grid grid-cols-1 items-start gap-[17px] min-[900px]:grid-cols-2">
-        {feedbacks.map((f) => (
-          <ReviewCard key={f.id} f={f} />
-        ))}
+      <div className="mt-[15px] grid items-start gap-[15px] min-[861px]:grid-cols-[1.2fr_.8fr]">
+        <article className={CARD_PAD}>
+          <Head
+            title="Demand forecast"
+            sub="Expected booking pressure by day, from appointment history"
+          />
+          <div>
+            {demandRows.map((d) => (
+              <UtilRow key={d.name} label={d.name} pct={d.pct} output={`${d.pct}%`} />
+            ))}
+          </div>
+          <p className={`${SECTION_SUB} mt-3`}>
+            Busiest day: {demandRows[0]?.name ?? '—'}. Expected bookings next 7 days by service:{' '}
+            {forecast.map((r) => `${r.serviceName} ${r.expected}`).join(' · ') || 'none'}.
+          </p>
+        </article>
+        <article className={CARD_PAD}>
+          <Head
+            title="No-shows & cancellations"
+            sub={`By client · clinic rate ${clinicRate}%`}
+          />
+          <div>
+            {noShowOwners.map((o) => {
+              const pets = [
+                ...o.petIds.map((id) => getPet(id)?.name ?? id),
+                ...o.unlinkedPets,
+              ].join(', ');
+              return (
+                <div key={o.id} className={MINI_ROW}>
+                  <div className="min-w-0">
+                    <strong className={MINI_TITLE}>
+                      {o.name}
+                      {pets ? ` · ${pets}` : ''}
+                    </strong>
+                    <span className={MINI_SUB}>
+                      {o.noShows} no-show{o.noShows === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                  <Pill
+                    tone={o.noShows >= 2 ? 'red' : 'amber'}
+                    label={o.noShows >= 2 ? 'Watch' : '1 strike'}
+                  />
+                </div>
+              );
+            })}
+            {reliableCount > 0 ? (
+              <div className={MINI_ROW}>
+                <div className="min-w-0">
+                  <strong className={MINI_TITLE}>All other clients</strong>
+                  <span className={MINI_SUB}>No missed appointments on record</span>
+                </div>
+                <Pill tone="green" label="Reliable" />
+              </div>
+            ) : null}
+          </div>
+        </article>
+      </div>
+
+      <div className="mt-[15px] grid items-start gap-[15px] min-[861px]:grid-cols-[1.2fr_.8fr]">
+        <article className={CARD_PAD}>
+          <Head
+            title="AI triage agreement"
+            sub="How often the app’s urgency matched the vet’s verdict"
+          />
+          <div className="grid gap-[10px]">
+            <CountRow label="Matched the vet" value={String(confirmed)} />
+            <CountRow label="Adjusted by the vet" value={String(adjusted)} />
+            <CountRow label="Overturned" value={String(dismissed)} />
+            <CountRow label="Agreement rate" value={`${agreement.rate}%`} />
+          </div>
+        </article>
+        <article className={CARD_PAD}>
+          <Head
+            title="Client feedback"
+            sub={`Ratings after visits · average ${summary.average.toFixed(1)} of 5`}
+          />
+          <div>
+            {feedbacks.slice(0, 6).map((f) => (
+              <div key={f.id} className={MINI_ROW}>
+                <div className="min-w-0">
+                  <strong className={MINI_TITLE}>{f.petName}’s family</strong>
+                  <span className={MINI_SUB}>
+                    “{f.comment}” — {getOwner(f.ownerId).name}
+                  </span>
+                </div>
+                <Stars rating={f.rating} />
+              </div>
+            ))}
+            {feedbacks.length === 0 ? <p className={SECTION_SUB}>No feedback yet.</p> : null}
+          </div>
+        </article>
+      </div>
+
+      <div className="mt-[15px] grid items-start gap-[15px] min-[861px]:grid-cols-[1.2fr_.8fr]">
+        <article className={CARD_PAD}>
+          <Head title="Bookings by service" sub="All appointments on record" />
+          <div>
+            {serviceRows.map((r) => (
+              <UtilRow
+                key={r.label}
+                label={r.label}
+                pct={Math.round((r.count / maxService) * 100)}
+                output={String(r.count)}
+              />
+            ))}
+          </div>
+        </article>
+        <article className={CARD_PAD}>
+          <Head title="Triage by urgency" sub="Awaiting review" />
+          <div>
+            {urgencies.map((u) => {
+              const count = awaiting.filter((t) => t.urgency === u).length;
+              return (
+                <UtilRow
+                  key={u}
+                  label={`${URGENCY_LABEL[u]} urgency`}
+                  pct={awaiting.length > 0 ? Math.round((count / awaiting.length) * 100) : 0}
+                  output={String(count)}
+                />
+              );
+            })}
+          </div>
+          <p className={`${SECTION_SUB} mt-3`}>
+            Forecast peak service demand: {maxForecast} expected bookings.
+          </p>
+        </article>
       </div>
     </>
   );

@@ -9,8 +9,18 @@ import {
 // so this segment reads the roster per request instead of a build-time
 // snapshot.
 export const instant = false;
-import { DataRow, FadeIn, RowList, SectionHeader, Avatar } from '@/components/ui';
-import { HERO_TITLE, REQUEST_CARD } from '@/components/ui/html';
+import { FadeIn, Avatar } from '@/components/ui';
+import {
+  CARD,
+  CARD_PAD,
+  HERO,
+  HERO_SUB,
+  HERO_TITLE,
+  SECTION_HEAD,
+  SECTION_SUB,
+  SECTION_TITLE,
+  SNAPSHOT,
+} from '@/components/ui/html';
 
 export default async function TeamPage() {
   const denied = await pageGate('teamView', 'The team page is for clinic staff.');
@@ -19,43 +29,60 @@ export default async function TeamPage() {
 
   return (
     <>
-      <h1 className={`${HERO_TITLE} pt-6`}>Team</h1>
-      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
-        Everyone who keeps the clinic running.
-      </p>
-      <SectionHeader title={`${staff.length} team members`} />
+      <div className={HERO}>
+        <div>
+          <h1 className={HERO_TITLE}>Team</h1>
+          <p className={HERO_SUB}>Everyone who keeps the clinic running.</p>
+        </div>
+        <span className={SNAPSHOT}>{staff.length} team members</span>
+      </div>
       <FadeIn index={0}>
-        <RowList>
-          {staff.map((s) => (
-            <DataRow
-              key={s.id}
-              leading={<Avatar src={s.photoUrl} name={s.name} initials={s.initials} size={40} decorative />}
-              title={s.name}
-              subtitle={`${ROLE_LABEL[s.role]} · ${s.contact}`}
-              label={`${s.name}, ${ROLE_LABEL[s.role]}`}
-              trailing={
-                <span className="t-footnote max-w-[104px] shrink-0 text-right min-[560px]:max-w-[140px]">
+        <article className={CARD_PAD}>
+          <div className={SECTION_HEAD}>
+            <div>
+              <h2 className={SECTION_TITLE}>Team access</h2>
+              <p className={SECTION_SUB}>Roles and weekly availability.</p>
+            </div>
+          </div>
+          <div>
+            {staff.map((s) => (
+              <div
+                key={s.id}
+                className="grid grid-cols-[38px_minmax(0,1fr)_auto] items-center gap-3 border-b border-[var(--line)] py-[13px] last:border-b-0"
+              >
+                <Avatar src={s.photoUrl} name={s.name} initials={s.initials} size={38} decorative />
+                <div className="min-w-0">
+                  <strong className="block truncate text-[11px] font-[700] leading-[1.35] text-[var(--title)]">
+                    {s.name}
+                  </strong>
+                  <span className="mt-[2px] block text-[9px] leading-[1.4] text-[var(--muted)]">
+                    {ROLE_LABEL[s.role]} · {s.contact}
+                  </span>
+                </div>
+                <span className="max-w-[140px] text-right text-[9px] leading-[1.4] text-[var(--muted)]">
                   {availabilitySummary(s.id)}
                 </span>
-              }
-            />
-          ))}
-        </RowList>
+              </div>
+            ))}
+          </div>
+        </article>
       </FadeIn>
-      <div className="mt-[17px] grid grid-cols-1 items-start gap-[17px] min-[900px]:grid-cols-2">
+      <div className="mt-[17px] grid items-start gap-3 min-[621px]:grid-cols-2">
         {staff.map((s) => (
-          <div key={s.id} className={REQUEST_CARD}>
+          <article key={s.id} className={`${CARD} p-[15px] min-[621px]:p-5`}>
             <div className="flex items-center gap-[11px]">
               <Avatar src={s.photoUrl} name={s.name} initials={s.initials} size={42} decorative />
-              <p className="min-w-0">
-                <span className="block truncate text-[13px] font-[800] text-[var(--title)]">
-                  {s.name} <span className="font-[650] text-[var(--taupe)]">· {s.years} yrs</span>
+              <div className="min-w-0 flex-1">
+                <strong className="block truncate text-[13px] font-[700] leading-[1.35] text-[var(--title)]">
+                  {s.name}
+                </strong>
+                <span className="mt-[2px] block text-[10px] leading-[1.4] text-[var(--muted)]">
+                  {s.focus} · {s.years} yrs
                 </span>
-                <span className="mt-[2px] block text-[10px] text-[var(--muted)]">{s.focus}</span>
-              </p>
+              </div>
             </div>
-            <p className="mt-[7px] text-[12px] leading-[1.55] text-[var(--muted)]">{s.bio}</p>
-          </div>
+            <p className="mb-0 mt-[11px] text-[11px] leading-[1.45] text-[var(--muted)]">{s.bio}</p>
+          </article>
         ))}
       </div>
     </>

@@ -3,10 +3,11 @@ import type { ReactNode } from 'react';
 import { Icon } from './icons';
 import { CARD, ICON_TILE } from './html';
 
-// DataRow — exact-HTML .schedule-row/.mini-row language: padding 14,
-// gap 14, hairline dividers inside a .card, 12px/800 title,
-// 11px muted subtitle, tint-gradient icon tile (.work-icon).
-// Rows compose inside RowList.
+// DataRow — exact-HTML .schedule-row language: padding 14, gap 14,
+// hairline dividers inside a .card, 12px/800 title, 10px subtitle
+// (margin-top 1), 10px muted detail (margin-top 3), tint-gradient
+// icon tile (.work-icon, 38px/radius 11). No chevron — HTML rows
+// carry none. Rows compose inside RowList.
 export function RowList({ children }: { children: ReactNode }) {
   return (
     <div className={`${CARD} divide-y divide-[var(--line)] overflow-hidden`}>
@@ -50,31 +51,26 @@ export function DataRow({
       ) : null}
       <span className="min-w-0 flex-1">
         <span
-          className={`block text-[12px] font-[800] leading-[1.3] text-[var(--title,var(--ink))]${wrapTitle ? ' [overflow-wrap:anywhere]' : ' truncate'}`}
+          className={`block text-[12px] font-[800] leading-[1.35] text-[var(--title,var(--ink))]${wrapTitle ? ' [overflow-wrap:anywhere]' : ' truncate'}`}
         >
           {title}
         </span>
         {subtitle ? (
-          <span className="mt-[3px] block text-[11px] leading-[1.4] text-[var(--muted)] [overflow-wrap:anywhere]">
+          <span className="mt-px block text-[10px] leading-[1.4] text-[var(--muted)] [overflow-wrap:anywhere]">
             {subtitle}
           </span>
         ) : null}
         {detail ? (
-          <span className="mt-1 block text-[12px] leading-[1.45] text-[var(--text,var(--ink))] [overflow-wrap:anywhere]">
+          <span className="mt-[3px] block text-[10px] leading-[1.45] text-[var(--muted)] [overflow-wrap:anywhere]">
             {detail}
           </span>
         ) : null}
       </span>
       {trailing ? <span className="min-w-0 shrink">{trailing}</span> : null}
-      {href ? (
-        <span className="shrink-0 text-[var(--taupe)]" aria-hidden="true">
-          <Icon name="chevronRight" size={16} strokeWidth={2.2} />
-        </span>
-      ) : null}
     </>
   );
   const cls =
-    'flex min-h-[56px] w-full items-center gap-[14px] px-[14px] py-[14px] text-left transition-[background,transform] duration-150 hover:bg-[var(--raised,var(--surface-2))] active:scale-[.995]';
+    'flex min-h-[44px] w-full items-center gap-[14px] p-[14px] text-left';
   if (href) {
     return (
       <Link href={href} aria-label={label} className={cls}>
