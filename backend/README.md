@@ -30,6 +30,13 @@ Required env: `DATABASE_URL` + `DIRECT_URL` (Supabase), `JWT_SECRET`
 (32+ chars, `openssl rand -base64 48`), `SEED_*_PASSWORD` for seeding.
 Secrets go in `.env` / secure credential entry only — never in chat or git.
 
+Login bot check (Cloudflare Turnstile): set `TURNSTILE_SECRET_KEY` here
+(Render) and `NEXT_PUBLIC_TURNSTILE_SITE_KEY` on the frontend (Vercel).
+Until the secret is set, `POST /auth/login` skips verification and logs
+a startup warning; once set, a missing/invalid token is rejected before
+the password check. Accept-invite has no captcha (the one-time link is
+the credential).
+
 ## Database (once Lester provides the Supabase project)
 
 ```bash

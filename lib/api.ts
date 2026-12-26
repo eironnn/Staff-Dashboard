@@ -143,8 +143,17 @@ async function apiSessionPost(
 export async function apiLogin(
   email: string,
   password: string,
+  turnstileToken?: string,
+  remoteIp?: string,
 ): Promise<PublicUserDto> {
-  return apiSessionPost('/auth/login', { email, password });
+  return apiSessionPost('/auth/login', {
+    email,
+    password,
+    // Omitted when Turnstile is not configured; the API rejects a
+    // missing token only when TURNSTILE_SECRET_KEY is set there.
+    ...(turnstileToken ? { turnstileToken } : {}),
+    ...(remoteIp ? { remoteIp } : {}),
+  });
 }
 
 /**

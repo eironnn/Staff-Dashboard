@@ -5,7 +5,7 @@
 // CAREPAWS_DATA_MODE=seed (Vitest), preserving the 277 seed-store tests;
 // the exported wrappers at the bottom dispatch by mode.
 
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import {
   __store,
@@ -1376,10 +1376,25 @@ async function seed_updateOwnProfile(patch: {
 // must stay outside any try/catch.
 
 /** Sign in with email + password, land on /. Throws the API's generic
- *  credential error for the login form to show. */
-export async function signIn(email: string, password: string): Promise<void> {
+ *  credential error for the login form to show. `turnstileToken` is the
+ *  Cloudflare Turnstile token from the login widget (undefined when the
+ *  widget is not configured); the API verifies it server-side. */
+export async function signIn(
+  email: string,
+  password: string,
+  turnstileToken?: string,
+): Promise<void> {
   consumeLastChange();
-  await apiLogin(email, password);
+  // Forward the end user's IP for Turnstile's remoteip check — the API
+  // call itself originates from this frontend host, not the browser.
+  let remoteIp: string | undefined;
+  try {
+    const forwarded = (await headers()).get('x-forwarded-for');
+    remoteIp = forwarded?.split(',')[0]?.trim() || undefined;
+  } catch {
+    /* headers unavailable (tests) — remoteip is optional */
+  }
+  await apiLogin(email, password, turnstileToken, remoteIp);
   redirect('/');
 }
 

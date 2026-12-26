@@ -2,6 +2,12 @@
 
 import { useState } from 'react';
 import { signIn } from '@/lib/actions';
+import { TurnstileWidget } from './turnstile-widget';
+
+// Cloudflare Turnstile site key (public). Unset = no widget rendered
+// (local dev); the API likewise skips verification until its
+// TURNSTILE_SECRET_KEY is set. Both keys on = bot check enforced.
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 
 // Credential sign-in (Module 7). Posts to the signIn server action, which
 // exchanges email+password for httpOnly token cookies against the API.
@@ -10,13 +16,15 @@ export function LoginForm() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileReset, setTurnstileReset] = useState(0);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await signIn(email.trim(), password);
+      await signIn(email.trim(), password, turnstileToken ?? undefined);
     } catch (err) {
       // redirect() throws NEXT_REDIRECT to navigate — that is success.
       if (
@@ -33,6 +41,9 @@ export function LoginForm() {
             : 'Sign-in failed. Try again.',
         );
         setBusy(false);
+        // Turnstile tokens are single-use — mint a fresh one for retry.
+        setTurnstileToken(null);
+        setTurnstileReset((n) => n + 1);
       }
     }
   }
@@ -73,9 +84,21 @@ export function LoginForm() {
           {error}
         </p>
       ) : null}
+      {TURNSTILE_SITE_KEY ? (
+        <TurnstileWidget
+          siteKey={TURNSTILE_SITE_KEY}
+          resetSignal={turnstileReset}
+          onToken={setTurnstileToken}
+          onError={() =>
+            setError(
+              'Bot verification could not load. Check your connection and refresh the page.',
+            )
+          }
+        />
+      ) : null}
       <button
         type="submit"
-        disabled={busy}
+        disabled={busy || (!!TURNSTILE_SITE_KEY && !turnstileToken)}
         className="primary pressable"
         aria-label="Sign in"
       >
