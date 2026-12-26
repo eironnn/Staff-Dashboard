@@ -1,4 +1,6 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException, ForbiddenException, NotFoundException,
+} from '@nestjs/common';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
 import { PetsService } from './pets.service';
 
@@ -25,12 +27,34 @@ const noteInput = {
   consentSigned: true,
 };
 
+function medicalDelegate(id: string) {
+  return {
+    create: jest.fn().mockImplementation(({ data }) =>
+      Promise.resolve({ id, ...data })),
+    findUnique: jest.fn(),
+    delete: jest.fn().mockResolvedValue({}),
+  };
+}
+
 function makeService() {
   const prisma = {
     pet: {
       findUnique: jest.fn().mockResolvedValue({ id: 'p1', name: 'Biscuit' }),
       findMany: jest.fn().mockResolvedValue([]),
+      update: jest.fn().mockResolvedValue({}),
     },
+    vaccination: medicalDelegate('vac1'),
+    labResult: medicalDelegate('lab1'),
+    prescription: medicalDelegate('rx1'),
+    weightEntry: {
+      ...medicalDelegate('w1'),
+      findFirst: jest.fn().mockResolvedValue(null),
+    },
+    allergyFlag: {
+      ...medicalDelegate('al1'),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
+    timelineEntry: medicalDelegate('tl1'),
     visitNote: {
       findUnique: jest.fn(),
       create: jest.fn().mockImplementation(({ data }) =>
@@ -155,5 +179,115 @@ describe('patient record aggregate', () => {
     const { service, prisma } = makeService();
     prisma.pet.findUnique.mockResolvedValue(null);
     await expect(service.record('nope')).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('medical record writes', () => {
+  it('creates each kind with trimmed, normalized data + audit', async () => {
+    const { service, prisma, audit } = makeService();
+    await expect(
+      service.addMedicalRecord(doctor, 'p1', 'vaccinations', {
+        name: ' Rabies ', dateGiven: '2026-12-01', dueDate: '2027-12-01',
+      }),
+    ).resolves.toMatchObject({ id: 'vac1', petId: 'p1', name: 'Rabies' });
+    await expect(
+      service.addMedicalRecord(doctor, 'p1', 'lab-results', {
+        name: 'CBC', date: '2026-12-02', result: 'WBC high', flag: 'abnormal',
+      }),
+    ).resolves.toMatchObject({ flag: 'ABNORMAL' });
+    await expect(
+      service.addMedicalRecord(admin, 'p1', 'prescriptions', {
+        medication: 'Amoxicillin', dosage: '250mg', instructions: 'BID',
+        date: '2026-12-02',
+      }),
+    ).resolves.toMatchObject({ id: 'rx1', medication: 'Amoxicillin' });
+    await expect(
+      service.addMedicalRecord(doctor, 'p1', 'allergy-flags', {
+        allergen: 'Chicken', severity: 'severe', note: 'Hives',
+      }),
+    ).resolves.toMatchObject({ severity: 'SEVERE' });
+    // Timeline author derives from the caller.
+    await expect(
+      service.addMedicalRecord(doctor, 'p1', 'timeline-entries', {
+        date: '2026-12-03', title: 'Checkup', detail: 'All good',
+      }),
+    ).resolves.toMatchObject({
+      role: 'VET', staffName: 'Dr. Rafael Alvarez',
+    });
+    expect(audit.record).toHaveBeenCalledTimes(5);
+    expect(prisma.vaccination.create).toHaveBeenCalled();
+  });
+
+  it('weight entry moves pet.weightKg only when it is the latest', async () => {
+    const { service, prisma } = makeService();
+    await service.addMedicalRecord(doctor, 'p1', 'weight-entries', {
+      date: '2026-12-10', kg: 12.345,
+    });
+    expect(prisma.weightEntry.create).toHaveBeenCalledWith({
+      data: { petId: 'p1', date: '2026-12-10', kg: 12.35 },
+    });
+    expect(prisma.pet.update).toHaveBeenCalledWith({
+      where: { id: 'p1' }, data: { weightKg: 12.35 },
+    });
+    // A back-dated entry does not move the current weight.
+    prisma.pet.update.mockClear();
+    prisma.weightEntry.findFirst
+      .mockResolvedValueOnce(null) // same-date clash check
+      .mockResolvedValueOnce({ id: 'w-later' }); // later entry exists
+    await service.addMedicalRecord(doctor, 'p1', 'weight-entries', {
+      date: '2026-11-01', kg: 11,
+    });
+    expect(prisma.pet.update).not.toHaveBeenCalled();
+  });
+
+  it('validation: due<given, bad kg, duplicate date/allergen', async () => {
+    const { service, prisma } = makeService();
+    await expect(
+      service.addMedicalRecord(doctor, 'p1', 'vaccinations', {
+        name: 'Rabies', dateGiven: '2026-12-02', dueDate: '2026-12-01',
+      }),
+    ).rejects.toThrow('due date cannot be before');
+    await expect(
+      service.addMedicalRecord(doctor, 'p1', 'weight-entries', {
+        date: '2026-12-10', kg: -1,
+      }),
+    ).rejects.toThrow(/between 0.01 and 500/);
+    prisma.weightEntry.findFirst.mockResolvedValue({ id: 'w1' });
+    await expect(
+      service.addMedicalRecord(doctor, 'p1', 'weight-entries', {
+        date: '2026-12-10', kg: 12,
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    prisma.allergyFlag.findMany.mockResolvedValue([{ allergen: 'chicken' }]);
+    await expect(
+      service.addMedicalRecord(doctor, 'p1', 'allergy-flags', {
+        allergen: 'Chicken', severity: 'mild',
+      }),
+    ).rejects.toThrow('already flagged');
+  });
+
+  it('groomer denied create/delete; delete is pet-scoped (IDOR)', async () => {
+    const { service, prisma } = makeService();
+    await expect(
+      service.addMedicalRecord(groomer, 'p1', 'vaccinations', {
+        name: 'Rabies', dateGiven: '2026-12-01', dueDate: '2027-12-01',
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.deleteMedicalRecord(groomer, 'p1', 'vaccinations', 'vac1'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.vaccination.create).not.toHaveBeenCalled();
+
+    prisma.vaccination.findUnique.mockResolvedValue({ id: 'vac9', petId: 'p2' });
+    await expect(
+      service.deleteMedicalRecord(doctor, 'p1', 'vaccinations', 'vac9'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    prisma.vaccination.findUnique.mockResolvedValue({ id: 'vac1', petId: 'p1' });
+    await expect(
+      service.deleteMedicalRecord(doctor, 'p1', 'vaccinations', 'vac1'),
+    ).resolves.toMatchObject({ ok: true });
+    expect(prisma.vaccination.delete).toHaveBeenCalledWith({
+      where: { id: 'vac1' },
+    });
   });
 });

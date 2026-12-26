@@ -8,6 +8,7 @@ import {
   getLeaveRequests,
   getOrders,
   getOwners,
+  getPet,
   getPets,
   getProduct,
   getTriageQueue,
@@ -15,11 +16,13 @@ import {
   setCurrentUserSeed,
 } from '@/lib/data';
 import {
+  addMedicalRecord,
   cancelOrder,
   createLeaveRequest,
   createOrder,
   createTriageCase,
   deleteLeaveRequest,
+  deleteMedicalRecord,
   deleteOrder,
   deleteTriageCase,
   recordOrderPayment,
@@ -233,5 +236,96 @@ describe('createLeaveRequest', () => {
     });
     setCurrentUserSeed(demoUserForRole('staffGroomer'));
     await deleteLeaveRequest(mine.request.id);
+  });
+});
+
+describe('addMedicalRecord', () => {
+  beforeEach(() => setCurrentUserSeed(demoUserForRole('vet')));
+
+  it('adds and deletes each record kind on the pet', async () => {
+    const pet = getPets()[0];
+    const vac = await addMedicalRecord(pet.id, 'vaccination', {
+      name: 'Rabies booster', dateGiven: '2027-01-01', dueDate: '2028-01-01',
+    });
+    expect(vac.ok).toBe(true);
+    if (!vac.ok) return;
+    expect(getPet(pet.id)!.vaccinations.some((v) => v.id === vac.record.id)).toBe(true);
+
+    const lab = await addMedicalRecord(pet.id, 'labResult', {
+      name: 'CBC', date: '2027-01-02', result: 'Within range', flag: 'normal',
+    });
+    expect(lab.ok).toBe(true);
+
+    const rx = await addMedicalRecord(pet.id, 'prescription', {
+      medication: 'Amoxicillin', dosage: '250mg',
+      instructions: 'Twice daily', date: '2027-01-02',
+    });
+    expect(rx.ok).toBe(true);
+
+    const allergy = await addMedicalRecord(pet.id, 'allergyFlag', {
+      allergen: 'Peanuts', severity: 'moderate', note: 'Itching',
+    });
+    expect(allergy.ok).toBe(true);
+    // Duplicate allergen refused case-insensitively.
+    await expect(
+      addMedicalRecord(pet.id, 'allergyFlag', {
+        allergen: 'peanuts', severity: 'mild',
+      }),
+    ).resolves.toMatchObject({ ok: false });
+
+    const timeline = await addMedicalRecord(pet.id, 'timelineEntry', {
+      date: '2027-01-03', title: 'Checkup', detail: 'All good',
+    });
+    expect(timeline.ok).toBe(true);
+    if (timeline.ok) {
+      expect(timeline.record.staffName).toBe('Dr. Rafael Alvarez');
+    }
+
+    for (const [kind, r] of [
+      ['vaccination', vac],
+      ['labResult', lab],
+      ['prescription', rx],
+      ['allergyFlag', allergy],
+      ['timelineEntry', timeline],
+    ] as const) {
+      if (!r.ok) continue;
+      const del = await deleteMedicalRecord(pet.id, kind, r.record.id!);
+      expect(del.ok).toBe(true);
+    }
+  });
+
+  it('weight entry: one per day, latest moves pet weight', async () => {
+    const pet = getPets()[1];
+    const before = getPet(pet.id)!.weightKg;
+    const r = await addMedicalRecord(pet.id, 'weightEntry', {
+      date: '2027-06-01', kg: 9.876,
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.record.kg).toBe(9.88);
+    expect(getPet(pet.id)!.weightKg).toBe(9.88);
+    await expect(
+      addMedicalRecord(pet.id, 'weightEntry', { date: '2027-06-01', kg: 9 }),
+    ).resolves.toMatchObject({ ok: false });
+    await expect(
+      addMedicalRecord(pet.id, 'weightEntry', { date: '2027-06-02', kg: -1 }),
+    ).resolves.toMatchObject({ ok: false });
+    await deleteMedicalRecord(pet.id, 'weightEntry', r.record.id!);
+    expect(before).not.toBe(9.88);
+  });
+
+  it('validation and Staff & Groomer denial', async () => {
+    const pet = getPets()[0];
+    await expect(
+      addMedicalRecord(pet.id, 'vaccination', {
+        name: 'Rabies', dateGiven: '2027-01-02', dueDate: '2027-01-01',
+      }),
+    ).resolves.toMatchObject({ ok: false });
+    setCurrentUserSeed(demoUserForRole('staffGroomer'));
+    await expect(
+      addMedicalRecord(pet.id, 'labResult', {
+        name: 'CBC', date: '2027-01-02', result: 'x', flag: 'normal',
+      }),
+    ).rejects.toThrow(/vet or admin/);
   });
 });

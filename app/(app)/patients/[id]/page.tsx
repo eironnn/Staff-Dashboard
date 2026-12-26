@@ -2,7 +2,6 @@ import { pageGate } from '@/lib/page-gate';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import {
-  ROLE_LABEL,
   ROUTE_LABEL,
   SEED_TODAY,
   ageLabel,
@@ -243,6 +242,8 @@ export default async function PatientDetailPage({ params }: { params: Promise<{ 
           labResults={pet.labResults}
           prescriptions={pet.prescriptions}
           weightHistory={pet.weightHistory}
+          allergyFlags={pet.allergyFlags}
+          timeline={pet.timeline}
           initialRemindedVaccinationIds={initialRemindedVaccinationIds}
         />
       </FadeIn>
@@ -260,26 +261,6 @@ export default async function PatientDetailPage({ params }: { params: Promise<{ 
           }))}
         />
       </div>
-
-      <article className={CARD_PAD}>
-        <div className={SECTION_HEAD}>
-          <div>
-            <h2 className={SECTION_TITLE}>Timeline</h2>
-          </div>
-        </div>
-        <div>
-          {pet.timeline.map((t) => (
-            <div key={t.id} className={MINI_ROW}>
-              <div className="min-w-0">
-                <strong className={MINI_TITLE}>{t.title}</strong>
-                <span className={MINI_SUB}>
-                  {formatDate(t.date)} · {t.staffName} ({ROLE_LABEL[t.role]}) · {t.detail}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-      </article>
 
       <article className={`${CARD_PAD} mt-[17px]`}>
         <div className={SECTION_HEAD}>

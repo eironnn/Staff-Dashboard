@@ -10,8 +10,11 @@ import {
   SEED_TODAY,
   addDaysISO,
   formatDate,
+  ROLE_LABEL,
+  type AllergyFlag,
   type LabResult,
   type Prescription,
+  type TimelineEntry,
   type Vaccination,
   type VisitNote,
   type VisitNoteInput,
@@ -43,6 +46,10 @@ import {
   type BadgeTone,
 } from '@/components/ui/html';
 import { UndoToast } from '@/components/UndoToast';
+import {
+  AddMedicalRecordForm,
+  DeleteRecordButton,
+} from './MedicalRecordForms';
 
 const EMPTY_FORM: VisitNoteInput = {
   date: SEED_TODAY,
@@ -253,6 +260,8 @@ export function MedicalRecords({
   labResults,
   prescriptions,
   weightHistory,
+  allergyFlags,
+  timeline,
   initialRemindedVaccinationIds,
 }: {
   petId: string;
@@ -263,6 +272,8 @@ export function MedicalRecords({
   labResults: LabResult[];
   prescriptions: Prescription[];
   weightHistory: WeightEntry[];
+  allergyFlags: AllergyFlag[];
+  timeline: TimelineEntry[];
   initialRemindedVaccinationIds: string[];
 }) {
   const [visitList, setVisitList] = useState<VisitNote[]>(visits);
@@ -270,6 +281,42 @@ export function MedicalRecords({
   if (prevVisits !== visits) {
     setPrevVisits(visits);
     setVisitList(visits);
+  }
+  const [vaccinationList, setVaccinationList] = useState(vaccinations);
+  const [prevVaccinations, setPrevVaccinations] = useState(vaccinations);
+  if (prevVaccinations !== vaccinations) {
+    setPrevVaccinations(vaccinations);
+    setVaccinationList(vaccinations);
+  }
+  const [labList, setLabList] = useState(labResults);
+  const [prevLabs, setPrevLabs] = useState(labResults);
+  if (prevLabs !== labResults) {
+    setPrevLabs(labResults);
+    setLabList(labResults);
+  }
+  const [prescriptionList, setPrescriptionList] = useState(prescriptions);
+  const [prevPrescriptions, setPrevPrescriptions] = useState(prescriptions);
+  if (prevPrescriptions !== prescriptions) {
+    setPrevPrescriptions(prescriptions);
+    setPrescriptionList(prescriptions);
+  }
+  const [weightList, setWeightList] = useState(weightHistory);
+  const [prevWeights, setPrevWeights] = useState(weightHistory);
+  if (prevWeights !== weightHistory) {
+    setPrevWeights(weightHistory);
+    setWeightList(weightHistory);
+  }
+  const [allergyList, setAllergyList] = useState(allergyFlags);
+  const [prevAllergies, setPrevAllergies] = useState(allergyFlags);
+  if (prevAllergies !== allergyFlags) {
+    setPrevAllergies(allergyFlags);
+    setAllergyList(allergyFlags);
+  }
+  const [timelineList, setTimelineList] = useState(timeline);
+  const [prevTimeline, setPrevTimeline] = useState(timeline);
+  if (prevTimeline !== timeline) {
+    setPrevTimeline(timeline);
+    setTimelineList(timeline);
   }
   const [mode, setMode] = useState<'idle' | 'add' | { edit: VisitNote }>('idle');
   const [busy, setBusy] = useState(false);
@@ -451,11 +498,11 @@ export function MedicalRecords({
       <div className="mt-[17px] grid items-start gap-[17px] min-[861px]:grid-cols-2">
         <article className={CARD_PAD}>
           <Head title="Vaccinations" sub="Due dates drive automatic reminders." />
-          {vaccinations.length === 0 ? (
+          {vaccinationList.length === 0 ? (
             <p className={SECTION_SUB}>No vaccination records.</p>
           ) : (
             <div>
-              {vaccinations.map((v) => {
+              {vaccinationList.map((v) => {
                 const overdue = v.dueDate < SEED_TODAY;
                 const dueSoon = !overdue && v.dueDate <= dueSoonUntil;
                 const isReminded = reminded.has(v.id);
@@ -476,7 +523,21 @@ export function MedicalRecords({
                       tone={overdue ? 'red' : dueSoon ? 'amber' : 'green'}
                       label={overdue ? 'Overdue' : dueSoon ? 'Due soon' : 'Current'}
                     />
-                    <span className="col-span-2 min-[621px]:col-span-1">
+                    <span className="col-span-2 flex flex-wrap gap-1.5 min-[621px]:col-span-1">
+                      {canEdit && v.id ? (
+                        <DeleteRecordButton
+                          petId={petId}
+                          kind="vaccination"
+                          recordId={v.id}
+                          label="Vaccination"
+                          onRemoved={(id) =>
+                            setVaccinationList((prev) =>
+                              prev.filter((x) => x.id !== id),
+                            )
+                          }
+                          showToast={showToast}
+                        />
+                      ) : null}
                       {isReminded ? (
                         <Pill tone="green" label="Reminder sent" />
                       ) : (
@@ -491,20 +552,89 @@ export function MedicalRecords({
               })}
             </div>
           )}
+          {canEdit ? (
+            <AddMedicalRecordForm
+              petId={petId}
+              kind="vaccination"
+              addLabel="Add vaccination"
+              fields={[
+                { key: 'name', label: 'Vaccine', type: 'text', placeholder: 'e.g. Rabies' },
+                { key: 'dateGiven', label: 'Date given', type: 'date' },
+                { key: 'dueDate', label: 'Due date', type: 'date' },
+              ]}
+              build={(v) => ({
+                name: v.name, dateGiven: v.dateGiven, dueDate: v.dueDate,
+              })}
+              onAdded={(record) =>
+                setVaccinationList((prev) =>
+                  [...prev, record].sort((a, b) => a.dueDate.localeCompare(b.dueDate)),
+                )
+              }
+              onRemoved={(id) =>
+                setVaccinationList((prev) => prev.filter((x) => x.id !== id))
+              }
+              showToast={showToast}
+            />
+          ) : null}
         </article>
 
         <article className={CARD_PAD}>
           <Head title="Weight history" sub="Recorded at check-in weigh-ins." />
-          <WeightChart entries={weightHistory} />
+          <WeightChart entries={weightList} />
+          {canEdit && weightList.some((w) => w.id) ? (
+            <div className="mt-2">
+              {weightList
+                .filter((w) => w.id)
+                .map((w) => (
+                  <div key={w.id} className={MINI_ROW}>
+                    <div className="min-w-0">
+                      <strong className={MINI_TITLE}>{w.kg} kg</strong>
+                      <span className={MINI_SUB}>{formatDate(w.date)}</span>
+                    </div>
+                    <DeleteRecordButton
+                      petId={petId}
+                      kind="weightEntry"
+                      recordId={w.id as string}
+                      label="Weight entry"
+                      onRemoved={(id) =>
+                        setWeightList((prev) => prev.filter((x) => x.id !== id))
+                      }
+                      showToast={showToast}
+                    />
+                  </div>
+                ))}
+            </div>
+          ) : null}
+          {canEdit ? (
+            <AddMedicalRecordForm
+              petId={petId}
+              kind="weightEntry"
+              addLabel="Add weight entry"
+              fields={[
+                { key: 'date', label: 'Weigh-in date', type: 'date' },
+                { key: 'kg', label: 'Weight (kg)', type: 'number', step: '0.01' },
+              ]}
+              build={(v) => ({ date: v.date, kg: Number(v.kg) })}
+              onAdded={(record) =>
+                setWeightList((prev) =>
+                  [...prev, record].sort((a, b) => a.date.localeCompare(b.date)),
+                )
+              }
+              onRemoved={(id) =>
+                setWeightList((prev) => prev.filter((x) => x.id !== id))
+              }
+              showToast={showToast}
+            />
+          ) : null}
         </article>
 
         <article className={CARD_PAD}>
           <Head title="Lab results" sub="Tests run at CarePaws." />
-          {labResults.length === 0 ? (
+          {labList.length === 0 ? (
             <p className={SECTION_SUB}>No lab results on file yet.</p>
           ) : (
             <div>
-              {labResults.map((l: LabResult) => (
+              {labList.map((l: LabResult) => (
                 <div key={l.id} className={MINI_ROW}>
                   <div className="min-w-0">
                     <strong className={MINI_TITLE}>{l.name}</strong>
@@ -512,23 +642,130 @@ export function MedicalRecords({
                       {l.result} · {formatDate(l.date)}
                     </span>
                   </div>
-                  <Pill
-                    tone={l.flag === 'abnormal' ? 'amber' : 'green'}
-                    label={l.flag === 'abnormal' ? 'Abnormal' : 'Within range'}
-                  />
+                  <span className="flex flex-wrap items-center justify-end gap-1.5">
+                    <Pill
+                      tone={l.flag === 'abnormal' ? 'amber' : 'green'}
+                      label={l.flag === 'abnormal' ? 'Abnormal' : 'Within range'}
+                    />
+                    {canEdit && l.id ? (
+                      <DeleteRecordButton
+                        petId={petId}
+                        kind="labResult"
+                        recordId={l.id}
+                        label="Lab result"
+                        onRemoved={(id) =>
+                          setLabList((prev) => prev.filter((x) => x.id !== id))
+                        }
+                        showToast={showToast}
+                      />
+                    ) : null}
+                  </span>
                 </div>
               ))}
             </div>
           )}
+          {canEdit ? (
+            <AddMedicalRecordForm
+              petId={petId}
+              kind="labResult"
+              addLabel="Add lab result"
+              fields={[
+                { key: 'name', label: 'Test', type: 'text', placeholder: 'e.g. CBC' },
+                { key: 'date', label: 'Date', type: 'date' },
+                { key: 'result', label: 'Result', type: 'text' },
+                {
+                  key: 'flag', label: 'Flag', type: 'select',
+                  options: [
+                    { value: 'normal', label: 'Within range' },
+                    { value: 'abnormal', label: 'Abnormal' },
+                  ],
+                },
+              ]}
+              build={(v) => ({
+                name: v.name, date: v.date, result: v.result,
+                flag: v.flag as LabResult['flag'],
+              })}
+              onAdded={(record) => setLabList((prev) => [record, ...prev])}
+              onRemoved={(id) =>
+                setLabList((prev) => prev.filter((x) => x.id !== id))
+              }
+              showToast={showToast}
+            />
+          ) : null}
+        </article>
+
+        <article className={CARD_PAD}>
+          <Head title="Allergy flags" sub="Surfaced on the profile and triage rows." />
+          {allergyList.length === 0 ? (
+            <p className={SECTION_SUB}>No allergy flags on file.</p>
+          ) : (
+            <div>
+              {allergyList.map((f) => (
+                <div key={f.id ?? f.allergen} className={MINI_ROW}>
+                  <div className="min-w-0">
+                    <strong className={MINI_TITLE}>{f.allergen}</strong>
+                    <span className={MINI_SUB}>{f.note || 'No note'}</span>
+                  </div>
+                  <span className="flex flex-wrap items-center justify-end gap-1.5">
+                    <Pill
+                      tone={f.severity === 'severe' ? 'red' : f.severity === 'moderate' ? 'amber' : 'blue'}
+                      label={f.severity}
+                    />
+                    {canEdit && f.id ? (
+                      <DeleteRecordButton
+                        petId={petId}
+                        kind="allergyFlag"
+                        recordId={f.id}
+                        label="Allergy flag"
+                        onRemoved={(id) =>
+                          setAllergyList((prev) => prev.filter((x) => x.id !== id))
+                        }
+                        showToast={showToast}
+                      />
+                    ) : null}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+          {canEdit ? (
+            <AddMedicalRecordForm
+              petId={petId}
+              kind="allergyFlag"
+              addLabel="Add allergy flag"
+              fields={[
+                { key: 'allergen', label: 'Allergen', type: 'text', placeholder: 'e.g. Chicken' },
+                {
+                  key: 'severity', label: 'Severity', type: 'select',
+                  options: [
+                    { value: 'mild', label: 'Mild' },
+                    { value: 'moderate', label: 'Moderate' },
+                    { value: 'severe', label: 'Severe' },
+                  ],
+                },
+                { key: 'note', label: 'Note (optional)', type: 'text' },
+              ]}
+              build={(v) => ({
+                allergen: v.allergen,
+                severity: v.severity as AllergyFlag['severity'],
+                note: v.note || undefined,
+              })}
+              onAdded={(record) => setAllergyList((prev) => [...prev, record])}
+              onRemoved={(id) =>
+                setAllergyList((prev) => prev.filter((x) => x.id !== id))
+              }
+              showToast={showToast}
+            />
+          ) : null}
         </article>
 
         <article className={CARD_PAD}>
           <Head title="Prescription history" sub="Current and past medication courses." />
-          {prescriptions.length === 0 ? (
+          {prescriptionList.length === 0 ? (
             <p className={SECTION_SUB}>No prescriptions on file.</p>
           ) : (
             <div>
-              {prescriptions.map((p: Prescription) => (
+              {prescriptionList.map((p: Prescription) => (
                 <div key={p.id} className={MINI_ROW}>
                   <div className="min-w-0">
                     <strong className={MINI_TITLE}>{p.medication}</strong>
@@ -536,11 +773,100 @@ export function MedicalRecords({
                       {p.dosage} · {p.instructions}
                     </span>
                   </div>
-                  <Pill tone="blue" label={formatDate(p.date)} />
+                  <span className="flex flex-wrap items-center justify-end gap-1.5">
+                    <Pill tone="blue" label={formatDate(p.date)} />
+                    {canEdit && p.id ? (
+                      <DeleteRecordButton
+                        petId={petId}
+                        kind="prescription"
+                        recordId={p.id}
+                        label="Prescription"
+                        onRemoved={(id) =>
+                          setPrescriptionList((prev) =>
+                            prev.filter((x) => x.id !== id),
+                          )
+                        }
+                        showToast={showToast}
+                      />
+                    ) : null}
+                  </span>
                 </div>
               ))}
             </div>
           )}
+          {canEdit ? (
+            <AddMedicalRecordForm
+              petId={petId}
+              kind="prescription"
+              addLabel="Add prescription"
+              fields={[
+                { key: 'medication', label: 'Medication', type: 'text' },
+                { key: 'dosage', label: 'Dosage', type: 'text', placeholder: 'e.g. 250mg' },
+                { key: 'instructions', label: 'Instructions', type: 'text', placeholder: 'e.g. Twice daily for 7 days' },
+                { key: 'date', label: 'Date', type: 'date' },
+              ]}
+              build={(v) => ({
+                medication: v.medication, dosage: v.dosage,
+                instructions: v.instructions, date: v.date,
+              })}
+              onAdded={(record) =>
+                setPrescriptionList((prev) => [record, ...prev])
+              }
+              onRemoved={(id) =>
+                setPrescriptionList((prev) => prev.filter((x) => x.id !== id))
+              }
+              showToast={showToast}
+            />
+          ) : null}
+        </article>
+        <article className={CARD_PAD}>
+          <Head title="Timeline" sub="Care milestones for this patient." />
+          {timelineList.length === 0 ? (
+            <p className={SECTION_SUB}>No timeline entries yet.</p>
+          ) : (
+            <div>
+              {timelineList.map((t) => (
+                <div key={t.id} className={MINI_ROW}>
+                  <div className="min-w-0">
+                    <strong className={MINI_TITLE}>{t.title}</strong>
+                    <span className={MINI_SUB}>
+                      {formatDate(t.date)} · {t.staffName} ({ROLE_LABEL[t.role]}) · {t.detail}
+                    </span>
+                  </div>
+                  {canEdit && t.id ? (
+                    <DeleteRecordButton
+                      petId={petId}
+                      kind="timelineEntry"
+                      recordId={t.id}
+                      label="Timeline entry"
+                      onRemoved={(id) =>
+                        setTimelineList((prev) => prev.filter((x) => x.id !== id))
+                      }
+                      showToast={showToast}
+                    />
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          )}
+          {canEdit ? (
+            <AddMedicalRecordForm
+              petId={petId}
+              kind="timelineEntry"
+              addLabel="Add timeline entry"
+              fields={[
+                { key: 'date', label: 'Date', type: 'date' },
+                { key: 'title', label: 'Title', type: 'text' },
+                { key: 'detail', label: 'Detail', type: 'textarea' },
+              ]}
+              build={(v) => ({ date: v.date, title: v.title, detail: v.detail })}
+              onAdded={(record) => setTimelineList((prev) => [record, ...prev])}
+              onRemoved={(id) =>
+                setTimelineList((prev) => prev.filter((x) => x.id !== id))
+              }
+              showToast={showToast}
+            />
+          ) : null}
         </article>
       </div>
 

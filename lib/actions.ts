@@ -45,6 +45,9 @@ import {
   type InviteResult,
   type LeaveRequest,
   type LeaveRequestInput,
+  type MedicalRecordInputs,
+  type MedicalRecordKind,
+  type MedicalRecords,
   type MessageTemplate,
   type NotificationKind,
   type Order,
@@ -2767,6 +2770,156 @@ async function seed_deleteVisitNote(
   return { ok: true };
 }
 
+let medicalSeq = 0;
+
+const MEDICAL_LABEL: Record<MedicalRecordKind, string> = {
+  vaccination: 'vaccination',
+  labResult: 'lab result',
+  prescription: 'prescription',
+  weightEntry: 'weight entry',
+  allergyFlag: 'allergy flag',
+  timelineEntry: 'timeline entry',
+};
+
+/**
+ * Add a medical-record row (vaccination / lab / prescription / weight /
+ * allergy flag / timeline entry). Vet/admin only
+ * (patientsMedicalEdit), same gate as visit notes. Undo deletes it.
+ */
+async function seed_addMedicalRecord<K extends MedicalRecordKind>(
+  petId: string,
+  kind: K,
+  input: MedicalRecordInputs[K],
+): Promise<
+  { ok: true; record: MedicalRecords[K] } | { ok: false; error: string }
+> {
+  const me = await assertPatientsMedicalEdit();
+  const pet = findPetForMedical(petId);
+  if (!pet) return { ok: false, error: `Unknown pet ${petId}.` };
+  const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+  const id = `mr-${kind}-${++medicalSeq}`;
+  let record: MedicalRecords[K];
+  switch (kind) {
+    case 'vaccination': {
+      const d = input as MedicalRecordInputs['vaccination'];
+      if (!d.name.trim()) return { ok: false, error: 'Enter the vaccine name.' };
+      if (!dateRe.test(d.dateGiven) || !dateRe.test(d.dueDate))
+        return { ok: false, error: 'Enter valid dates.' };
+      if (d.dueDate < d.dateGiven)
+        return { ok: false, error: 'The due date cannot be before the date given.' };
+      const row = { id, name: d.name.trim(), dateGiven: d.dateGiven, dueDate: d.dueDate };
+      pet.vaccinations.push(row);
+      pet.vaccinations.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+      record = row as MedicalRecords[K];
+      break;
+    }
+    case 'labResult': {
+      const d = input as MedicalRecordInputs['labResult'];
+      if (!d.name.trim()) return { ok: false, error: 'Enter the test name.' };
+      if (!d.result.trim()) return { ok: false, error: 'Enter the result.' };
+      if (!dateRe.test(d.date)) return { ok: false, error: 'Enter a valid lab date.' };
+      const row = { id, name: d.name.trim(), date: d.date, result: d.result.trim(), flag: d.flag };
+      pet.labResults.unshift(row);
+      record = row as MedicalRecords[K];
+      break;
+    }
+    case 'prescription': {
+      const d = input as MedicalRecordInputs['prescription'];
+      if (!d.medication.trim()) return { ok: false, error: 'Enter the medication.' };
+      if (!d.dosage.trim()) return { ok: false, error: 'Enter the dosage.' };
+      if (!d.instructions.trim()) return { ok: false, error: 'Enter the instructions.' };
+      if (!dateRe.test(d.date)) return { ok: false, error: 'Enter a valid prescription date.' };
+      const row = {
+        id, medication: d.medication.trim(), dosage: d.dosage.trim(),
+        instructions: d.instructions.trim(), date: d.date,
+      };
+      pet.prescriptions.unshift(row);
+      record = row as MedicalRecords[K];
+      break;
+    }
+    case 'weightEntry': {
+      const d = input as MedicalRecordInputs['weightEntry'];
+      if (!dateRe.test(d.date)) return { ok: false, error: 'Enter a valid weigh-in date.' };
+      if (!Number.isFinite(d.kg) || d.kg < 0.01 || d.kg > 500)
+        return { ok: false, error: 'Enter a weight between 0.01 and 500 kg.' };
+      if (pet.weightHistory.some((w) => w.date === d.date))
+        return { ok: false, error: 'A weight entry already exists for that date.' };
+      const kg = Math.round(d.kg * 100) / 100;
+      const row = { id, date: d.date, kg };
+      const isLatest = pet.weightHistory.every((w) => w.date < d.date);
+      pet.weightHistory.push(row);
+      pet.weightHistory.sort((a, b) => a.date.localeCompare(b.date));
+      if (isLatest) pet.weightKg = kg;
+      record = row as MedicalRecords[K];
+      break;
+    }
+    case 'allergyFlag': {
+      const d = input as MedicalRecordInputs['allergyFlag'];
+      if (!d.allergen.trim()) return { ok: false, error: 'Enter the allergen.' };
+      if (
+        pet.allergyFlags.some(
+          (f) => f.allergen.toLowerCase() === d.allergen.trim().toLowerCase(),
+        )
+      ) {
+        return { ok: false, error: `${d.allergen.trim()} is already flagged for this pet.` };
+      }
+      const row = {
+        id, allergen: d.allergen.trim(), severity: d.severity,
+        note: (d.note ?? '').trim(),
+      };
+      pet.allergyFlags.push(row);
+      record = row as MedicalRecords[K];
+      break;
+    }
+    case 'timelineEntry': {
+      const d = input as MedicalRecordInputs['timelineEntry'];
+      if (!d.title.trim()) return { ok: false, error: 'Enter the title.' };
+      if (!d.detail.trim()) return { ok: false, error: 'Enter the detail.' };
+      if (!dateRe.test(d.date)) return { ok: false, error: 'Enter a valid timeline date.' };
+      const row = {
+        id, date: d.date, title: d.title.trim(), detail: d.detail.trim(),
+        role: 'vet' as const, staffName: me.name,
+      };
+      pet.timeline.unshift(row);
+      record = row as MedicalRecords[K];
+      break;
+    }
+  }
+  recordInverse(
+    `${MEDICAL_LABEL[kind]} saved.`,
+    'deleteMedicalRecord',
+    [petId, kind, id],
+    'addMedicalRecord',
+    [petId, kind, id],
+  );
+  refresh(`/patients/${petId}`);
+  return { ok: true, record };
+}
+
+/** Delete a medical-record row — the Undo path of addMedicalRecord. */
+async function seed_deleteMedicalRecord(
+  petId: string,
+  kind: MedicalRecordKind,
+  recordId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  await assertPatientsMedicalEdit();
+  const pet = findPetForMedical(petId);
+  if (!pet) return { ok: false, error: `Unknown pet ${petId}.` };
+  const list = {
+    vaccination: pet.vaccinations,
+    labResult: pet.labResults,
+    prescription: pet.prescriptions,
+    weightEntry: pet.weightHistory,
+    allergyFlag: pet.allergyFlags,
+    timelineEntry: pet.timeline,
+  }[kind] as { id?: string }[];
+  const i = list.findIndex((r) => r.id === recordId);
+  if (i < 0) return { ok: false, error: `That ${MEDICAL_LABEL[kind]} is gone.` };
+  list.splice(i, 1);
+  refresh(`/patients/${petId}`);
+  return { ok: true };
+}
+
 // ---------------------------------------------------------------- Phase K1: reminders (all roles have the reminders capability)
 
 /** Vaccine-type guard for reminder input. */
@@ -3558,6 +3711,7 @@ const LAST_CHANGE_REVERSES: Record<
   unmarkInvoicePaid,
   reopenDay,
   deleteVisitNote,
+  deleteMedicalRecord,
   updateVisitNote,
   deleteReminder,
   restoreReminder,
@@ -3850,6 +4004,12 @@ export async function addVisitNote(...args: Parameters<typeof seed_addVisitNote>
 }
 export async function updateVisitNote(...args: Parameters<typeof seed_updateVisitNote>): ReturnType<typeof seed_updateVisitNote> {
   return seedMode() ? seed_updateVisitNote(...args) : (apiActions.updateVisitNote as typeof seed_updateVisitNote)(...args);
+}
+export async function addMedicalRecord(...args: Parameters<typeof seed_addMedicalRecord>): ReturnType<typeof seed_addMedicalRecord> {
+  return seedMode() ? seed_addMedicalRecord(...args) : (apiActions.addMedicalRecord as typeof seed_addMedicalRecord)(...args);
+}
+export async function deleteMedicalRecord(...args: Parameters<typeof seed_deleteMedicalRecord>): ReturnType<typeof seed_deleteMedicalRecord> {
+  return seedMode() ? seed_deleteMedicalRecord(...args) : (apiActions.deleteMedicalRecord as typeof seed_deleteMedicalRecord)(...args);
 }
 export async function deleteVisitNote(...args: Parameters<typeof seed_deleteVisitNote>): ReturnType<typeof seed_deleteVisitNote> {
   return seedMode() ? seed_deleteVisitNote(...args) : (apiActions.deleteVisitNote as typeof seed_deleteVisitNote)(...args);

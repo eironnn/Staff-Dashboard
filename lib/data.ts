@@ -105,6 +105,8 @@ export interface Prescription {
 }
 
 export interface WeightEntry {
+  /** Row id when hydrated/created via the API; seed rows may lack it. */
+  id?: string;
   /** YYYY-MM-DD. */
   date: string;
   kg: number;
@@ -114,6 +116,7 @@ export type AllergySeverity = 'mild' | 'moderate' | 'severe';
 /** Allergy with severity and a note — surfaced as flags on the pet
  * profile and on triage/booking rows for the pet. */
 export interface AllergyFlag {
+  id?: string;
   allergen: string;
   severity: AllergySeverity;
   note: string;
@@ -129,6 +132,42 @@ export interface VisitNoteInput {
   plan: string;
   dischargeInstructions: string;
   consentSigned: boolean;
+}
+
+export type MedicalRecordKind =
+  | 'vaccination'
+  | 'labResult'
+  | 'prescription'
+  | 'weightEntry'
+  | 'allergyFlag'
+  | 'timelineEntry';
+
+export interface MedicalRecordInputs {
+  vaccination: { name: string; dateGiven: string; dueDate: string };
+  labResult: {
+    name: string;
+    date: string;
+    result: string;
+    flag: LabResult['flag'];
+  };
+  prescription: {
+    medication: string;
+    dosage: string;
+    instructions: string;
+    date: string;
+  };
+  weightEntry: { date: string; kg: number };
+  allergyFlag: { allergen: string; severity: AllergySeverity; note?: string };
+  timelineEntry: { date: string; title: string; detail: string };
+}
+
+export interface MedicalRecords {
+  vaccination: Vaccination;
+  labResult: LabResult;
+  prescription: Prescription;
+  weightEntry: WeightEntry;
+  allergyFlag: AllergyFlag;
+  timelineEntry: TimelineEntry;
 }
 
 export interface Pet {

@@ -184,6 +184,7 @@ export function mapPet(r: Row): Pet {
     photoUrl: opt(r.photoUrl),
     allergies: r.allergies ?? [],
     allergyFlags: (r.allergyFlags ?? []).map((f: Row) => ({
+      id: f.id,
       allergen: f.allergen,
       severity: String(f.severity).toLowerCase() as Pet['allergyFlags'][number]['severity'],
       note: f.note ?? '',
@@ -211,6 +212,7 @@ export function mapPet(r: Row): Pet {
       date: p.date,
     })),
     weightHistory: (r.weightHistory ?? []).map((w: Row) => ({
+      id: w.id,
       date: w.date,
       kg: w.kg,
     })),
@@ -707,3 +709,37 @@ export function derivedService(
 }
 
 export type { AccessRole };
+
+
+/** Single medical-record row mappers (create responses). */
+export function mapVaccination(r: Row) {
+  return { id: r.id, name: r.name, dateGiven: r.dateGiven, dueDate: r.dueDate };
+}
+export function mapLabResult(r: Row) {
+  return {
+    id: r.id, name: r.name, date: r.date, result: r.result,
+    flag: r.flag === 'ABNORMAL' || r.flag === 'abnormal' ? 'abnormal' as const : 'normal' as const,
+  };
+}
+export function mapPrescription(r: Row) {
+  return {
+    id: r.id, medication: r.medication, dosage: r.dosage,
+    instructions: r.instructions, date: r.date,
+  };
+}
+export function mapWeightEntry(r: Row) {
+  return { id: r.id, date: r.date, kg: r.kg };
+}
+export function mapAllergyFlag(r: Row) {
+  return {
+    id: r.id, allergen: r.allergen,
+    severity: String(r.severity).toLowerCase() as 'mild' | 'moderate' | 'severe',
+    note: r.note ?? '',
+  };
+}
+export function mapTimelineEntry(r: Row) {
+  return {
+    id: r.id, date: r.date, title: r.title, detail: r.detail,
+    role: clinicalRole(r.role), staffName: r.staffName,
+  };
+}

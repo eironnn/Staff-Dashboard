@@ -31,6 +31,9 @@ import {
   type InviteResult,
   type LeaveRequest,
   type LeaveRequestInput,
+  type MedicalRecordInputs,
+  type MedicalRecordKind,
+  type MedicalRecords,
   type MessageTemplate,
   type NotificationKind,
   type Order,
@@ -67,7 +70,13 @@ import {
   mapBranch,
   mapDayClose,
   mapInvoice,
+  mapAllergyFlag,
+  mapLabResult,
   mapLeaveRequest,
+  mapPrescription,
+  mapTimelineEntry,
+  mapVaccination,
+  mapWeightEntry,
   mapNotification,
   mapOrder,
   mapOwner,
@@ -656,6 +665,62 @@ export async function deleteVisitNote(
 ): Promise<Result<Record<never, never>>> {
   return result(async () => {
     await apiDelete(`/pets/${petId}/visit-notes/${noteId}`);
+    refresh(`/patients/${petId}`);
+    return { ok: true };
+  });
+}
+
+const MEDICAL_PATH: Record<MedicalRecordKind, string> = {
+  vaccination: 'vaccinations',
+  labResult: 'lab-results',
+  prescription: 'prescriptions',
+  weightEntry: 'weight-entries',
+  allergyFlag: 'allergy-flags',
+  timelineEntry: 'timeline-entries',
+};
+
+const MEDICAL_MAPPER: Record<
+  MedicalRecordKind,
+  (r: Row) => MedicalRecords[MedicalRecordKind]
+> = {
+  vaccination: mapVaccination,
+  labResult: mapLabResult,
+  prescription: mapPrescription,
+  weightEntry: mapWeightEntry,
+  allergyFlag: mapAllergyFlag,
+  timelineEntry: mapTimelineEntry,
+};
+
+export async function addMedicalRecord<K extends MedicalRecordKind>(
+  petId: string,
+  kind: K,
+  input: MedicalRecordInputs[K],
+): Promise<Result<{ record: MedicalRecords[K] }>> {
+  return result(async () => {
+    const row = await apiPost<Row>(
+      `/pets/${petId}/${MEDICAL_PATH[kind]}`,
+      input as Row,
+    );
+    const record = MEDICAL_MAPPER[kind](row) as MedicalRecords[K];
+    recordInverse(
+      'Medical record saved.',
+      'deleteMedicalRecord',
+      [petId, kind, (record as { id?: string }).id],
+      'addMedicalRecord',
+      [petId, kind, (record as { id?: string }).id],
+    );
+    refresh(`/patients/${petId}`);
+    return { ok: true, record };
+  });
+}
+
+export async function deleteMedicalRecord(
+  petId: string,
+  kind: MedicalRecordKind,
+  recordId: string,
+): Promise<Result<Record<never, never>>> {
+  return result(async () => {
+    await apiDelete(`/pets/${petId}/${MEDICAL_PATH[kind]}/${recordId}`);
     refresh(`/patients/${petId}`);
     return { ok: true };
   });
