@@ -4005,8 +4005,16 @@ export async function addVisitNote(...args: Parameters<typeof seed_addVisitNote>
 export async function updateVisitNote(...args: Parameters<typeof seed_updateVisitNote>): ReturnType<typeof seed_updateVisitNote> {
   return seedMode() ? seed_updateVisitNote(...args) : (apiActions.updateVisitNote as typeof seed_updateVisitNote)(...args);
 }
-export async function addMedicalRecord(...args: Parameters<typeof seed_addMedicalRecord>): ReturnType<typeof seed_addMedicalRecord> {
-  return seedMode() ? seed_addMedicalRecord(...args) : (apiActions.addMedicalRecord as typeof seed_addMedicalRecord)(...args);
+export async function addMedicalRecord<K extends MedicalRecordKind>(
+  petId: string,
+  kind: K,
+  input: MedicalRecordInputs[K],
+): Promise<
+  { ok: true; record: MedicalRecords[K] } | { ok: false; error: string }
+> {
+  return seedMode()
+    ? seed_addMedicalRecord(petId, kind, input)
+    : apiActions.addMedicalRecord(petId, kind, input);
 }
 export async function deleteMedicalRecord(...args: Parameters<typeof seed_deleteMedicalRecord>): ReturnType<typeof seed_deleteMedicalRecord> {
   return seedMode() ? seed_deleteMedicalRecord(...args) : (apiActions.deleteMedicalRecord as typeof seed_deleteMedicalRecord)(...args);
