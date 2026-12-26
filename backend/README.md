@@ -34,8 +34,18 @@ Secrets go in `.env` / secure credential entry only — never in chat or git.
 
 ```bash
 npx prisma migrate dev --name phase1_core
-npm run seed        # exactly one admin (Joanne) + doctor + staff/groomer
+npm run seed        # exactly one admin (Joanne) + doctor + staff/groomer,
+                    # invited groomer (Ana), services/promos, and the full
+                    # demo dataset mirroring every frontend screen
 ```
+
+The demo dataset (`prisma/demo-seed.ts` + generated `prisma/demo-data.ts`)
+mirrors the `lib/data.ts` seed collections so all frontend screens display
+populated database data. It is idempotent (stable ids, upserts; re-seed
+refreshes only demo dates relative to Asia/Manila today, never content or
+status edits), so it is safe in the Render start command on every deploy.
+Ana Reyes is seeded INVITED with an unusable password hash — resend her
+invite from the Team screen to activate her login.
 
 ## Run
 
