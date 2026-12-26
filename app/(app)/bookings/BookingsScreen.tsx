@@ -109,7 +109,7 @@ function BookingRow({
             {a.triageSummary ? 'Triage summary' : 'Service note'}
           </strong>
           <p className="mb-0 mt-[7px] text-[11px] text-[var(--muted)] [overflow-wrap:anywhere]">
-            {a.triageSummary ?? `${svc.name} requested; assign to ${stf.name}.`}
+            {a.triageSummary ?? a.notes ?? `${svc.name} requested; assign to ${stf.name}.`}
           </p>
         </div>
         <div className="flex flex-wrap gap-[7px] min-[861px]:justify-end">

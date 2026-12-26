@@ -26,6 +26,12 @@ const PAYMENT_METHODS: Record<string, PaymentMethod> = {
  * capability is Admin/Doctor only (lib/access.ts), enforced here and by
  * the route guard.
  *
+ * Client lifetimeSpend is maintained here (Slice B): marking paid adds
+ * the amount to the invoice client's counter and stamps spendCountedAt
+ * in the same transaction; unmarking subtracts only when that stamp is
+ * present, so invoices paid before maintenance (seed history) never
+ * move the counter. Stored counters are the baseline, never recomputed.
+ *
  * Invoice.amount stays whole pesos (module 2); responses add
  * amountCentavos. Stored status is returned as-is plus effectiveStatus:
  * an unpaid invoice past its dueAt derives OVERDUE at read time (the
@@ -65,9 +71,25 @@ export class BillingService {
     if (invoice.status === 'PAID') {
       return { ok: false as const, error: 'That invoice is already paid.' };
     }
-    const updated = await this.prisma.invoice.update({
-      where: { id },
-      data: { status: 'PAID', paidAt: new Date(), method },
+    const ownerId = await this.resolveOwnerId(invoice);
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.invoice.update({
+        where: { id },
+        data: {
+          status: 'PAID',
+          paidAt: new Date(),
+          method,
+          ownerId,
+          spendCountedAt: ownerId ? new Date() : null,
+        },
+      });
+      if (ownerId) {
+        await tx.client.update({
+          where: { id: ownerId },
+          data: { lifetimeSpend: { increment: invoice.amount } },
+        });
+      }
+      return row;
     });
     await this.audit.record({
       actorId: actor.id,
@@ -87,9 +109,24 @@ export class BillingService {
     if (invoice.status !== 'PAID') {
       throw new BadRequestException('That invoice is not paid.');
     }
-    const updated = await this.prisma.invoice.update({
-      where: { id },
-      data: { status: 'UNPAID', paidAt: null, method: null },
+    const countedOwnerId = invoice.spendCountedAt ? invoice.ownerId : null;
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.invoice.update({
+        where: { id },
+        data: {
+          status: 'UNPAID',
+          paidAt: null,
+          method: null,
+          spendCountedAt: null,
+        },
+      });
+      if (countedOwnerId) {
+        await tx.client.updateMany({
+          where: { id: countedOwnerId, lifetimeSpend: { gte: invoice.amount } },
+          data: { lifetimeSpend: { decrement: invoice.amount } },
+        });
+      }
+      return row;
     });
     await this.audit.record({
       actorId: actor.id,
@@ -241,6 +278,19 @@ export class BillingService {
   }
 
   // ---------------------------------------------------------------- helpers
+
+  /** Invoice client, resolving visit invoices created before ownerId
+   *  was linked at queue Done via waiting entry -> appointment -> pet. */
+  private async resolveOwnerId(invoice: Invoice): Promise<string | null> {
+    if (invoice.ownerId) return invoice.ownerId;
+    const entry = await this.prisma.waitingEntry.findUnique({
+      where: { invoiceId: invoice.id },
+      include: {
+        appointment: { include: { pet: { select: { ownerId: true } } } },
+      },
+    });
+    return entry?.appointment.pet.ownerId ?? null;
+  }
 
   private async assertBilling(actor: AuthenticatedUser): Promise<void> {
     await assertCapability(this.prisma, actor, 'billing', 'Billing is for the admin and doctor roles.');

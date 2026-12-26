@@ -35,6 +35,7 @@ import {
   settings,
   type Announcement,
   type Appointment,
+  type AppointmentInput,
   type Branch,
   type ChatAuthor,
   type ClinicalRole,
@@ -62,6 +63,7 @@ import {
   type PurchaseOrderLine,
   type QueueStage,
   type RecurringRule,
+  type RecurringRuleInput,
   type Refund,
   type Reminder,
   rowsToCsv,
@@ -72,6 +74,7 @@ import {
   type TeamMember,
   type TemplateChannel,
   type Thread,
+  type ThreadInput,
   type ThreadMessage,
   type TriageCase,
   type TriageCaseInput,
@@ -223,6 +226,189 @@ async function seed_declineBooking(id: string, reason?: string): Promise<void> {
     [id],
   );
   refresh('/appointments');
+}
+
+let appointmentSeq = 0;
+
+/** Assignee must be active staff matching the service line (backend
+ *  assertAssignableStaff mirror). Returns the error or null. */
+function assignableStaffError(serviceId: string, staffId: string): string | null {
+  let service;
+  try {
+    service = getService(serviceId);
+  } catch {
+    return `Unknown or inactive service: ${serviceId}.`;
+  }
+  const member = __store.teamMembers.find((m) => m.id === staffId);
+  const staff = __store.staff.find((m) => m.id === staffId);
+  if (!staff) return 'Staff member not found.';
+  if (member && member.status !== 'active') {
+    return `${staff.name} is not an active staff member.`;
+  }
+  if (service.role === 'groomer' && staff.role !== 'groomer') {
+    return 'Grooming bookings must be assigned to a groomer.';
+  }
+  if (service.role !== 'groomer' && staff.role === 'groomer') {
+    return 'Clinical bookings must be assigned to a vet or vet assistant.';
+  }
+  return null;
+}
+
+/**
+ * Create a booking request (staff form, Slice B). Starts requestPending
+ * exactly like a customer request — confirm/decline is where clinical
+ * vs grooming rights bite, so any bookings-capability role may create.
+ * Price/duration derive from the catalog service; overlapping
+ * non-cancelled appointments for the assignee are refused.
+ */
+async function seed_createAppointment(
+  input: AppointmentInput,
+): Promise<
+  { ok: true; appointment: Appointment } | { ok: false; error: string }
+> {
+  await requireCapability('bookings');
+  const pet = getPet(input.petId);
+  if (!pet) return { ok: false, error: 'Pet not found.' };
+  let service;
+  try {
+    service = getService(input.serviceId);
+  } catch {
+    return { ok: false, error: `Unknown or inactive service: ${input.serviceId}.` };
+  }
+  const staffError = assignableStaffError(input.serviceId, input.staffId);
+  if (staffError) return { ok: false, error: staffError };
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(input.start)) {
+    return { ok: false, error: 'Pick a date and time.' };
+  }
+  const startMs = new Date(input.start).getTime();
+  const endMs = startMs + service.durationMinutes * 60_000;
+  const clash = __store.appointments.find(
+    (a) =>
+      a.staffId === input.staffId &&
+      a.status !== 'cancelled' &&
+      new Date(a.start).getTime() < endMs &&
+      new Date(a.start).getTime() + a.durationMinutes * 60_000 > startMs,
+  );
+  if (clash) {
+    return {
+      ok: false,
+      error: `That time overlaps an existing ${getService(clash.serviceId).name} appointment (${clash.id}) for the assigned staff member.`,
+    };
+  }
+  const appointment: Appointment = {
+    id: `ap-new-${++appointmentSeq}`,
+    petId: pet.id,
+    serviceId: service.id,
+    staffId: input.staffId,
+    start: input.start.length === 16 ? `${input.start}:00` : input.start,
+    durationMinutes: service.durationMinutes,
+    status: 'requestPending',
+    price: service.price,
+    sickPet: input.sickPet ?? false,
+    notes: input.notes?.trim() || undefined,
+  };
+  __store.appointments.push(appointment);
+  recordInverse(
+    `Booking request created for ${pet.name}.`,
+    'deleteAppointment',
+    [appointment.id],
+    'createAppointment',
+    [appointment.id],
+  );
+  refresh('/appointments');
+  refresh('/bookings');
+  return { ok: true, appointment };
+}
+
+/** Delete a still-pending request — Undo of staff create. Decision
+ *  rights apply (groomer: own grooming only). */
+async function seed_deleteAppointment(
+  id: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const a = findAppointment(id);
+  await requireBookingDecision(a);
+  if (a.status !== 'requestPending') {
+    return {
+      ok: false,
+      error: `Only a pending booking request can be deleted (${id} is ${a.status}).`,
+    };
+  }
+  __store.appointments.splice(__store.appointments.indexOf(a), 1);
+  refresh('/appointments');
+  refresh('/bookings');
+  return { ok: true };
+}
+
+/** Owner of a pet in the seed store, when linked. */
+function ownerOfPet(petId: string): Owner | undefined {
+  return __store.owners.find((o) => o.petIds.includes(petId));
+}
+
+/**
+ * Mark a confirmed/booked visit a no-show (Slice B counters): due,
+ * not checked in, not already marked. Increments the client's
+ * noShows; status unchanged.
+ */
+async function seed_markNoShow(
+  id: string,
+): Promise<
+  { ok: true; appointment: Appointment } | { ok: false; error: string }
+> {
+  await requireCapability('checkin');
+  const a = findAppointment(id);
+  if (a.status !== 'confirmed' && a.status !== 'booked') {
+    return {
+      ok: false,
+      error: `Only confirmed or booked appointments can be marked no-show (${id} is ${a.status}).`,
+    };
+  }
+  if (a.noShowAt) {
+    return { ok: false, error: 'That appointment is already marked no-show.' };
+  }
+  if (a.start > nowManilaISO()) {
+    return {
+      ok: false,
+      error: 'That appointment has not started yet — it cannot be a no-show.',
+    };
+  }
+  if (__store.waitingEntries.some((w) => w.appointmentId === id)) {
+    return {
+      ok: false,
+      error: 'That appointment was checked in — it is not a no-show.',
+    };
+  }
+  a.noShowAt = nowManilaISO();
+  const owner = ownerOfPet(a.petId);
+  if (owner) owner.noShows += 1;
+  recordInverse(
+    'Marked no-show.',
+    'undoNoShow',
+    [id],
+    'markNoShow',
+    [id],
+  );
+  refresh('/appointments');
+  refresh('/clients');
+  return { ok: true, appointment: a };
+}
+
+/** Undo a no-show mark: clears the marker and the counter increment. */
+async function seed_undoNoShow(
+  id: string,
+): Promise<
+  { ok: true; appointment: Appointment } | { ok: false; error: string }
+> {
+  await requireCapability('checkin');
+  const a = findAppointment(id);
+  if (!a.noShowAt) {
+    return { ok: false, error: 'That appointment is not marked no-show.' };
+  }
+  a.noShowAt = undefined;
+  const owner = ownerOfPet(a.petId);
+  if (owner) owner.noShows = Math.max(0, owner.noShows - 1);
+  refresh('/appointments');
+  refresh('/clients');
+  return { ok: true, appointment: a };
 }
 
 function findTriageCase(id: string): TriageCase {
@@ -928,6 +1114,93 @@ async function seed_assignThread(threadId: string, staffId: string): Promise<voi
   );
   refresh(`/inbox/${threadId}`);
   refresh('/inbox');
+}
+
+let threadSeq = 0;
+
+/** Chat author for the signed-in role (admin replies as vetAssistant,
+ *  the clinic-team voice — backend authorFor mirror). */
+function authorForRole(role: DemoUser['role']): ChatAuthor {
+  return role === 'vet' ? 'vet' : role === 'staffGroomer' ? 'groomer' : 'vetAssistant';
+}
+
+/**
+ * Start a thread to a client with an opening staff message (Slice B).
+ * The pet, when named, must belong to that client. The creator is
+ * assignee when they have a staff row.
+ */
+async function seed_createThread(
+  input: ThreadInput,
+): Promise<{ ok: true; thread: Thread } | { ok: false; error: string }> {
+  const me = await requireCapability('inbox');
+  const owner = __store.owners.find((o) => o.id === input.clientId);
+  if (!owner) return { ok: false, error: 'Client not found.' };
+  const subject = input.subject.trim();
+  if (!subject) return { ok: false, error: 'Enter a subject.' };
+  const text = input.message.trim();
+  if (!text) return { ok: false, error: 'Enter a message.' };
+  let pet: Pet | undefined;
+  if (input.petId) {
+    pet = getPet(input.petId);
+    if (!pet) return { ok: false, error: 'Pet not found.' };
+    if (!owner.petIds.includes(pet.id)) {
+      return { ok: false, error: `${pet.name} does not belong to ${owner.name}.` };
+    }
+  }
+  const id = `th-new-${++threadSeq}`;
+  const message: ThreadMessage = {
+    id: `m-new-${threadSeq}`,
+    threadId: id,
+    author: authorForRole(me.role),
+    text,
+    at: nowManilaISO(),
+    kind: 'text',
+    sentByMe: false,
+  };
+  const thread: Thread = {
+    id,
+    title: subject,
+    subtitle: pet ? `${owner.name} · ${pet.name}` : owner.name,
+    unread: false,
+    lastMessage: message,
+    petId: pet?.id,
+    clientId: owner.id,
+    assigneeId: me.staffId ?? undefined,
+  };
+  __store.threads.push(thread);
+  __store.threadMessages.push(message);
+  recordInverse(
+    `Thread started with ${owner.name}.`,
+    'deleteThread',
+    [id],
+    'createThread',
+    [id],
+  );
+  refresh('/inbox');
+  return { ok: true, thread };
+}
+
+/** Delete a thread — only the Undo of staff create. Refused once the
+ *  conversation has replies or any customer message. */
+async function seed_deleteThread(
+  id: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  await requireCapability('inbox');
+  const i = __store.threads.findIndex((t) => t.id === id);
+  if (i < 0) return { ok: false, error: `Unknown thread ${id}` };
+  const messages = __store.threadMessages.filter((m) => m.threadId === id);
+  if (messages.length > 1 || messages.some((m) => m.sentByMe)) {
+    return {
+      ok: false,
+      error: 'That conversation has replies and cannot be deleted.',
+    };
+  }
+  __store.threads.splice(i, 1);
+  __store.threadMessages = __store.threadMessages.filter(
+    (m) => m.threadId !== id,
+  );
+  refresh('/inbox');
+  return { ok: true };
 }
 
 // ---------------------------------------------------------------- availability
@@ -2361,6 +2634,13 @@ async function seed_advanceQueue(
     };
     if (!__store.invoices.some((i) => i.id === invoice!.id)) {
       __store.invoices.push(invoice);
+      // Slice B counters: a completed visit counts for the pet's
+      // client (stored counters are the seed-history baseline).
+      const client = ownerOfPet(a.petId);
+      if (client) {
+        client.visitCount += 1;
+        w.visitCountedAt = nowManilaISO();
+      }
     }
     w.invoiceId = invoice.id;
   }
@@ -2401,6 +2681,12 @@ async function seed_undoQueueAdvance(
       };
     }
     if (inv) __store.invoices.splice(__store.invoices.indexOf(inv), 1);
+    if (w.visitCountedAt) {
+      const appt = __store.appointments.find((x) => x.id === w.appointmentId);
+      const client = appt ? ownerOfPet(appt.petId) : undefined;
+      if (client) client.visitCount = Math.max(0, client.visitCount - 1);
+      w.visitCountedAt = undefined;
+    }
     w.invoiceId = undefined;
   }
   w.stage = w.stage === 'done' ? 'inRoom' : 'waiting';
@@ -2597,6 +2883,12 @@ async function seed_markInvoicePaid(
   i.status = 'paid';
   i.paidAt = nowManilaISO();
   i.method = method;
+  // Slice B counters: paid amount joins the client's lifetime spend.
+  const payer = __store.owners.find((o) => o.id === i.ownerId);
+  if (payer) {
+    payer.lifetimeSpend += i.amount;
+    i.spendCountedAt = nowManilaISO();
+  }
   recordInverse('Invoice marked paid.', 'unmarkInvoicePaid', [id], 'markInvoicePaid', [id, method]);
   refresh('/billing');
   return { ok: true, invoice: { ...i } };
@@ -2610,6 +2902,11 @@ async function seed_unmarkInvoicePaid(id: string): Promise<Invoice> {
   i.status = 'unpaid';
   i.paidAt = undefined;
   i.method = undefined;
+  if (i.spendCountedAt) {
+    const payer = __store.owners.find((o) => o.id === i.ownerId);
+    if (payer) payer.lifetimeSpend = Math.max(0, payer.lifetimeSpend - i.amount);
+    i.spendCountedAt = undefined;
+  }
   refresh('/billing');
   return { ...i };
 }
@@ -3022,6 +3319,114 @@ async function seed_reopenReminder(
   return { ok: true, reminder: r };
 }
 
+/** YYYY-MM-DD plus n days (UTC math on the date string). */
+function addDaysISO(day: string, n: number): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Generate pending reminders from due dates (Slice B, backend mirror):
+ * latest vaccination dose per pet+name overdue or due within 30 days,
+ * plus confirmed/booked appointments starting within 7 days. Deduped
+ * by dedupeKey and pet+type+dueAt against existing reminders, so
+ * re-running creates nothing twice. In-app only — nothing is sent.
+ */
+async function seed_generateReminders(): Promise<
+  | { ok: true; created: Reminder[]; createdCount: number; skippedCount: number }
+  | { ok: false; error: string }
+> {
+  await requireCapability('reminders');
+  const today = nowManilaISO().slice(0, 10);
+  const vaccineHorizon = addDaysISO(today, 30);
+  const apptHorizon = `${addDaysISO(today, 7)}${nowManilaISO().slice(10)}`;
+
+  interface Candidate {
+    petId: string;
+    type: ReminderType;
+    label: string;
+    dueAt: string;
+    source: string;
+    dedupeKey: string;
+  }
+  const candidates: Candidate[] = [];
+
+  for (const pet of __store.pets) {
+    const latest = new Map<string, (typeof pet.vaccinations)[number]>();
+    for (const v of pet.vaccinations) {
+      const key = v.name.toLowerCase();
+      const prev = latest.get(key);
+      if (!prev || v.dueDate > prev.dueDate) latest.set(key, v);
+    }
+    for (const v of latest.values()) {
+      if (v.dueDate > vaccineHorizon) continue;
+      candidates.push({
+        petId: pet.id,
+        type: 'vaccine',
+        label: `${v.name} booster due`,
+        dueAt: v.dueDate,
+        source: v.name,
+        dedupeKey: `auto:vaccination:${v.id}`,
+      });
+    }
+  }
+
+  for (const a of __store.appointments) {
+    if (a.status !== 'confirmed' && a.status !== 'booked') continue;
+    if (a.noShowAt) continue;
+    const day = a.start.slice(0, 10);
+    if (a.start <= nowManilaISO() || a.start > apptHorizon) continue;
+    let service;
+    try {
+      service = getService(a.serviceId);
+    } catch {
+      continue;
+    }
+    candidates.push({
+      petId: a.petId,
+      type: service.role === 'groomer' ? 'grooming' : 'checkup',
+      label: `${service.name} appointment`,
+      dueAt: day,
+      source: `Appointment · ${day}`,
+      dedupeKey: `auto:appointment:${a.id}`,
+    });
+  }
+
+  const seenKeys = new Set(
+    __store.reminders.map((r) => r.dedupeKey).filter(Boolean) as string[],
+  );
+  const seenSlots = new Set(
+    __store.reminders.map((r) => `${r.petId}|${r.type}|${r.dueAt}`),
+  );
+  const created: Reminder[] = [];
+  let skippedCount = 0;
+  for (const c of candidates) {
+    const slot = `${c.petId}|${c.type}|${c.dueAt}`;
+    if (seenKeys.has(c.dedupeKey) || seenSlots.has(slot)) {
+      skippedCount++;
+      continue;
+    }
+    const reminder: Reminder = {
+      id: `r-gen-${++reminderSeq}`,
+      petId: c.petId,
+      type: c.type,
+      label: c.label,
+      dueAt: c.dueAt,
+      createdAt: nowManilaISO(),
+      status: 'pending',
+      source: c.source,
+      dedupeKey: c.dedupeKey,
+    };
+    __store.reminders.push(reminder);
+    created.push(reminder);
+    seenKeys.add(c.dedupeKey);
+    seenSlots.add(slot);
+  }
+  refresh('/reminders');
+  return { ok: true, created, createdCount: created.length, skippedCount };
+}
+
 // ---------------------------------------------------------------- Phase K2: recurring appointments
 
 function findRecurringRule(id: string): RecurringRule | undefined {
@@ -3059,6 +3464,95 @@ async function seed_resumeRecurring(
   recordInverse(`${r.label} resumed.`, 'pauseRecurring', [id], 'resumeRecurring', [id]);
   refresh('/appointments');
   return { ok: true, rule: r };
+}
+
+let recurringSeq = 0;
+
+/**
+ * Create a recurring rule (Slice B). Service-line rule mirrors
+ * pause/resume: Staff & Groomer create grooming schedules only.
+ * An identical active rule is refused as a duplicate.
+ */
+async function seed_createRecurring(
+  input: RecurringRuleInput,
+): Promise<
+  { ok: true; rule: RecurringRule } | { ok: false; error: string }
+> {
+  await requireRecurringDecision(input.serviceId);
+  const pet = getPet(input.petId);
+  if (!pet) return { ok: false, error: 'Pet not found.' };
+  let service;
+  try {
+    service = getService(input.serviceId);
+  } catch {
+    return { ok: false, error: `Unknown or inactive service: ${input.serviceId}.` };
+  }
+  const staffError = assignableStaffError(input.serviceId, input.staffId);
+  if (staffError) return { ok: false, error: staffError };
+  if (!Number.isInteger(input.weekday) || input.weekday < 0 || input.weekday > 6) {
+    return { ok: false, error: 'Pick a weekday.' };
+  }
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time)) {
+    return { ok: false, error: 'Enter a valid time (HH:MM).' };
+  }
+  if (input.frequency !== 'weekly' && input.frequency !== 'biweekly') {
+    return { ok: false, error: 'Pick weekly or every 2 weeks.' };
+  }
+  const duplicate = __store.recurringRules.find(
+    (r) =>
+      r.petId === input.petId &&
+      r.serviceId === input.serviceId &&
+      r.staffId === input.staffId &&
+      r.weekday === input.weekday &&
+      r.time === input.time &&
+      r.status === 'active',
+  );
+  if (duplicate) {
+    return {
+      ok: false,
+      error: `An active rule already covers that slot ("${duplicate.label}").`,
+    };
+  }
+  const rule: RecurringRule = {
+    id: `rr-new-${++recurringSeq}`,
+    label: input.label?.trim() || `${service.name} · ${pet.name}`,
+    petId: pet.id,
+    serviceId: service.id,
+    staffId: input.staffId,
+    weekday: input.weekday,
+    time: input.time,
+    frequency: input.frequency,
+    status: 'active',
+  };
+  __store.recurringRules.push(rule);
+  recordInverse(
+    `${rule.label} created.`,
+    'deleteRecurring',
+    [rule.id],
+    'createRecurring',
+    [rule.id],
+  );
+  refresh('/appointments');
+  return { ok: true, rule };
+}
+
+/** Delete a recurring rule — Undo of create / general remove. Refused
+ *  while appointments reference it. */
+async function seed_deleteRecurring(
+  id: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const r = findRecurringRule(id);
+  if (!r) return { ok: false, error: `Unknown recurring rule ${id}` };
+  await requireRecurringDecision(r.serviceId);
+  if (__store.appointments.some((a) => a.recurringRuleId === id)) {
+    return {
+      ok: false,
+      error: 'Appointments already reference that rule — pause it instead of deleting.',
+    };
+  }
+  __store.recurringRules.splice(__store.recurringRules.indexOf(r), 1);
+  refresh('/appointments');
+  return { ok: true };
 }
 
 // ---------------------------------------------------------------- Phase K5/K6 admin expansions
@@ -3721,6 +4215,10 @@ const LAST_CHANGE_REVERSES: Record<
   pauseRecurring,
   restoreLeaveRequest,
   deleteLeaveRequest,
+  deleteAppointment,
+  undoNoShow,
+  deleteRecurring,
+  deleteThread,
   restoreBranch,
   adjustStock,
   updateProduct,
@@ -4111,4 +4609,31 @@ export async function restoreWaitlistEntry(...args: Parameters<typeof seed_resto
 }
 export async function unnotifyWaitlist(...args: Parameters<typeof seed_unnotifyWaitlist>): ReturnType<typeof seed_unnotifyWaitlist> {
   return seedMode() ? seed_unnotifyWaitlist(...args) : (apiActions.unnotifyWaitlist as typeof seed_unnotifyWaitlist)(...args);
+}
+export async function createAppointment(...args: Parameters<typeof seed_createAppointment>): ReturnType<typeof seed_createAppointment> {
+  return seedMode() ? seed_createAppointment(...args) : (apiActions.createAppointment as typeof seed_createAppointment)(...args);
+}
+export async function deleteAppointment(...args: Parameters<typeof seed_deleteAppointment>): ReturnType<typeof seed_deleteAppointment> {
+  return seedMode() ? seed_deleteAppointment(...args) : (apiActions.deleteAppointment as typeof seed_deleteAppointment)(...args);
+}
+export async function markNoShow(...args: Parameters<typeof seed_markNoShow>): ReturnType<typeof seed_markNoShow> {
+  return seedMode() ? seed_markNoShow(...args) : (apiActions.markNoShow as typeof seed_markNoShow)(...args);
+}
+export async function undoNoShow(...args: Parameters<typeof seed_undoNoShow>): ReturnType<typeof seed_undoNoShow> {
+  return seedMode() ? seed_undoNoShow(...args) : (apiActions.undoNoShow as typeof seed_undoNoShow)(...args);
+}
+export async function createRecurring(...args: Parameters<typeof seed_createRecurring>): ReturnType<typeof seed_createRecurring> {
+  return seedMode() ? seed_createRecurring(...args) : (apiActions.createRecurring as typeof seed_createRecurring)(...args);
+}
+export async function deleteRecurring(...args: Parameters<typeof seed_deleteRecurring>): ReturnType<typeof seed_deleteRecurring> {
+  return seedMode() ? seed_deleteRecurring(...args) : (apiActions.deleteRecurring as typeof seed_deleteRecurring)(...args);
+}
+export async function createThread(...args: Parameters<typeof seed_createThread>): ReturnType<typeof seed_createThread> {
+  return seedMode() ? seed_createThread(...args) : (apiActions.createThread as typeof seed_createThread)(...args);
+}
+export async function deleteThread(...args: Parameters<typeof seed_deleteThread>): ReturnType<typeof seed_deleteThread> {
+  return seedMode() ? seed_deleteThread(...args) : (apiActions.deleteThread as typeof seed_deleteThread)(...args);
+}
+export async function generateReminders(...args: Parameters<typeof seed_generateReminders>): ReturnType<typeof seed_generateReminders> {
+  return seedMode() ? seed_generateReminders(...args) : (apiActions.generateReminders as typeof seed_generateReminders)(...args);
 }

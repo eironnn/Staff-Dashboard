@@ -104,6 +104,8 @@ export function mapAppointment(r: Row): Appointment {
     price: r.price,
     sickPet: !!r.sickPet,
     triageSummary: opt(r.triageSummary),
+    notes: opt(r.notes),
+    noShowAt: toManilaWallOpt(r.noShowAt),
     groomingIntake: opt(r.groomingIntake),
     cancelNote: opt(r.cancelNote),
     recurringRuleId: opt(r.recurringRuleId),
@@ -124,6 +126,7 @@ export function mapWaitingEntry(r: Row): WaitingEntry {
       r.stage === 'IN_ROOM' ? 'inRoom' : r.stage === 'DONE' ? 'done' : 'waiting',
     checkedInAt: toManilaWall(r.checkedInAt),
     invoiceId: opt(r.invoiceId),
+    visitCountedAt: toManilaWallOpt(r.visitCountedAt),
   };
 }
 
@@ -262,6 +265,7 @@ export function mapReminder(r: Row): Reminder {
     createdAt: toManilaWall(r.createdAt),
     status: r.status === 'SENT' ? 'sent' : 'pending',
     source: opt(r.source),
+    dedupeKey: opt(r.dedupeKey),
     petName: r.pet?.name,
   };
 }
@@ -364,6 +368,7 @@ export function mapThread(r: Row): Thread {
       sentByMe: false,
     },
     petId: opt(r.petId),
+    clientId: opt(r.clientId),
     assigneeId: opt(r.assigneeId),
     petName: r.pet?.name,
     petCode: r.pet?.petCode,
@@ -475,6 +480,7 @@ export function mapInvoice(r: Row): Invoice {
     method: r.method
       ? (String(r.method).toLowerCase() as Invoice['method'])
       : undefined,
+    spendCountedAt: toManilaWallOpt(r.spendCountedAt),
   };
 }
 

@@ -38,6 +38,11 @@ function makeService() {
         Promise.resolve(invoice({ id: where.id, ...data }))),
     },
     refund: { findMany: jest.fn().mockResolvedValue([]) },
+    client: {
+      update: jest.fn().mockResolvedValue({}),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
+    waitingEntry: { findUnique: jest.fn().mockResolvedValue(null) },
     promoCode: { findMany: jest.fn().mockResolvedValue([]) },
     dayClose: {
       findUnique: jest.fn().mockResolvedValue(null),
@@ -194,5 +199,53 @@ describe('day close', () => {
     expect(prisma.dayClose.delete).toHaveBeenCalledWith({
       where: { id: 'current' },
     });
+  });
+});
+
+describe('Slice B: lifetimeSpend maintenance', () => {
+  it('marking paid adds the amount and stamps spendCountedAt; unmark subtracts', async () => {
+    const { service, prisma } = makeService();
+    prisma.invoice.findUnique.mockResolvedValue(invoice());
+    const paid = await service.markInvoicePaid(doctor, 'inv11', 'cash');
+    expect(paid.ok).toBe(true);
+    expect(prisma.client.update).toHaveBeenCalledWith({
+      where: { id: 'o6' },
+      data: { lifetimeSpend: { increment: 1790 } },
+    });
+    if (paid.ok) expect(paid.invoice.spendCountedAt).toBeInstanceOf(Date);
+
+    prisma.invoice.findUnique.mockResolvedValue(
+      invoice({ status: 'PAID', method: 'CASH', paidAt: new Date(), spendCountedAt: new Date() }),
+    );
+    await service.unmarkInvoicePaid(doctor, 'inv11');
+    expect(prisma.client.updateMany).toHaveBeenCalledWith({
+      where: { id: 'o6', lifetimeSpend: { gte: 1790 } },
+      data: { lifetimeSpend: { decrement: 1790 } },
+    });
+  });
+
+  it('unmarking a pre-maintenance paid invoice never moves the counter', async () => {
+    const { service, prisma } = makeService();
+    prisma.invoice.findUnique.mockResolvedValue(
+      invoice({ status: 'PAID', method: 'CASH', paidAt: new Date(), spendCountedAt: null }),
+    );
+    await service.unmarkInvoicePaid(admin, 'inv11');
+    expect(prisma.client.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('ownerless visit invoice resolves the client via the waiting entry', async () => {
+    const { service, prisma } = makeService();
+    prisma.invoice.findUnique.mockResolvedValue(invoice({ ownerId: null }));
+    prisma.waitingEntry.findUnique.mockResolvedValue({
+      id: 'we1', invoiceId: 'inv11',
+      appointment: { pet: { ownerId: 'o9' } },
+    });
+    const paid = await service.markInvoicePaid(doctor, 'inv11', 'gcash');
+    expect(paid.ok).toBe(true);
+    expect(prisma.client.update).toHaveBeenCalledWith({
+      where: { id: 'o9' },
+      data: { lifetimeSpend: { increment: 1790 } },
+    });
+    if (paid.ok) expect(paid.invoice.ownerId).toBe('o9');
   });
 });

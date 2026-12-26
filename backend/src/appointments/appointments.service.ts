@@ -20,6 +20,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { serviceKindForRole, wholePesosPrice } from '../services/catalog';
 import type {
   CreateAppointmentDto,
+  CreateRecurringRuleDto,
   JoinWaitlistDto,
   RestoreWaitlistDto,
 } from './dto';
@@ -65,9 +66,10 @@ const MANILA_DAY = new Intl.DateTimeFormat('en-CA', {
  *   bookings only, and only their own (tightened in the thin slice).
  * - checkin capability: all roles (check-in, queue, waitlist).
  * - recurring: Staff & Groomer manage grooming schedules only.
- * There is deliberately no cancel/no-show/complete endpoint: the frontend
- * lifecycle has none (decline is the cancel path; queue Done completes a
- * visit without changing appointment status).
+ * There is deliberately no cancel/complete endpoint: decline is the
+ * cancel path and queue Done completes a visit without changing
+ * appointment status. Slice B adds delete of a still-pending request
+ * (Undo of staff create) and mark/undo no-show (client counter).
  */
 @Injectable()
 export class AppointmentsService {
@@ -117,29 +119,7 @@ export class AppointmentsService {
     const serviceKind = serviceKindForRole(service.role);
     // Whole pesos or reject (never round) — see wholePesosPrice.
     const price = wholePesosPrice(service);
-    const staff = await this.prisma.user.findUnique({
-      where: { id: dto.staffId },
-    });
-    if (!staff) throw new NotFoundException('Staff member not found.');
-    if (staff.status !== 'ACTIVE') {
-      throw new BadRequestException(
-        `${staff.name} is not an active staff member.`,
-      );
-    }
-    if (serviceKind === 'GROOMING' && staff.clinicalRole !== 'GROOMER') {
-      throw new BadRequestException(
-        'Grooming bookings must be assigned to a groomer.',
-      );
-    }
-    if (
-      serviceKind === 'CLINICAL' &&
-      staff.clinicalRole !== 'VET' &&
-      staff.clinicalRole !== 'VET_ASSISTANT'
-    ) {
-      throw new BadRequestException(
-        'Clinical bookings must be assigned to a vet or vet assistant.',
-      );
-    }
+    const staff = await this.assertAssignableStaff(dto.staffId, serviceKind);
     const start = new Date(dto.start);
     await this.assertNoConflict(dto.staffId, start, service.durationMinutes);
     const created = await this.prisma.appointment.create({
@@ -155,7 +135,12 @@ export class AppointmentsService {
         price,
         sickPet: dto.sickPet ?? false,
         triageSummary: dto.triageSummary ?? null,
+        notes: dto.notes?.trim() || null,
         groomingIntake: (dto.groomingIntake ?? undefined) as never,
+      },
+      include: {
+        pet: { select: { id: true, name: true, petCode: true } },
+        staff: { select: { id: true, name: true, role: true } },
       },
     });
     await this.audit.record({
@@ -167,6 +152,134 @@ export class AppointmentsService {
     });
     await this.notifyNeedsDecision(actor.id, created, pet.name);
     return created;
+  }
+
+  /**
+   * Delete a still-pending booking request — the Undo path of staff
+   * create (Slice A delete-undo pattern). Decision rights apply, so a
+   * groomer cannot delete clinical requests; decided bookings keep the
+   * decline/undo-decision lifecycle and cannot be deleted.
+   */
+  async deletePending(
+    actor: AuthenticatedUser,
+    id: string,
+  ): Promise<{ ok: true }> {
+    const appt = await this.mustFind(id);
+    this.assertCanDecide(actor, appt);
+    if (appt.status !== 'REQUEST_PENDING') {
+      throw new BadRequestException(
+        `Only a pending booking request can be deleted (${id} is ${appt.status}).`,
+      );
+    }
+    await this.prisma.appointment.delete({ where: { id } });
+    await this.audit.record({
+      actorId: actor.id,
+      actorName: actor.name,
+      action: 'Deleted booking request',
+      target: `${appt.serviceName} · ${appt.id}`,
+      detail: `Pending booking request ${appt.id} deleted by ${actor.name}.`,
+    });
+    await this.notifications.retractSafe({
+      dedupeKey: `booking:needs-decision:${appt.id}`,
+    });
+    return { ok: true };
+  }
+
+  /**
+   * Mark a confirmed/booked visit a no-show (Slice B client counters).
+   * Check-in-desk action (checkin capability, all roles, like check-in
+   * itself). The visit must be due (start not in the future) and not
+   * checked in. Status is unchanged; noShowAt is the marker and the
+   * client's noShows counter increments in the same transaction.
+   */
+  async markNoShow(
+    actor: AuthenticatedUser,
+    id: string,
+  ): Promise<Appointment> {
+    const appt = await this.mustFind(id);
+    if (appt.status !== 'CONFIRMED' && appt.status !== 'BOOKED') {
+      throw new BadRequestException(
+        `Only confirmed or booked appointments can be marked no-show (${id} is ${appt.status}).`,
+      );
+    }
+    if (appt.noShowAt) {
+      throw new ConflictException('That appointment is already marked no-show.');
+    }
+    if (appt.start.getTime() > Date.now()) {
+      throw new BadRequestException(
+        'That appointment has not started yet — it cannot be a no-show.',
+      );
+    }
+    const entry = await this.prisma.waitingEntry.findUnique({
+      where: { appointmentId: id },
+    });
+    if (entry) {
+      throw new ConflictException(
+        'That appointment was checked in — it is not a no-show.',
+      );
+    }
+    const pet = await this.prisma.pet.findUnique({
+      where: { id: appt.petId },
+      select: { id: true, name: true, ownerId: true },
+    });
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.appointment.update({
+        where: { id },
+        data: { noShowAt: new Date() },
+      });
+      if (pet?.ownerId) {
+        await tx.client.update({
+          where: { id: pet.ownerId },
+          data: { noShows: { increment: 1 } },
+        });
+      }
+      return row;
+    });
+    await this.audit.record({
+      actorId: actor.id,
+      actorName: actor.name,
+      action: 'Marked no-show',
+      target: `${appt.serviceName} · ${appt.id}`,
+      detail: `Appointment ${appt.id}${pet ? ` for ${pet.name}` : ''} marked no-show by ${actor.name}.`,
+    });
+    return updated;
+  }
+
+  /** Undo a no-show mark: clears the marker and the counter increment. */
+  async undoNoShow(
+    actor: AuthenticatedUser,
+    id: string,
+  ): Promise<Appointment> {
+    const appt = await this.mustFind(id);
+    if (!appt.noShowAt) {
+      throw new BadRequestException('That appointment is not marked no-show.');
+    }
+    const pet = await this.prisma.pet.findUnique({
+      where: { id: appt.petId },
+      select: { id: true, name: true, ownerId: true },
+    });
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.appointment.update({
+        where: { id },
+        data: { noShowAt: null },
+      });
+      if (pet?.ownerId) {
+        // Floor at 0: the counter is a maintained total, never negative.
+        await tx.client.updateMany({
+          where: { id: pet.ownerId, noShows: { gt: 0 } },
+          data: { noShows: { decrement: 1 } },
+        });
+      }
+      return row;
+    });
+    await this.audit.record({
+      actorId: actor.id,
+      actorName: actor.name,
+      action: 'Undid no-show mark',
+      target: `${appt.serviceName} · ${appt.id}`,
+      detail: `No-show mark on appointment ${appt.id} undone by ${actor.name}.`,
+    });
+    return updated;
   }
 
   confirm(actor: AuthenticatedUser, id: string): Promise<Appointment> {
@@ -388,7 +501,12 @@ export class AppointmentsService {
   /**
    * Advance one stage: Waiting → In room → Done (no skipping/backwards).
    * Done auto-creates the visit invoice at the appointment's own price,
-   * due 7 days after the visit date (frontend Phase C pricing rule).
+   * due 7 days after the visit date (frontend Phase C pricing rule),
+   * links it to the pet's client, and increments that client's
+   * visitCount — all in one transaction, with visitCountedAt marking
+   * the increment so undo reverses it exactly once (Slice B counters;
+   * stored counters are the seed-history baseline, maintained from
+   * here, never recomputed from rows that predate maintenance).
    */
   async advanceQueue(
     actor: AuthenticatedUser,
@@ -403,6 +521,7 @@ export class AppointmentsService {
       );
     }
     let invoice: Invoice | undefined;
+    let updated: WaitingEntry;
     if (stage === 'DONE') {
       const appt = await this.prisma.appointment.findUnique({
         where: { id: entry.appointmentId },
@@ -412,23 +531,45 @@ export class AppointmentsService {
       const visitDate = MANILA_DAY.format(appt.start);
       const dueAt = new Date(`${visitDate}T00:00:00+08:00`);
       dueAt.setDate(dueAt.getDate() + 7);
-      invoice = await this.prisma.invoice.create({
-        data: {
-          petName: appt.pet.name,
-          ownerName: appt.pet.ownerName,
-          ownerEmail: appt.pet.ownerEmail,
-          visitDate,
-          description: appt.serviceName,
-          amount: appt.price,
-          status: 'UNPAID',
-          dueAt,
-        },
+      const ownerId = appt.pet.ownerId;
+      const result = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.invoice.create({
+          data: {
+            ownerId,
+            petName: appt.pet.name,
+            ownerName: appt.pet.ownerName,
+            ownerEmail: appt.pet.ownerEmail,
+            visitDate,
+            description: appt.serviceName,
+            amount: appt.price,
+            status: 'UNPAID',
+            dueAt,
+          },
+        });
+        const row = await tx.waitingEntry.update({
+          where: { id: entryId },
+          data: {
+            stage,
+            invoiceId: created.id,
+            visitCountedAt: ownerId ? new Date() : null,
+          },
+        });
+        if (ownerId) {
+          await tx.client.update({
+            where: { id: ownerId },
+            data: { visitCount: { increment: 1 } },
+          });
+        }
+        return { created, row };
+      });
+      invoice = result.created;
+      updated = result.row;
+    } else {
+      updated = await this.prisma.waitingEntry.update({
+        where: { id: entryId },
+        data: { stage, invoiceId: entry.invoiceId },
       });
     }
-    const updated = await this.prisma.waitingEntry.update({
-      where: { id: entryId },
-      data: { stage, invoiceId: invoice?.id ?? entry.invoiceId },
-    });
     await this.audit.record({
       actorId: actor.id,
       actorName: actor.name,
@@ -441,7 +582,8 @@ export class AppointmentsService {
 
   /**
    * Undo a queue advance, one step back. Done → In room removes exactly
-   * the auto-created invoice, refused while it is paid.
+   * the auto-created invoice, refused while it is paid, and reverses
+   * the visitCount increment when this entry recorded one.
    */
   async undoQueueAdvance(
     actor: AuthenticatedUser,
@@ -451,8 +593,9 @@ export class AppointmentsService {
     if (entry.stage === 'WAITING') {
       throw new BadRequestException('That visit is already waiting.');
     }
+    let invoice: Invoice | null = null;
     if (entry.stage === 'DONE' && entry.invoiceId) {
-      const invoice = await this.prisma.invoice.findUnique({
+      invoice = await this.prisma.invoice.findUnique({
         where: { id: entry.invoiceId },
       });
       if (invoice && invoice.status === 'PAID') {
@@ -460,17 +603,38 @@ export class AppointmentsService {
           'That visit invoice is already paid — undo the payment first, then undo the visit.',
         );
       }
-      if (invoice) {
-        await this.prisma.invoice.delete({ where: { id: invoice.id } });
-      }
     }
     const stage: QueueStage = entry.stage === 'DONE' ? 'IN_ROOM' : 'WAITING';
-    const updated = await this.prisma.waitingEntry.update({
-      where: { id: entryId },
-      data: {
-        stage,
-        invoiceId: entry.stage === 'DONE' ? null : entry.invoiceId,
-      },
+    const countedOwnerId =
+      entry.stage === 'DONE' && entry.visitCountedAt
+        ? (invoice?.ownerId ??
+          (
+            await this.prisma.appointment.findUnique({
+              where: { id: entry.appointmentId },
+              include: { pet: { select: { ownerId: true } } },
+            })
+          )?.pet.ownerId ??
+          null)
+        : null;
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (invoice) {
+        await tx.invoice.delete({ where: { id: invoice.id } });
+      }
+      const row = await tx.waitingEntry.update({
+        where: { id: entryId },
+        data: {
+          stage,
+          invoiceId: entry.stage === 'DONE' ? null : entry.invoiceId,
+          ...(entry.stage === 'DONE' ? { visitCountedAt: null } : {}),
+        },
+      });
+      if (countedOwnerId) {
+        await tx.client.updateMany({
+          where: { id: countedOwnerId, visitCount: { gt: 0 } },
+          data: { visitCount: { decrement: 1 } },
+        });
+      }
+      return row;
     });
     await this.audit.record({
       actorId: actor.id,
@@ -619,6 +783,116 @@ export class AppointmentsService {
     });
   }
 
+  /**
+   * Create a recurring rule (Slice B). Service name/kind derive from the
+   * catalog; the assignee must match the service line (same rule as
+   * booking create). Staff & Groomer create grooming schedules only —
+   * the same service-line rule as pause/resume. An identical active rule
+   * (pet + service + weekday + time + staff) is refused as a duplicate.
+   */
+  async createRecurring(
+    actor: AuthenticatedUser,
+    dto: CreateRecurringRuleDto,
+  ): Promise<RecurringRule> {
+    const pet = await this.prisma.pet.findUnique({ where: { id: dto.petId } });
+    if (!pet) throw new NotFoundException('Pet not found.');
+    const service = await this.prisma.service.findUnique({
+      where: { id: dto.serviceId },
+    });
+    if (!service || !service.active) {
+      throw new BadRequestException(
+        `Unknown or inactive service: ${dto.serviceId}.`,
+      );
+    }
+    const serviceKind = serviceKindForRole(service.role);
+    if (actor.role === 'STAFF_GROOMER' && serviceKind !== 'GROOMING') {
+      throw new ForbiddenException(
+        'Staff & Groomer can only manage grooming schedules; clinical schedules are for the doctor or admin.',
+      );
+    }
+    const staff = await this.assertAssignableStaff(dto.staffId, serviceKind);
+    const duplicate = await this.prisma.recurringRule.findFirst({
+      where: {
+        petId: dto.petId,
+        serviceId: service.id,
+        staffId: dto.staffId,
+        weekday: dto.weekday,
+        time: dto.time,
+        status: 'ACTIVE',
+      },
+    });
+    if (duplicate) {
+      throw new ConflictException(
+        `An active rule already covers that slot ("${duplicate.label}").`,
+      );
+    }
+    const label = dto.label?.trim() || `${service.name} · ${pet.name}`;
+    const created = await this.prisma.recurringRule.create({
+      data: {
+        label,
+        petId: dto.petId,
+        serviceId: service.id,
+        serviceName: service.name,
+        serviceKind,
+        staffId: dto.staffId,
+        weekday: dto.weekday,
+        time: dto.time,
+        frequency: dto.frequency,
+        status: 'ACTIVE',
+      },
+      include: {
+        pet: { select: { id: true, name: true, petCode: true } },
+        staff: { select: { id: true, name: true, role: true } },
+      },
+    });
+    await this.audit.record({
+      actorId: actor.id,
+      actorName: actor.name,
+      action: 'Created recurring rule',
+      target: label,
+      detail: `Recurring rule "${label}" for ${pet.name} with ${staff.name} created by ${actor.name}.`,
+    });
+    return created;
+  }
+
+  /**
+   * Delete a recurring rule — the Undo path of create, and the general
+   * remove for a standing schedule that is no longer wanted. Same
+   * service-line rule as pause/resume. Refused while appointments
+   * reference the rule, so booking history keeps its origin.
+   */
+  async deleteRecurring(
+    actor: AuthenticatedUser,
+    id: string,
+  ): Promise<{ ok: true }> {
+    const rule = await this.prisma.recurringRule.findUnique({
+      where: { id },
+    });
+    if (!rule) throw new NotFoundException('Recurring rule not found.');
+    if (actor.role === 'STAFF_GROOMER' && rule.serviceKind !== 'GROOMING') {
+      throw new ForbiddenException(
+        'Staff & Groomer can only manage grooming schedules; clinical schedules are for the doctor or admin.',
+      );
+    }
+    const linked = await this.prisma.appointment.count({
+      where: { recurringRuleId: id },
+    });
+    if (linked > 0) {
+      throw new ConflictException(
+        'Appointments already reference that rule — pause it instead of deleting.',
+      );
+    }
+    await this.prisma.recurringRule.delete({ where: { id } });
+    await this.audit.record({
+      actorId: actor.id,
+      actorName: actor.name,
+      action: 'Deleted recurring rule',
+      target: rule.label,
+      detail: `Recurring rule "${rule.label}" deleted by ${actor.name}.`,
+    });
+    return { ok: true };
+  }
+
   pauseRecurring(
     actor: AuthenticatedUser,
     id: string,
@@ -697,6 +971,39 @@ export class AppointmentsService {
       dedupeKey: `booking:needs-decision:${appt.id}`,
       gate: 'bookingRequests',
     });
+  }
+
+  /** Assignee must be active clinical staff matching the service line
+   *  (grooming -> groomer; clinical -> vet or vet assistant). Shared by
+   *  booking create and recurring-rule create. */
+  private async assertAssignableStaff(
+    staffId: string,
+    serviceKind: string,
+  ) {
+    const staff = await this.prisma.user.findUnique({
+      where: { id: staffId },
+    });
+    if (!staff) throw new NotFoundException('Staff member not found.');
+    if (staff.status !== 'ACTIVE') {
+      throw new BadRequestException(
+        `${staff.name} is not an active staff member.`,
+      );
+    }
+    if (serviceKind === 'GROOMING' && staff.clinicalRole !== 'GROOMER') {
+      throw new BadRequestException(
+        'Grooming bookings must be assigned to a groomer.',
+      );
+    }
+    if (
+      serviceKind === 'CLINICAL' &&
+      staff.clinicalRole !== 'VET' &&
+      staff.clinicalRole !== 'VET_ASSISTANT'
+    ) {
+      throw new BadRequestException(
+        'Clinical bookings must be assigned to a vet or vet assistant.',
+      );
+    }
+    return staff;
   }
 
   /**

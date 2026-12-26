@@ -362,6 +362,10 @@ export interface Appointment {
   price: number;
   sickPet: boolean;
   triageSummary?: string;
+  /** Free-text staff note from the create-appointment form. */
+  notes?: string;
+  /** Asia/Manila wall-time ISO when marked no-show (Slice B counters). */
+  noShowAt?: string;
   groomingIntake?: GroomingIntake;
   cancelNote?: string;
   /** Set on occurrences generated from a RecurringRule (never on real seed rows). */
@@ -665,6 +669,38 @@ export interface TriageCase {
 /** Staff-entered triage creation payload. recommendation/route are the
  *  AI suggestion fields (suggestion only, no live model); omitted, the
  *  default suggestion for the urgency applies. */
+/** Staff create-appointment payload. Price/duration/name derive from
+ *  the service catalog server-side; start is Asia/Manila wall time.
+ *  The booking starts requestPending — confirm/decline decides it. */
+export interface AppointmentInput {
+  petId: string;
+  serviceId: string;
+  staffId: string;
+  start: string;
+  notes?: string;
+  sickPet?: boolean;
+}
+
+/** Staff create-recurring-rule payload (weekday 0=Mon … 6=Sun,
+ *  time 24h 'HH:MM' clinic-local). Label derives when blank. */
+export interface RecurringRuleInput {
+  petId: string;
+  serviceId: string;
+  staffId: string;
+  weekday: number;
+  time: string;
+  frequency: RecurringFrequency;
+  label?: string;
+}
+
+/** Staff start-thread payload: subject + opening staff message. */
+export interface ThreadInput {
+  clientId: string;
+  petId?: string;
+  subject: string;
+  message: string;
+}
+
 export interface TriageCaseInput {
   petId: string;
   summary: string;
@@ -725,6 +761,8 @@ export interface Thread {
   unread: boolean;
   lastMessage: ThreadMessage;
   petId?: string;
+  /** Client the thread is with, when staff started it. */
+  clientId?: string;
   /** Staff member id the thread is assigned to. */
   assigneeId?: string;
   /** Denormalized from the API (Module 7). */
@@ -1584,6 +1622,8 @@ export interface WaitingEntry {
   checkedInAt: string;
   /** Invoice auto-created when this visit completed (Phase C), if any. */
   invoiceId?: string;
+  /** Set when Done incremented the client's visitCount (Slice B). */
+  visitCountedAt?: string;
 }
 
 /** Waitlist entry for a fully booked day. Demo: "notified" is recorded,
@@ -1652,6 +1692,8 @@ export interface Invoice {
   paidAt?: string;
   /** Set when paid. */
   method?: PaymentMethod;
+  /** Set when marking paid added to lifetimeSpend (Slice B). */
+  spendCountedAt?: string;
 }
 
 /** Promo / discount code (copy buttons; no redemption backend in the demo). */
@@ -1710,6 +1752,8 @@ export interface Reminder {
   status: 'pending' | 'sent';
   /** Where the reminder came from, e.g. a vaccination name. */
   source?: string;
+  /** Generation dedupe key (auto:vaccination:<id> / auto:appointment:<id>). */
+  dedupeKey?: string;
   /** Denormalized from the API (Module 7). */
   petName?: string;
 }

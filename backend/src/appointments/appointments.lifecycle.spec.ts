@@ -33,16 +33,22 @@ function appt(overrides: Record<string, unknown> = {}) {
 }
 
 function makePrisma() {
-  return {
+  const prisma = {
     appointment: {
       findUnique: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),
+      count: jest.fn().mockResolvedValue(0),
+      delete: jest.fn().mockResolvedValue({}),
       create: jest.fn().mockImplementation(({ data }) =>
         Promise.resolve({ id: 'new1', ...data })),
       update: jest.fn().mockImplementation(({ where, data }) =>
         Promise.resolve({ ...appt(), id: where.id, ...data })),
     },
-    pet: { findUnique: jest.fn().mockResolvedValue({ id: 'p1', name: 'Biscuit', ownerName: 'Maria Santos', ownerEmail: null }) },
+    pet: { findUnique: jest.fn().mockResolvedValue({ id: 'p1', name: 'Biscuit', ownerId: 'o1', ownerName: 'Maria Santos', ownerEmail: null }) },
+    client: {
+      update: jest.fn().mockResolvedValue({}),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
     service: {
       findUnique: jest.fn().mockResolvedValue({
         id: 'sv1', name: 'Vet Consultation', durationMinutes: 30,
@@ -71,7 +77,11 @@ function makePrisma() {
     },
     recurringRule: {
       findUnique: jest.fn(),
+      findFirst: jest.fn().mockResolvedValue(null),
       findMany: jest.fn().mockResolvedValue([]),
+      create: jest.fn().mockImplementation(({ data }) =>
+        Promise.resolve({ id: 'rr-new', ...data })),
+      delete: jest.fn().mockResolvedValue({}),
       update: jest.fn().mockImplementation(({ where, data }) =>
         Promise.resolve({ id: where.id, label: 'Rule', ...data })),
     },
@@ -81,6 +91,10 @@ function makePrisma() {
         Promise.resolve({ id: 'inv1', ...data })),
       delete: jest.fn().mockResolvedValue({}),
     },
+  };
+  return {
+    ...prisma,
+    $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(prisma)),
   };
 }
 
@@ -401,5 +415,203 @@ describe('recurring rules', () => {
     await expect(service.resumeRecurring(groomer, 'r2')).rejects.toBeInstanceOf(BadRequestException);
     const paused = await service.pauseRecurring(groomer, 'r2');
     expect(paused.status).toBe('PAUSED');
+  });
+});
+
+describe('Slice B: create notes + delete-undo', () => {
+  it('stores trimmed staff notes on create', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique.mockResolvedValue({ id: 'doc1', name: 'Dr. Rafael Alvarez', status: 'ACTIVE', clinicalRole: 'VET' });
+    const result = await service.create(admin, {
+      ...createDto, notes: '  Owner asked for morning slot  ',
+    });
+    expect(result.notes).toBe('Owner asked for morning slot');
+  });
+
+  it('groomer may create a clinical request but cannot delete it (decision rights)', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique.mockResolvedValue({ id: 'doc1', name: 'Dr. Rafael Alvarez', status: 'ACTIVE', clinicalRole: 'VET' });
+    const created = await service.create(groomer, createDto);
+    expect(created.status).toBe('REQUEST_PENDING');
+    prisma.appointment.findUnique.mockResolvedValue(appt());
+    await expect(service.deletePending(groomer, 'a1')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(prisma.appointment.delete).not.toHaveBeenCalled();
+  });
+
+  it('deletes a pending request; decided bookings are refused', async () => {
+    const { service, prisma, audit } = makeService();
+    prisma.appointment.findUnique.mockResolvedValue(appt());
+    await expect(service.deletePending(doctor, 'a1')).resolves.toEqual({ ok: true });
+    expect(prisma.appointment.delete).toHaveBeenCalledWith({ where: { id: 'a1' } });
+    expect(audit.record).toHaveBeenCalled();
+    prisma.appointment.findUnique.mockResolvedValue(appt({ status: 'CONFIRMED' }));
+    await expect(service.deletePending(doctor, 'a1')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+});
+
+describe('Slice B: recurring rule creation', () => {
+  const ruleDto = {
+    petId: 'p1', serviceId: 'sv1', staffId: 'doc1',
+    weekday: 2, time: '14:00', frequency: 'WEEKLY' as const,
+  };
+
+  it('derives service name/kind and default label from the catalog', async () => {
+    const { service, prisma, audit } = makeService();
+    prisma.user.findUnique.mockResolvedValue({ id: 'doc1', name: 'Dr. Rafael Alvarez', status: 'ACTIVE', clinicalRole: 'VET' });
+    const rule = await service.createRecurring(doctor, ruleDto);
+    expect(rule).toMatchObject({
+      label: 'Vet Consultation · Biscuit',
+      serviceName: 'Vet Consultation',
+      serviceKind: 'CLINICAL',
+      status: 'ACTIVE',
+    });
+    expect(audit.record).toHaveBeenCalled();
+  });
+
+  it('Staff & Groomer cannot create a clinical rule, but can create grooming', async () => {
+    const { service, prisma } = makeService();
+    await expect(service.createRecurring(groomer, ruleDto)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    prisma.service.findUnique.mockResolvedValue({
+      id: 'sv4', name: 'Full Grooming', durationMinutes: 120,
+      priceCentavos: 145000, role: 'GROOMER', active: true, sortOrder: 4,
+    });
+    prisma.user.findUnique.mockResolvedValue({ id: 'groom1', name: 'Miguel Cruz', status: 'ACTIVE', clinicalRole: 'GROOMER' });
+    const rule = await service.createRecurring(groomer, {
+      ...ruleDto, serviceId: 'sv4', staffId: 'groom1', frequency: 'BIWEEKLY',
+    });
+    expect(rule.serviceKind).toBe('GROOMING');
+  });
+
+  it('refuses an identical active rule and a line-mismatched assignee', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique.mockResolvedValue({ id: 'doc1', name: 'Dr. Rafael Alvarez', status: 'ACTIVE', clinicalRole: 'VET' });
+    prisma.recurringRule.findFirst.mockResolvedValue({ id: 'rr1', label: 'Weekly joint check' });
+    await expect(service.createRecurring(doctor, ruleDto)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    prisma.recurringRule.findFirst.mockResolvedValue(null);
+    prisma.user.findUnique.mockResolvedValue({ id: 'groom1', name: 'Miguel Cruz', status: 'ACTIVE', clinicalRole: 'GROOMER' });
+    await expect(
+      service.createRecurring(doctor, { ...ruleDto, staffId: 'groom1' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('delete refuses linked appointments and clinical rules for groomers', async () => {
+    const { service, prisma } = makeService();
+    prisma.recurringRule.findUnique.mockResolvedValue({ id: 'rr1', label: 'Check', serviceKind: 'CLINICAL', status: 'ACTIVE' });
+    await expect(service.deleteRecurring(groomer, 'rr1')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    prisma.appointment.count.mockResolvedValue(2);
+    await expect(service.deleteRecurring(doctor, 'rr1')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    prisma.appointment.count.mockResolvedValue(0);
+    await expect(service.deleteRecurring(doctor, 'rr1')).resolves.toEqual({ ok: true });
+    expect(prisma.recurringRule.delete).toHaveBeenCalledWith({ where: { id: 'rr1' } });
+  });
+});
+
+describe('Slice B: client counters', () => {
+  it('Done increments visitCount and links the invoice to the client', async () => {
+    const { service, prisma } = makeService();
+    prisma.waitingEntry.findUnique.mockResolvedValue({ id: 'we1', appointmentId: 'a1', queueNumber: 1, stage: 'IN_ROOM', invoiceId: null, visitCountedAt: null });
+    prisma.appointment.findUnique.mockResolvedValue({
+      ...appt({ status: 'CONFIRMED' }),
+      pet: { name: 'Biscuit', ownerId: 'o1', ownerName: 'Maria Santos', ownerEmail: null },
+    });
+    const { entry, invoice } = await service.advanceQueue(doctor, 'we1', 'DONE');
+    expect(invoice?.ownerId).toBe('o1');
+    expect(entry.visitCountedAt).toBeInstanceOf(Date);
+    expect(prisma.client.update).toHaveBeenCalledWith({
+      where: { id: 'o1' },
+      data: { visitCount: { increment: 1 } },
+    });
+  });
+
+  it('undo Done decrements only when the visit was counted', async () => {
+    const { service, prisma } = makeService();
+    prisma.invoice.findUnique.mockResolvedValue({ id: 'inv1', status: 'UNPAID', ownerId: 'o1' });
+    prisma.waitingEntry.findUnique.mockResolvedValue({ id: 'we1', appointmentId: 'a1', queueNumber: 1, stage: 'DONE', invoiceId: 'inv1', visitCountedAt: new Date() });
+    await service.undoQueueAdvance(doctor, 'we1');
+    expect(prisma.client.updateMany).toHaveBeenCalledWith({
+      where: { id: 'o1', visitCount: { gt: 0 } },
+      data: { visitCount: { decrement: 1 } },
+    });
+    // Pre-maintenance Done row (no marker): counter untouched.
+    prisma.client.updateMany.mockClear();
+    prisma.waitingEntry.findUnique.mockResolvedValue({ id: 'we1', appointmentId: 'a1', queueNumber: 1, stage: 'DONE', invoiceId: 'inv1', visitCountedAt: null });
+    await service.undoQueueAdvance(doctor, 'we1');
+    expect(prisma.client.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('mark no-show increments noShows; undo decrements', async () => {
+    const { service, prisma, audit } = makeService();
+    const past = new Date(Date.now() - 86_400_000);
+    prisma.appointment.findUnique.mockResolvedValue(
+      appt({ status: 'CONFIRMED', start: past, noShowAt: null }),
+    );
+    prisma.waitingEntry.findUnique.mockResolvedValue(null);
+    const marked = await service.markNoShow(groomer, 'a1');
+    expect(marked.noShowAt).toBeInstanceOf(Date);
+    expect(prisma.client.update).toHaveBeenCalledWith({
+      where: { id: 'o1' },
+      data: { noShows: { increment: 1 } },
+    });
+    expect(audit.record).toHaveBeenCalled();
+
+    prisma.appointment.findUnique.mockResolvedValue(
+      appt({ status: 'CONFIRMED', start: past, noShowAt: new Date() }),
+    );
+    const undone = await service.undoNoShow(groomer, 'a1');
+    expect(undone.noShowAt).toBeNull();
+    expect(prisma.client.updateMany).toHaveBeenCalledWith({
+      where: { id: 'o1', noShows: { gt: 0 } },
+      data: { noShows: { decrement: 1 } },
+    });
+  });
+
+  it('no-show refuses future, checked-in, pending, and double marks', async () => {
+    const { service, prisma } = makeService();
+    const future = new Date(Date.now() + 86_400_000);
+    prisma.appointment.findUnique.mockResolvedValue(
+      appt({ status: 'CONFIRMED', start: future, noShowAt: null }),
+    );
+    await expect(service.markNoShow(doctor, 'a1')).rejects.toThrow(
+      'has not started yet',
+    );
+    const past = new Date(Date.now() - 86_400_000);
+    prisma.appointment.findUnique.mockResolvedValue(
+      appt({ status: 'CONFIRMED', start: past, noShowAt: null }),
+    );
+    prisma.waitingEntry.findUnique.mockResolvedValue({ id: 'we1', appointmentId: 'a1' });
+    await expect(service.markNoShow(doctor, 'a1')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    prisma.waitingEntry.findUnique.mockResolvedValue(null);
+    prisma.appointment.findUnique.mockResolvedValue(
+      appt({ status: 'REQUEST_PENDING', start: past, noShowAt: null }),
+    );
+    await expect(service.markNoShow(doctor, 'a1')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    prisma.appointment.findUnique.mockResolvedValue(
+      appt({ status: 'BOOKED', start: past, noShowAt: new Date() }),
+    );
+    await expect(service.markNoShow(doctor, 'a1')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    prisma.appointment.findUnique.mockResolvedValue(
+      appt({ status: 'BOOKED', start: past, noShowAt: null }),
+    );
+    await expect(service.undoNoShow(doctor, 'a1')).rejects.toThrow(
+      'not marked no-show',
+    );
   });
 });

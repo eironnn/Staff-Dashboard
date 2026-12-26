@@ -11,12 +11,31 @@ import {
   getPet,
   getService,
   getStaffMember,
+  peso,
   recurringOccurrences,
   SEED_TODAY,
   type Appointment,
+  type Owner,
+  type Pet,
+  type RecurringFrequency,
   type RecurringRule,
+  type Service,
+  type TeamMember,
 } from '@/lib/data';
-import { confirmBooking, declineBooking, pauseRecurring, rescheduleBooking, resumeRecurring, undoRescheduleBooking } from '@/lib/actions';
+import {
+  confirmBooking,
+  createAppointment,
+  createRecurring,
+  declineBooking,
+  deleteAppointment,
+  deleteRecurring,
+  markNoShow,
+  pauseRecurring,
+  rescheduleBooking,
+  resumeRecurring,
+  undoNoShow,
+  undoRescheduleBooking,
+} from '@/lib/actions';
 import {
   ApptStatusBadge,
   FadeIn,
@@ -28,6 +47,7 @@ import {
 import {
   BADGE,
   BADGE_TONE,
+  BTN_SECONDARY,
   CARD,
   CARD_PAD,
   EMPTY_STATE,
@@ -210,7 +230,7 @@ function RequestRow({
             {a.triageSummary ? 'Triage summary' : 'Service note'}
           </strong>
           <p className="mb-0 mt-[7px] text-[11px] text-[var(--muted)] [overflow-wrap:anywhere]">
-            {a.triageSummary ??
+            {a.triageSummary ?? a.notes ??
               `${svc.name} requested; assign to ${stf.name}.`}
           </p>
         </div>
@@ -298,6 +318,542 @@ function clockLabel(hhmm: string): string {
   const ap = h >= 12 ? 'PM' : 'AM';
   const hh = h % 12 === 0 ? 12 : h % 12;
   return `${hh}:${String(m).padStart(2, '0')} ${ap}`;
+}
+
+/** Manila wall-time ISO for a Date (appointment starts are wall time). */
+function manilaWall(now: Date): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Manila',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  })
+    .format(now)
+    .replace(', ', 'T');
+}
+
+/** Staff pool for a service line: grooming -> groomers, clinical ->
+ *  vet + vet assistant (backend assertAssignableStaff mirror). */
+function staffForService(staff: TeamMember[], service?: Service): TeamMember[] {
+  if (!service) return staff;
+  return staff.filter((m) =>
+    service.role === 'groomer' ? m.role === 'groomer' : m.role !== 'groomer',
+  );
+}
+
+function ownerPets(owner: Owner | undefined, pets: Pet[]): Pet[] {
+  if (!owner) return [];
+  const ids = new Set([
+    ...owner.petIds,
+    ...(owner.petSummaries?.map((x) => x.id) ?? []),
+  ]);
+  return pets.filter((pet) => ids.has(pet.id));
+}
+
+/**
+ * New-appointment form (Slice B): client -> pet, catalog service,
+ * assignee by service line, date/time, notes. The booking starts as a
+ * request needing a confirm/decline decision — creation is open to
+ * every bookings role; deciding clinical bookings is doctor/admin.
+ * Conflict and validation errors from the server surface inline.
+ */
+function NewAppointmentForm({
+  pets,
+  owners,
+  services,
+  staff,
+  onCreated,
+  onRemoved,
+  notify,
+}: {
+  pets: Pet[];
+  owners: Owner[];
+  services: Service[];
+  staff: TeamMember[];
+  onCreated: (a: Appointment) => void;
+  onRemoved: (id: string) => void;
+  notify: (message: string, undo?: () => Promise<void>) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [clientId, setClientId] = useState('');
+  const [petId, setPetId] = useState('');
+  const [serviceId, setServiceId] = useState('');
+  const [staffId, setStaffId] = useState('');
+  const [start, setStart] = useState('');
+  const [notes, setNotes] = useState('');
+  const [sickPet, setSickPet] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const client = owners.find((o) => o.id === clientId);
+  const clientPetList = ownerPets(client, pets);
+  const service = services.find((x) => x.id === serviceId);
+  const staffPool = staffForService(staff, service);
+
+  async function submit() {
+    if (!clientId) return setError('Choose the client first.');
+    if (!petId) return setError('Choose the pet.');
+    if (!serviceId) return setError('Choose a service.');
+    if (!staffId) return setError('Choose who will handle it.');
+    if (!start) return setError('Pick a date and time.');
+    setBusy(true);
+    setError(null);
+    const r = await createAppointment({
+      petId,
+      serviceId,
+      staffId,
+      start,
+      notes: notes.trim() || undefined,
+      sickPet,
+    });
+    setBusy(false);
+    if (!r.ok) {
+      setError(r.error);
+      return;
+    }
+    onCreated(r.appointment);
+    setNotes('');
+    setSickPet(false);
+    setOpen(false);
+    notify(
+      `Booking request created for ${r.appointment.petName ?? 'the pet'} — it now needs a confirm/decline decision in Requests.`,
+      async () => {
+        const back = await deleteAppointment(r.appointment.id);
+        if (!back.ok) throw new Error(back.error);
+        onRemoved(r.appointment.id);
+      },
+    );
+  }
+
+  if (!open) {
+    return (
+      <div className="mb-4">
+        <PrimaryButton label="New appointment" onClick={() => setOpen(true)} />
+      </div>
+    );
+  }
+  return (
+    <article className={`${CARD_PAD} mb-4`} aria-label="New appointment">
+      <div className={SECTION_HEAD}>
+        <div>
+          <h2 className={SECTION_TITLE}>New appointment</h2>
+          <p className={SECTION_SUB}>
+            For walk-in and phone bookings entered by staff. Price and
+            duration come from the service catalog. The booking starts as
+            a request — confirm or decline it in Requests (clinical
+            bookings are decided by the doctor or admin).
+          </p>
+        </div>
+      </div>
+      <div className="flex flex-col gap-3">
+        <div className="grid gap-3 min-[861px]:grid-cols-2">
+          <label className={FIELD10} htmlFor="na-client">
+            Client
+            <select
+              id="na-client"
+              value={clientId}
+              onChange={(e) => {
+                setClientId(e.target.value);
+                setPetId('');
+              }}
+              className={CONTROL15}
+              aria-label="Client for the new appointment"
+            >
+              <option value="">Choose a client…</option>
+              {owners.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name} · {o.phone}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={FIELD10} htmlFor="na-pet">
+            Pet
+            <select
+              id="na-pet"
+              value={petId}
+              onChange={(e) => setPetId(e.target.value)}
+              className={CONTROL15}
+              aria-label="Pet for the new appointment"
+              disabled={!clientId}
+            >
+              <option value="">
+                {clientId ? 'Choose a pet…' : 'Choose a client first'}
+              </option>
+              {clientPetList.map((pet) => (
+                <option key={pet.id} value={pet.id}>
+                  {pet.name} · {pet.petCode}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={FIELD10} htmlFor="na-service">
+            Service
+            <select
+              id="na-service"
+              value={serviceId}
+              onChange={(e) => {
+                setServiceId(e.target.value);
+                setStaffId('');
+              }}
+              className={CONTROL15}
+              aria-label="Service for the new appointment"
+            >
+              <option value="">Choose a service…</option>
+              {services.map((svc) => (
+                <option key={svc.id} value={svc.id}>
+                  {svc.name} · {svc.durationMinutes} min · {peso(svc.price)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={FIELD10} htmlFor="na-staff">
+            Assigned to
+            <select
+              id="na-staff"
+              value={staffId}
+              onChange={(e) => setStaffId(e.target.value)}
+              className={CONTROL15}
+              aria-label="Staff member assigned to the new appointment"
+              disabled={!serviceId}
+            >
+              <option value="">
+                {serviceId ? 'Choose staff…' : 'Choose a service first'}
+              </option>
+              {staffPool.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={FIELD10} htmlFor="na-start">
+            Date and time
+            <input
+              id="na-start"
+              type="datetime-local"
+              value={start}
+              onChange={(e) => setStart(e.target.value)}
+              className={CONTROL15}
+              style={{ colorScheme: 'light dark' }}
+              aria-label="Date and time of the new appointment"
+            />
+          </label>
+          <label className="flex min-h-[44px] items-center gap-2 self-end text-[11px] font-[720] text-[var(--muted)]">
+            <input
+              type="checkbox"
+              checked={sickPet}
+              onChange={(e) => setSickPet(e.target.checked)}
+              className="accent-[var(--brand)]"
+            />
+            Sick pet — flag for triage attention
+          </label>
+        </div>
+        <label className={FIELD10} htmlFor="na-notes">
+          Notes (optional)
+          <textarea
+            id="na-notes"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Anything the assigned staff should know"
+            className={`${CONTROL15} min-h-[60px] resize-y`}
+          />
+        </label>
+        {error ? (
+          <p className="m-0 text-[11px] font-[700] text-[var(--red)]" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap gap-[7px]">
+          <PrimaryButton label="Create booking request" onClick={submit} disabled={busy} />
+          <SecondaryButton label="Cancel" onClick={() => setOpen(false)} disabled={busy} />
+        </div>
+      </div>
+    </article>
+  );
+}
+
+/**
+ * New recurring-rule form (Slice B), in the recurring section.
+ * Staff & Groomer see grooming services only (clinical schedules are
+ * doctor/admin — same rule as pause/resume).
+ */
+function NewRecurringForm({
+  pets,
+  owners,
+  services,
+  staff,
+  canDecideClinical,
+  onCreated,
+  onRemoved,
+  notify,
+}: {
+  pets: Pet[];
+  owners: Owner[];
+  services: Service[];
+  staff: TeamMember[];
+  canDecideClinical: boolean;
+  onCreated: (rule: RecurringRule) => void;
+  onRemoved: (id: string) => void;
+  notify: (message: string, undo?: () => Promise<void>) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [petId, setPetId] = useState('');
+  const [serviceId, setServiceId] = useState('');
+  const [staffId, setStaffId] = useState('');
+  const [weekday, setWeekday] = useState('0');
+  const [time, setTime] = useState('10:00');
+  const [frequency, setFrequency] = useState<RecurringFrequency>('weekly');
+  const [label, setLabel] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const serviceOptions = canDecideClinical
+    ? services
+    : services.filter((svc) => svc.role === 'groomer');
+  const service = services.find((x) => x.id === serviceId);
+  const staffPool = staffForService(staff, service);
+  const ownerName = (pet: Pet) =>
+    owners.find(
+      (o) => o.petIds.includes(pet.id) || o.petSummaries?.some((x) => x.id === pet.id),
+    )?.name;
+
+  async function submit() {
+    if (!petId) return setError('Choose the pet first.');
+    if (!serviceId) return setError('Choose a service.');
+    if (!staffId) return setError('Choose who will handle it.');
+    if (!time) return setError('Pick a time.');
+    setBusy(true);
+    setError(null);
+    const r = await createRecurring({
+      petId,
+      serviceId,
+      staffId,
+      weekday: Number(weekday),
+      time,
+      frequency,
+      label: label.trim() || undefined,
+    });
+    setBusy(false);
+    if (!r.ok) {
+      setError(r.error);
+      return;
+    }
+    onCreated(r.rule);
+    setLabel('');
+    setOpen(false);
+    notify(`${r.rule.label} created — occurrences now show in the schedule.`, async () => {
+      const back = await deleteRecurring(r.rule.id);
+      if (!back.ok) throw new Error(back.error);
+      onRemoved(r.rule.id);
+    });
+  }
+
+  if (!open) {
+    return (
+      <div className="mt-3">
+        <SecondaryButton label="New recurring rule" onClick={() => setOpen(true)} />
+      </div>
+    );
+  }
+  return (
+    <div className="mt-3 border-t border-[var(--line)] pt-3" aria-label="New recurring rule">
+      <div className="grid gap-3 min-[861px]:grid-cols-2">
+        <label className={FIELD10} htmlFor="nr-pet">
+          Pet (client)
+          <select
+            id="nr-pet"
+            value={petId}
+            onChange={(e) => setPetId(e.target.value)}
+            className={CONTROL15}
+            aria-label="Pet for the new recurring rule"
+          >
+            <option value="">Choose a pet…</option>
+            {pets.map((pet) => (
+              <option key={pet.id} value={pet.id}>
+                {pet.name} · {pet.petCode}
+                {ownerName(pet) ? ` · ${ownerName(pet)}` : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className={FIELD10} htmlFor="nr-service">
+          Service
+          <select
+            id="nr-service"
+            value={serviceId}
+            onChange={(e) => {
+              setServiceId(e.target.value);
+              setStaffId('');
+            }}
+            className={CONTROL15}
+            aria-label="Service for the new recurring rule"
+          >
+            <option value="">Choose a service…</option>
+            {serviceOptions.map((svc) => (
+              <option key={svc.id} value={svc.id}>
+                {svc.name} · {svc.durationMinutes} min · {peso(svc.price)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className={FIELD10} htmlFor="nr-staff">
+          Assigned to
+          <select
+            id="nr-staff"
+            value={staffId}
+            onChange={(e) => setStaffId(e.target.value)}
+            className={CONTROL15}
+            aria-label="Staff member assigned to the new recurring rule"
+            disabled={!serviceId}
+          >
+            <option value="">
+              {serviceId ? 'Choose staff…' : 'Choose a service first'}
+            </option>
+            {staffPool.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className={FIELD10} htmlFor="nr-label">
+          Label (optional)
+          <input
+            id="nr-label"
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder="e.g. Weekly joint check"
+            className={CONTROL15}
+          />
+        </label>
+        <label className={FIELD10} htmlFor="nr-weekday">
+          Weekday
+          <select
+            id="nr-weekday"
+            value={weekday}
+            onChange={(e) => setWeekday(e.target.value)}
+            className={CONTROL15}
+            aria-label="Weekday for the new recurring rule"
+          >
+            {WEEKDAY_LABEL.map((d, i) => (
+              <option key={d} value={i}>
+                {d}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="grid grid-cols-2 gap-3">
+          <label className={FIELD10} htmlFor="nr-time">
+            Time
+            <input
+              id="nr-time"
+              type="time"
+              value={time}
+              onChange={(e) => setTime(e.target.value)}
+              className={CONTROL15}
+              style={{ colorScheme: 'light dark' }}
+              aria-label="Time for the new recurring rule"
+            />
+          </label>
+          <label className={FIELD10} htmlFor="nr-frequency">
+            Cadence
+            <select
+              id="nr-frequency"
+              value={frequency}
+              onChange={(e) => setFrequency(e.target.value as RecurringFrequency)}
+              className={CONTROL15}
+              aria-label="Cadence for the new recurring rule"
+            >
+              <option value="weekly">Weekly</option>
+              <option value="biweekly">Every 2 weeks</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      {error ? (
+        <p className="mb-0 mt-3 text-[11px] font-[700] text-[var(--red)]" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="mt-3 flex flex-wrap gap-[7px]">
+        <PrimaryButton label="Create recurring rule" onClick={submit} disabled={busy} />
+        <SecondaryButton label="Cancel" onClick={() => setOpen(false)} disabled={busy} />
+      </div>
+    </div>
+  );
+}
+
+/** Mark/undo no-show for a due confirmed/booked visit (Slice B
+ *  counters). Checked-in visits are refused by the server. */
+function NoShowActions({
+  a,
+  nowWall,
+  onChanged,
+  notify,
+}: {
+  a: Appointment;
+  nowWall: string | null;
+  onChanged: (a: Appointment) => void;
+  notify: (message: string, undo?: () => Promise<void>) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (a.recurringRuleId) return null;
+  const marked = !!a.noShowAt;
+  const eligible =
+    (a.status === 'confirmed' || a.status === 'booked') &&
+    nowWall !== null &&
+    a.start <= nowWall;
+  if (!marked && !eligible) return null;
+
+  async function toggle() {
+    setBusy(true);
+    setError(null);
+    const r = marked ? await undoNoShow(a.id) : await markNoShow(a.id);
+    setBusy(false);
+    if (!r.ok) {
+      setError(r.error);
+      return;
+    }
+    onChanged(r.appointment);
+    if (!marked) {
+      notify('Marked no-show — the client’s no-show count went up by one.', async () => {
+        const back = await undoNoShow(a.id);
+        if (back.ok) onChanged(back.appointment);
+      });
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] px-[14px] pb-3">
+      {marked ? (
+        <span className={`${BADGE} ${BADGE_TONE.red}`}>No-show</span>
+      ) : null}
+      <button
+        type="button"
+        className={BTN_SECONDARY}
+        onClick={toggle}
+        disabled={busy}
+        aria-label={
+          marked
+            ? `Undo no-show mark for appointment ${a.id}`
+            : `Mark appointment ${a.id} as no-show`
+        }
+      >
+        {marked ? 'Undo no-show' : 'Mark no-show'}
+      </button>
+      {error ? (
+        <span className="text-[11px] font-[700] text-[var(--red)]" role="alert">
+          {error}
+        </span>
+      ) : null}
+    </div>
+  );
 }
 
 function RecurringRuleRow({
@@ -393,6 +949,10 @@ export interface ScheduleScreenProps {
   canDecideClinical: boolean;
   initialAppointments: Appointment[];
   initialRules: RecurringRule[];
+  pets: Pet[];
+  owners: Owner[];
+  services: Service[];
+  staff: TeamMember[];
 }
 
 // Client screen for the schedule. Appointments and recurring rules are read
@@ -404,6 +964,10 @@ export default function ScheduleScreen({
   canDecideClinical,
   initialAppointments,
   initialRules,
+  pets,
+  owners,
+  services,
+  staff,
 }: ScheduleScreenProps) {
   const [filter, setFilter] = useState<Filter>('all');
   // Local copy of the server-fresh seed: server actions mutate the
@@ -426,7 +990,10 @@ export default function ScheduleScreen({
     setPrevRules(initialRules);
     setRules(initialRules);
   }
-  const [toast, setToast] = useState<{ message: string; undo: () => Promise<void> } | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    undo?: () => Promise<void>;
+  } | null>(null);
   // Client-only "today" for occurrence generation — set after mount so
   // server and first client render match (no hydration mismatch, no
   // new Date() in prerender paths).
@@ -505,6 +1072,24 @@ export default function ScheduleScreen({
     setRules((prev) => prev.map((r) => (r.id === next.id ? next : r)));
   }
 
+  function notify(message: string, undo?: () => Promise<void>) {
+    setToast({
+      message,
+      undo: undo
+        ? async () => {
+            try {
+              await undo();
+            } catch (e) {
+              setToast({
+                message:
+                  e instanceof Error ? e.message : 'That undo is no longer available.',
+              });
+            }
+          }
+        : undefined,
+    });
+  }
+
   return (
     <>
       <div className={HERO}>
@@ -516,6 +1101,23 @@ export default function ScheduleScreen({
         </div>
         <span className={SNAPSHOT}>{longDate(SEED_TODAY)}</span>
       </div>
+      {canBookings ? (
+        <NewAppointmentForm
+          pets={pets}
+          owners={owners}
+          services={services}
+          staff={staff}
+          onCreated={(a) =>
+            setItems((prev) =>
+              [...prev, a].sort((x, y) => x.start.localeCompare(y.start)),
+            )
+          }
+          onRemoved={(id) =>
+            setItems((prev) => prev.filter((x) => x.id !== id))
+          }
+          notify={notify}
+        />
+      ) : null}
       <div className={TOOLBAR}>
         <div className={SEGMENTED} role="group" aria-label="Filter appointments">
           <FilterPill label="All" selected={filter === 'all'} onSelect={() => setFilter('all')} />
@@ -586,6 +1188,16 @@ export default function ScheduleScreen({
                   {visibleRows.map((a) => (
                     <div key={a.id}>
                       {apptRow(a)}
+                      <NoShowActions
+                        a={a}
+                        nowWall={now ? manilaWall(now) : null}
+                        onChanged={(next) =>
+                          setItems((prev) =>
+                            prev.map((x) => (x.id === next.id ? { ...x, ...next } : x)),
+                          )
+                        }
+                        notify={notify}
+                      />
                       {a.status === 'cancelled' && decidedIds.has(a.id) ? (
                         <div className="border-b border-[var(--line)] px-[14px] pb-3">
                           <SecondaryButton
@@ -612,6 +1224,11 @@ export default function ScheduleScreen({
                 </div>
               </div>
               <div>
+                {rules.length === 0 ? (
+                  <p className="m-0 py-2 text-[12px] text-[var(--muted)]">
+                    No recurring rules yet.
+                  </p>
+                ) : null}
                 {rules.map((r) => (
                   <RecurringRuleRow
                     key={r.id}
@@ -625,6 +1242,20 @@ export default function ScheduleScreen({
                   />
                 ))}
               </div>
+              {canBookings ? (
+                <NewRecurringForm
+                  pets={pets}
+                  owners={owners}
+                  services={services}
+                  staff={staff}
+                  canDecideClinical={canDecideClinical}
+                  onCreated={(rule) => setRules((prev) => [...prev, rule])}
+                  onRemoved={(id) =>
+                    setRules((prev) => prev.filter((r) => r.id !== id))
+                  }
+                  notify={notify}
+                />
+              ) : null}
             </article>
           </FadeIn>
         </>
@@ -632,10 +1263,14 @@ export default function ScheduleScreen({
       {toast ? (
         <UndoToast
           message={toast.message}
-          onUndo={() => {
-            toast.undo();
-            setToast(null);
-          }}
+          onUndo={
+            toast.undo
+              ? () => {
+                  toast.undo?.();
+                  setToast(null);
+                }
+              : undefined
+          }
           onDone={() => setToast(null)}
         />
       ) : null}

@@ -22,6 +22,7 @@ import {
   rowsToCsv,
   type Announcement,
   type Appointment,
+  type AppointmentInput,
   type Branch,
   type ChatAuthor,
   type ClinicalRole,
@@ -46,6 +47,7 @@ import {
   type PurchaseOrder,
   type QueueStage,
   type RecurringRule,
+  type RecurringRuleInput,
   type Refund,
   type Reminder,
   type ReminderType,
@@ -53,6 +55,7 @@ import {
   type StaffRole,
   type TemplateChannel,
   type Thread,
+  type ThreadInput,
   type ThreadMessage,
   type TriageCase,
   type TriageCaseInput,
@@ -152,6 +155,72 @@ export async function undoBookingDecision(id: string): Promise<void> {
   await apiPost(`/appointments/${id}/undo-decision`);
   refresh('/appointments');
   refresh('/bookings');
+}
+
+export async function createAppointment(
+  input: AppointmentInput,
+): Promise<Result<{ appointment: Appointment }>> {
+  return result(async () => {
+    const body: Row = {
+      petId: input.petId,
+      serviceId: input.serviceId,
+      staffId: input.staffId,
+      start: fromManilaWall(input.start),
+    };
+    if (input.notes?.trim()) body.notes = input.notes.trim();
+    if (input.sickPet) body.sickPet = true;
+    const appointment = mapAppointment(
+      await apiPost<Row>('/appointments', body),
+    );
+    recordInverse(
+      `Booking request created for ${appointment.petName ?? petName(input.petId)}.`,
+      'deleteAppointment',
+      [appointment.id],
+      'createAppointment',
+      [appointment.id],
+    );
+    refresh('/appointments');
+    refresh('/bookings');
+    return { ok: true, appointment };
+  });
+}
+
+export async function deleteAppointment(
+  id: string,
+): Promise<Result<Record<never, never>>> {
+  return result(async () => {
+    await apiDelete(`/appointments/${id}`);
+    refresh('/appointments');
+    refresh('/bookings');
+    return { ok: true };
+  });
+}
+
+export async function markNoShow(
+  id: string,
+): Promise<Result<{ appointment: Appointment }>> {
+  return result(async () => {
+    const appointment = mapAppointment(
+      await apiPost<Row>(`/appointments/${id}/no-show`),
+    );
+    recordInverse('Marked no-show.', 'undoNoShow', [id], 'markNoShow', [id]);
+    refresh('/appointments');
+    refresh('/clients');
+    return { ok: true, appointment };
+  });
+}
+
+export async function undoNoShow(
+  id: string,
+): Promise<Result<{ appointment: Appointment }>> {
+  return result(async () => {
+    const appointment = mapAppointment(
+      await apiPost<Row>(`/appointments/${id}/undo-no-show`),
+    );
+    refresh('/appointments');
+    refresh('/clients');
+    return { ok: true, appointment };
+  });
 }
 
 export async function rescheduleBooking(
@@ -345,6 +414,44 @@ export async function resumeRecurring(
   });
 }
 
+export async function createRecurring(
+  input: RecurringRuleInput,
+): Promise<Result<{ rule: RecurringRule }>> {
+  return result(async () => {
+    const body: Row = {
+      petId: input.petId,
+      serviceId: input.serviceId,
+      staffId: input.staffId,
+      weekday: input.weekday,
+      time: input.time,
+      frequency: input.frequency.toUpperCase(),
+    };
+    if (input.label?.trim()) body.label = input.label.trim();
+    const rule = mapRecurringRule(
+      await apiPost<Row>('/appointments/recurring-rules', body),
+    );
+    recordInverse(
+      `${rule.label} created.`,
+      'deleteRecurring',
+      [rule.id],
+      'createRecurring',
+      [rule.id],
+    );
+    refresh('/appointments');
+    return { ok: true, rule };
+  });
+}
+
+export async function deleteRecurring(
+  id: string,
+): Promise<Result<Record<never, never>>> {
+  return result(async () => {
+    await apiDelete(`/appointments/recurring-rules/${id}`);
+    refresh('/appointments');
+    return { ok: true };
+  });
+}
+
 type DayHoursInput = {
   day: number;
   enabled: boolean;
@@ -483,6 +590,39 @@ export async function undoTriageVerdict(id: string): Promise<TriageCase> {
 }
 
 // ------------------------------------------------------------------- inbox
+
+export async function createThread(
+  input: ThreadInput,
+): Promise<Result<{ thread: Thread }>> {
+  return result(async () => {
+    const body: Row = {
+      clientId: input.clientId,
+      subject: input.subject,
+      message: input.message,
+    };
+    if (input.petId) body.petId = input.petId;
+    const thread = mapThread(await apiPost<Row>('/inbox', body));
+    recordInverse(
+      'Thread started.',
+      'deleteThread',
+      [thread.id],
+      'createThread',
+      [thread.id],
+    );
+    refresh('/inbox');
+    return { ok: true, thread };
+  });
+}
+
+export async function deleteThread(
+  id: string,
+): Promise<Result<Record<never, never>>> {
+  return result(async () => {
+    await apiDelete(`/inbox/${id}`);
+    refresh('/inbox');
+    return { ok: true };
+  });
+}
 
 export async function sendStaffReply(
   threadId: string,
@@ -728,6 +868,21 @@ export async function deleteMedicalRecord(
 
 // --------------------------------------------------------------- reminders
 
+export async function generateReminders(): Promise<
+  Result<{ created: Reminder[]; createdCount: number; skippedCount: number }>
+> {
+  return result(async () => {
+    const r = await apiPost<Row>('/reminders/generate');
+    refresh('/reminders');
+    return {
+      ok: true,
+      created: (r.created ?? []).map(mapReminder),
+      createdCount: r.createdCount ?? 0,
+      skippedCount: r.skippedCount ?? 0,
+    };
+  });
+}
+
 export async function createReminder(input: {
   petId: string;
   type: ReminderType;
@@ -814,6 +969,7 @@ export async function restoreReminder(
         dueAt: reminder.dueAt,
         status: reminder.status.toUpperCase(),
         source: reminder.source,
+        dedupeKey: reminder.dedupeKey,
       }),
     );
     refresh('/reminders');

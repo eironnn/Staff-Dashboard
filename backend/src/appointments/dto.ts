@@ -2,10 +2,14 @@ import {
   IsBoolean,
   IsEnum,
   IsISO8601,
+  IsInt,
   IsObject,
   IsOptional,
   IsString,
+  Matches,
+  Max,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator';
 
@@ -49,6 +53,12 @@ export class CreateAppointmentDto {
   @IsString()
   @MaxLength(2000)
   triageSummary?: string;
+
+  /** Free-text staff note from the create-appointment form. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  notes?: string;
 
   @IsOptional()
   @IsObject()
@@ -116,4 +126,43 @@ export class RestoreWaitlistDto {
 
   @IsISO8601()
   addedAt!: string;
+}
+
+/**
+ * New recurring rule. Like booking create, the client names only the
+ * catalog serviceId: serviceName/serviceKind are derived server-side.
+ * weekday is 0 = Monday … 6 = Sunday; time is 24h 'HH:MM' clinic-local.
+ * label is optional — the server derives "<service> · <pet>" when blank.
+ */
+export class CreateRecurringRuleDto {
+  @IsString()
+  @MinLength(1)
+  petId!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  serviceId!: string;
+
+  @IsString()
+  @MinLength(1)
+  staffId!: string;
+
+  @IsInt()
+  @Min(0)
+  @Max(6)
+  weekday!: number;
+
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, {
+    message: 'Enter a valid time (HH:MM).',
+  })
+  time!: string;
+
+  @IsEnum(['WEEKLY', 'BIWEEKLY'])
+  frequency!: 'WEEKLY' | 'BIWEEKLY';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  label?: string;
 }

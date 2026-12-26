@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import type {
   Appointment,
   Invoice,
@@ -13,6 +14,7 @@ import { AppointmentsService } from './appointments.service';
 import {
   AdvanceQueueDto,
   CreateAppointmentDto,
+  CreateRecurringRuleDto,
   DeclineDto,
   JoinWaitlistDto,
   RescheduleDto,
@@ -36,7 +38,9 @@ export class AppointmentsController {
     return this.appointments.list();
   }
 
+  /** Staff create (Slice B form) — creation throttled like Slice A. */
   @RequireCapability('bookings')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @Post()
   create(
     @CurrentUser() actor: AuthenticatedUser,
@@ -134,6 +138,25 @@ export class AppointmentsController {
   }
 
   @RequireCapability('schedule')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Post('recurring-rules')
+  createRecurring(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() dto: CreateRecurringRuleDto,
+  ): Promise<RecurringRule> {
+    return this.appointments.createRecurring(actor, dto);
+  }
+
+  @RequireCapability('schedule')
+  @Delete('recurring-rules/:id')
+  deleteRecurring(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+  ): Promise<{ ok: true }> {
+    return this.appointments.deleteRecurring(actor, id);
+  }
+
+  @RequireCapability('schedule')
   @Post('recurring-rules/:id/pause')
   pauseRecurring(
     @CurrentUser() actor: AuthenticatedUser,
@@ -157,6 +180,34 @@ export class AppointmentsController {
   @Get(':id')
   get(@Param('id') id: string): Promise<Appointment> {
     return this.appointments.get(id);
+  }
+
+  /** Undo of staff create: delete a still-pending request. */
+  @RequireCapability('bookings')
+  @Delete(':id')
+  deletePending(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+  ): Promise<{ ok: true }> {
+    return this.appointments.deletePending(actor, id);
+  }
+
+  @RequireCapability('checkin')
+  @Post(':id/no-show')
+  markNoShow(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+  ): Promise<Appointment> {
+    return this.appointments.markNoShow(actor, id);
+  }
+
+  @RequireCapability('checkin')
+  @Post(':id/undo-no-show')
+  undoNoShow(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+  ): Promise<Appointment> {
+    return this.appointments.undoNoShow(actor, id);
   }
 
   @RequireCapability('bookings')
