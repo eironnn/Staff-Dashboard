@@ -35,6 +35,15 @@ enum TeamMemberStatus {
   DEACTIVATED
 }
 
+/// Per-user appearance preference (Slice C theme sync). Stored on the
+/// account so it follows the user across devices; the browser
+/// localStorage copy is only a pre-paint cache.
+enum Appearance {
+  SYSTEM
+  LIGHT
+  DARK
+}
+
 enum Species {
   DOG
   CAT
@@ -76,6 +85,8 @@ model User {
   /// Per-user notification-type preferences (frontend per-role prefs,
   /// lib/data.ts NotificationPrefs); sparse JSON, absent kind = on.
   notificationPrefs    Json?
+  /// Appearance preference (system/light/dark), own-profile only.
+  appearance           Appearance       @default(SYSTEM)
   invitedAt            DateTime?
   /// Invite accept token, stored only as SHA-256 hash (same rule as
   /// RefreshToken). Plaintext is returned once at invite/resend and never
@@ -166,13 +177,15 @@ model Pet {
   @@index([ownerId])
 }
 
-/// Services catalog (lib/data.ts Service, ids sv1–sv7). Read-only via the
-/// API (no frontend write actions); booking create and triage escalation
-/// derive their snapshot columns from the active catalog row, so clients
-/// can no longer supply name/kind/duration/price. priceCentavos is integer
-/// centavos like the commerce tables; Appointment.price stays whole pesos,
-/// so a non-whole-peso catalog price is rejected at booking time rather
-/// than rounded (invoice integrity).
+/// Services catalog (lib/data.ts Service, ids sv1–sv7 seed rows; admin
+/// CRUD mints sv-<random> ids that never collide with the seed ids).
+/// Booking create and triage escalation derive their snapshot columns
+/// from the active catalog row, so clients can no longer supply
+/// name/kind/duration/price. priceCentavos is integer centavos like the
+/// commerce tables; Appointment.price stays whole pesos, so catalog
+/// writes require a whole-peso price and booking re-checks it rather
+/// than rounding (invoice integrity). Deactivation (active=false) is
+/// the delete path — historical snapshots reference the id by value.
 model Service {
   id              String       @id // sv1…sv7, stable frontend ids
   name            String
@@ -187,20 +200,70 @@ model Service {
   @@index([active, sortOrder])
 }
 
-/// Promo codes shown on the billing page (lib/data.ts PromoCode).
-/// Display/copy only — redemption/discount application is not implemented
-/// anywhere in the frontend, so there is deliberately no redemption model.
+enum PromoDiscountType {
+  PERCENT
+  FIXED
+}
+
+/// Promo codes shown on the billing page (lib/data.ts PromoCode),
+/// redeemable at booking/order creation (Slice C). discountValue is a
+/// percent (1–100) for PERCENT or integer centavos for FIXED; the
+/// discount is always computed server-side from the stored total.
+/// serviceId optionally scopes the code to one catalog service (booking
+/// redemption only). remainingUses is the race-safe usage counter:
+/// null = unlimited; redemption claims one use with a conditional
+/// decrement (remainingUses > 0) inside the creation transaction, so
+/// concurrent redemptions can never exceed usageLimit. Undoing the
+/// creation releases the use. oncePerPet codes additionally get a
+/// partial unique index on PromoRedemption (migration SQL; Prisma
+/// cannot express partial indexes).
 model PromoCode {
-  id        String   @id @default(cuid())
-  code      String   @unique
-  label     String
-  detail    String
-  active    Boolean  @default(true)
-  sortOrder Int      @default(0)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id            String            @id @default(cuid())
+  code          String            @unique
+  label         String
+  detail        String
+  active        Boolean           @default(true)
+  sortOrder     Int               @default(0)
+  discountType  PromoDiscountType @default(PERCENT)
+  discountValue Int               @default(0)
+  serviceId     String?
+  oncePerPet    Boolean           @default(false)
+  usageLimit    Int?
+  remainingUses Int?
+  expiresAt     DateTime?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  redemptions   PromoRedemption[]
 
   @@index([active, sortOrder])
+}
+
+/// One promo redemption, written in the same transaction as the booking
+/// or order it discounted. appointmentId/orderId are plain strings (no
+/// FK) so undo-delete handling stays explicit in the service layer;
+/// exactly one of them is set. Totals are integer centavos:
+/// totalAfterCentavos is the applied (payable) total.
+model PromoRedemption {
+  id                  String    @id @default(cuid())
+  promoCodeId         String
+  promoCode           PromoCode @relation(fields: [promoCodeId], references: [id], onDelete: Cascade)
+  /// Code snapshot as redeemed (uppercase).
+  code                String
+  appointmentId       String?   @unique
+  orderId             String?   @unique
+  clientId            String?
+  petId               String?
+  /// Snapshot of PromoCode.oncePerPet; drives the partial unique index
+  /// on (promoCodeId, petId) for once-per-pet codes.
+  oncePerPet          Boolean   @default(false)
+  discountCentavos    Int
+  totalBeforeCentavos Int
+  totalAfterCentavos  Int
+  createdAt           DateTime  @default(now())
+
+  @@index([promoCodeId])
+  @@index([petId])
+  @@index([clientId])
 }
 
 /// lib/data.ts Appointment. serviceId references the Service catalog by
@@ -219,7 +282,12 @@ model Appointment {
   start           DateTime
   durationMinutes Int
   status          AppointmentStatus @default(REQUEST_PENDING)
-  price           Int // Philippine pesos, whole units as in the frontend seed
+  price           Int // Philippine pesos, whole units as in the frontend seed; payable total after any promo discount
+  /// Promo code redeemed at creation (Slice C), snapshot by value.
+  promoCode       String?
+  /// Discount applied at creation, integer centavos (whole pesos for
+  /// bookings, so price + discountCentavos/100 = catalog price).
+  discountCentavos Int              @default(0)
   sickPet         Boolean           @default(false)
   triageSummary   String?
   /// Free-text staff note from the create-appointment form (Slice B).
@@ -815,13 +883,15 @@ model ProductBatch {
 }
 
 /// A supplier of one or more inventory products (lib/data.ts Supplier).
-/// Read/model only: the frontend has no supplier write actions.
+/// Admin CRUD (Slice C); deactivation (active=false) hides the supplier
+/// from new purchase orders without touching PO history.
 model Supplier {
   id             String            @id @default(cuid())
   name           String
   contact        String
   phone          String
   email          String
+  active         Boolean           @default(true)
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
   products       SupplierProduct[]
@@ -889,6 +959,13 @@ model Order {
   clientId             String?
   client               Client?     @relation(fields: [clientId], references: [id], onDelete: SetNull)
   clientName           String?
+  /// Promo code redeemed at creation (Slice C), snapshot by value.
+  promoCode            String?
+  /// Discount applied at creation, integer centavos.
+  discountCentavos     Int         @default(0)
+  /// Applied (payable) total in centavos, stored at creation. Null on
+  /// pre-Slice-C rows: derive as line total minus discountCentavos.
+  totalCentavos        Int?
   paidAt               DateTime?
   previousStatus       OrderStatus?
   cancelPreviousStatus OrderStatus?
@@ -954,6 +1031,20 @@ model DayClose {
 enum AnnouncementAudience {
   ALL
   APP_USERS
+  /// Clients with a ready-for-pickup order (Slice C); audienceCount is
+  /// resolved from live orders at send time.
+  AWAITING_PICKUP
+}
+
+/// Recorded delivery channel (Slice C). Only IN_APP is actually
+/// delivered (customer app banner / in-app record); SMS/EMAIL/PUSH are
+/// recorded state until a delivery provider is connected — the UI
+/// labels them honestly as such.
+enum AnnouncementChannel {
+  IN_APP
+  SMS
+  EMAIL
+  PUSH
 }
 
 enum AnnouncementStatus {
@@ -969,6 +1060,7 @@ model Announcement {
   title         String
   body          String
   audience      AnnouncementAudience
+  channel       AnnouncementChannel  @default(IN_APP)
   status        AnnouncementStatus   @default(DRAFT)
   scheduledFor  String?
   sentAt        DateTime?

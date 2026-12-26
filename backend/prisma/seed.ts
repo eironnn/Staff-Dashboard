@@ -138,10 +138,13 @@ async function main(): Promise<void> {
       create: { id, ...fields, active: true },
     });
   }
+  // Discount semantics mirror the labels (Slice C redemption). The
+  // upsert refreshes discount fields but never usageLimit/remainingUses/
+  // expiresAt, so re-seeding cannot resurrect spent uses.
   const promoCodes = [
-    { code: 'PAWELCOME10', label: '10% off your first visit', detail: 'New clients only. One use per pet.', sortOrder: 1 },
-    { code: 'GROOM15', label: '15% off Full Grooming', detail: 'Any breed, every Tuesday.', sortOrder: 2 },
-    { code: 'VETFREE', label: 'Free vet consult', detail: 'With any paid vaccination.', sortOrder: 3 },
+    { code: 'PAWELCOME10', label: '10% off your first visit', detail: 'New clients only. One use per pet.', sortOrder: 1, discountType: 'PERCENT' as const, discountValue: 10, serviceId: null, oncePerPet: true },
+    { code: 'GROOM15', label: '15% off Full Grooming', detail: 'Any breed, every Tuesday.', sortOrder: 2, discountType: 'PERCENT' as const, discountValue: 15, serviceId: 'sv4', oncePerPet: false },
+    { code: 'VETFREE', label: 'Free vet consult', detail: 'With any paid vaccination.', sortOrder: 3, discountType: 'PERCENT' as const, discountValue: 100, serviceId: 'sv1', oncePerPet: false },
   ];
   for (const promo of promoCodes) {
     const { code, ...fields } = promo;
