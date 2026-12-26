@@ -1131,7 +1131,14 @@ export function getBranches(): Branch[] {
 
 /** CSV field escaping: quote a field when it contains a comma, double quote, or newline. */
 export function csvCell(value: string | number): string {
-  const s = String(value);
+  let s = String(value);
+  // Spreadsheet formula-injection guard (hacker-checklist #11): a cell
+  // starting with =, +, -, @ (or tab/CR before them) executes as a
+  // formula in Excel/Sheets, so neutralize string cells with a leading
+  // apostrophe. Real numbers stay numeric.
+  if (typeof value === 'string' && /^[\t\r]*[=+\-@]/.test(s)) {
+    s = `'${s}`;
+  }
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

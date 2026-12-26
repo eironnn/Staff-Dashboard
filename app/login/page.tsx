@@ -38,6 +38,9 @@ export default function LoginPage() {
             Sign in with your staff account. Your workspace shows only the
             tools assigned to your role.
           </p>
+          <p className="login-hint">
+            <a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Use</a>
+          </p>
         </div>
       </section>
     </main>
