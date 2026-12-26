@@ -1,9 +1,13 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import {
+  Body, Controller, Delete, Get, Param, Post, Query,
+} from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import type { TriageCase } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { RequireCapability } from '../auth/decorators/capability.decorator';
 import {
+  CreateTriageCaseDto,
   EscalateTriageDto,
   OverrideUrgencyDto,
   RecordVerdictDto,
@@ -26,6 +30,26 @@ export class TriageController {
     @Query('reviewStatus') reviewStatus?: string,
   ): Promise<TriageCase[]> {
     return this.triage.list(actor, reviewStatus);
+  }
+
+  /** Create a case (staff-entered report). Creation is rate-limited
+   *  tighter than the global 100/min IP throttler. */
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Post()
+  create(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() dto: CreateTriageCaseDto,
+  ): Promise<TriageCase> {
+    return this.triage.create(actor, dto);
+  }
+
+  /** Undo of create: deletes an unreviewed case only. */
+  @Delete(':id')
+  deleteCase(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+  ): Promise<{ ok: true; id: string }> {
+    return this.triage.deleteCase(actor, id);
   }
 
   @Get('agreement')

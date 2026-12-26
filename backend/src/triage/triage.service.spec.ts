@@ -39,6 +39,9 @@ function makeService() {
     triageCase: {
       findUnique: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),
+      create: jest.fn().mockImplementation(({ data }) =>
+        Promise.resolve({ ...triageCase(), id: 'tc-new', ...data })),
+      delete: jest.fn().mockResolvedValue({}),
       update: jest.fn().mockImplementation(({ where, data }) =>
         Promise.resolve({ ...triageCase(), id: where.id, ...data })),
     },
@@ -50,6 +53,12 @@ function makeService() {
     },
     user: {
       findFirst: jest.fn().mockResolvedValue({ id: 'doc1' }),
+    },
+    pet: {
+      findUnique: jest.fn().mockImplementation(({ where }) =>
+        Promise.resolve(
+          where.id === 'p1' ? { id: 'p1', name: 'Bantay' } : null,
+        )),
     },
     // Catalog sv1 with values deliberately different from the old
     // hard-coded constants (30 min / ₱850) so tests prove the catalog
@@ -70,9 +79,10 @@ function makeService() {
     checkStockCrossing: jest.fn().mockResolvedValue(undefined),
     checkStockCrossingSafe: jest.fn().mockResolvedValue(undefined),
   });
+  const notif = notifications();
   return {
-    service: new TriageService(prisma as never, audit as never, notifications() as never),
-    prisma, audit,
+    service: new TriageService(prisma as never, audit as never, notif as never),
+    prisma, audit, notifications: notif,
   };
 }
 
@@ -261,6 +271,76 @@ describe('triage', () => {
     await expect(service.agreement(doctor)).resolves.toEqual({
       reviewed: 0, confirmed: 0, rate: 0,
     });
+  });
+
+  it('create defaults the suggestion, audits and notifies; staff denied', async () => {
+    const { service, prisma, audit, notifications } = makeService();
+    const created = await service.create(doctor, {
+      petId: 'p1', summary: '  Vomiting since this morning  ',
+      urgency: 'HIGH',
+    });
+    expect(prisma.triageCase.create).toHaveBeenCalledWith({
+      data: {
+        petId: 'p1', summary: 'Vomiting since this morning',
+        urgency: 'HIGH',
+        recommendation: 'Book a visit at the clinic — a vet should take a look.',
+        route: 'BOOK', reviewStatus: 'NEW',
+      },
+      include: expect.anything(),
+    });
+    expect(created.reviewStatus).toBe('NEW');
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'Created triage case' }),
+    );
+    expect(notifications.emitSafe).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'TRIAGE', urgent: true,
+        dedupeKey: 'triage:awaiting-review:tc-new',
+        gate: 'triageAlerts',
+      }),
+    );
+    // Staff-entered suggestion fields win over the default.
+    await service.create(admin, {
+      petId: 'p1', summary: 'Itchy ears', urgency: 'LOW',
+      recommendation: 'AI said: monitor', route: 'CHAT',
+    });
+    expect(prisma.triageCase.create.mock.calls[1][0].data).toMatchObject({
+      recommendation: 'AI said: monitor', route: 'CHAT',
+    });
+    await expect(
+      service.create(staffGroomer, {
+        petId: 'p1', summary: 'x', urgency: 'LOW',
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.create(doctor, { petId: 'nope', summary: 'x', urgency: 'LOW' }),
+    ).rejects.toThrow('Unknown pet nope.');
+    await expect(
+      service.create(doctor, { petId: 'p1', summary: '   ', urgency: 'LOW' }),
+    ).rejects.toThrow('Describe the symptoms first.');
+  });
+
+  it('deleteCase removes only unreviewed cases (undo of create)', async () => {
+    const { service, prisma, notifications } = makeService();
+    prisma.triageCase.findUnique.mockResolvedValue(triageCase());
+    await expect(service.deleteCase(doctor, 'tc1')).resolves.toEqual({
+      ok: true, id: 'tc1',
+    });
+    expect(prisma.triageCase.delete).toHaveBeenCalledWith({
+      where: { id: 'tc1' },
+    });
+    expect(notifications.retractSafe).toHaveBeenCalledWith({
+      dedupeKey: 'triage:awaiting-review:tc1',
+    });
+    prisma.triageCase.findUnique.mockResolvedValue(
+      triageCase({ reviewStatus: 'REVIEWED', verdict: 'CONFIRMED' }),
+    );
+    await expect(service.deleteCase(doctor, 'tc1')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    await expect(service.deleteCase(staffGroomer, 'tc1')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
   });
 
   it('tomorrowAtTenManila lands 10:00 Manila next day', () => {

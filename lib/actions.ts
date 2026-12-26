@@ -11,6 +11,7 @@ import {
   __store,
   ANNOUNCEMENT_AUDIENCE_LABEL,
   availability,
+  defaultTriageSuggestion,
   demoUserForRole,
   getCurrentUser,
   getInvoices,
@@ -67,6 +68,7 @@ import {
   type Thread,
   type ThreadMessage,
   type TriageCase,
+  type TriageCaseInput,
   type UserProfile,
   type Verdict,
   type VisitNote,
@@ -453,6 +455,64 @@ async function seed_undoTriageVerdict(id: string): Promise<TriageCase> {
   refresh('/bookings');
   refresh('/appointments');
   return t;
+}
+
+let triageCaseSeq = 0;
+
+/**
+ * Create a triage case from a staff-entered report. Admin/Doctor only
+ * (triageConfirm). Suggestion fields default by urgency; the case
+ * starts unreviewed. Undo deletes it (deleteTriageCase).
+ */
+async function seed_createTriageCase(
+  input: TriageCaseInput,
+): Promise<
+  { ok: true; triageCase: TriageCase } | { ok: false; error: string }
+> {
+  await requireCapability('triageConfirm');
+  const pet = getPet(input.petId);
+  if (!pet) return { ok: false, error: `Unknown pet ${input.petId}.` };
+  const summary = input.summary.trim();
+  if (!summary) return { ok: false, error: 'Describe the symptoms first.' };
+  const fallback = defaultTriageSuggestion(input.urgency);
+  const triageCase: TriageCase = {
+    id: `tc-new-${++triageCaseSeq}`,
+    petId: pet.id,
+    summary,
+    urgency: input.urgency,
+    recommendation: input.recommendation?.trim() || fallback.recommendation,
+    route: input.route ?? fallback.route,
+    createdAt: nowManilaISO(),
+    reviewStatus: 'new',
+  };
+  __store.triageQueue.push(triageCase);
+  recordInverse(
+    `Triage case created for ${pet.name}.`,
+    'deleteTriageCase',
+    [triageCase.id],
+    'createTriageCase',
+    [triageCase.id],
+  );
+  refresh('/triage');
+  return { ok: true, triageCase };
+}
+
+/** Delete an unreviewed triage case — the Undo path of create. */
+async function seed_deleteTriageCase(
+  id: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  await requireCapability('triageConfirm');
+  const i = __store.triageQueue.findIndex((t) => t.id === id);
+  if (i < 0) return { ok: false, error: `Unknown triage case ${id}` };
+  if (__store.triageQueue[i].reviewStatus === 'reviewed') {
+    return {
+      ok: false,
+      error: `Triage case ${id} was already reviewed and cannot be deleted.`,
+    };
+  }
+  __store.triageQueue.splice(i, 1);
+  refresh('/triage');
+  return { ok: true };
 }
 
 // ---------------------------------------------------------------- orders
@@ -3197,6 +3257,7 @@ const LAST_CHANGE_REVERSES: Record<
 > = {
   undoBookingDecision,
   undoTriageVerdict,
+  deleteTriageCase,
   deleteStaffReply,
   undoRescheduleBooking,
   advanceOrder,
@@ -3334,6 +3395,12 @@ export async function escalateTriage(...args: Parameters<typeof seed_escalateTri
 }
 export async function undoTriageVerdict(...args: Parameters<typeof seed_undoTriageVerdict>): ReturnType<typeof seed_undoTriageVerdict> {
   return seedMode() ? seed_undoTriageVerdict(...args) : (apiActions.undoTriageVerdict as typeof seed_undoTriageVerdict)(...args);
+}
+export async function createTriageCase(...args: Parameters<typeof seed_createTriageCase>): ReturnType<typeof seed_createTriageCase> {
+  return seedMode() ? seed_createTriageCase(...args) : (apiActions.createTriageCase as typeof seed_createTriageCase)(...args);
+}
+export async function deleteTriageCase(...args: Parameters<typeof seed_deleteTriageCase>): ReturnType<typeof seed_deleteTriageCase> {
+  return seedMode() ? seed_deleteTriageCase(...args) : (apiActions.deleteTriageCase as typeof seed_deleteTriageCase)(...args);
 }
 export async function advanceOrder(...args: Parameters<typeof seed_advanceOrder>): ReturnType<typeof seed_advanceOrder> {
   return seedMode() ? seed_advanceOrder(...args) : (apiActions.advanceOrder as typeof seed_advanceOrder)(...args);

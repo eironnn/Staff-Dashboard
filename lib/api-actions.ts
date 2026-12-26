@@ -50,6 +50,7 @@ import {
   type Thread,
   type ThreadMessage,
   type TriageCase,
+  type TriageCaseInput,
   type UserProfile,
   type Verdict,
   type VisitNote,
@@ -425,6 +426,42 @@ export async function escalateTriage(
   );
   refresh('/triage');
   refresh('/appointments');
+}
+
+export async function createTriageCase(
+  input: TriageCaseInput,
+): Promise<Result<{ triageCase: TriageCase }>> {
+  return result(async () => {
+    const body: Row = {
+      petId: input.petId,
+      summary: input.summary,
+      urgency: input.urgency.toUpperCase(),
+    };
+    if (input.recommendation?.trim()) body.recommendation = input.recommendation;
+    if (input.route) {
+      body.route = input.route === 'homeCare' ? 'HOME_CARE' : input.route.toUpperCase();
+    }
+    const triageCase = mapTriageCase(await apiPost<Row>('/triage', body));
+    recordInverse(
+      `Triage case created for ${petName(input.petId)}.`,
+      'deleteTriageCase',
+      [triageCase.id],
+      'createTriageCase',
+      [triageCase.id],
+    );
+    refresh('/triage');
+    return { ok: true, triageCase };
+  });
+}
+
+export async function deleteTriageCase(
+  id: string,
+): Promise<Result<Record<never, never>>> {
+  return result(async () => {
+    await apiDelete(`/triage/${id}`);
+    refresh('/triage');
+    return { ok: true };
+  });
 }
 
 export async function undoTriageVerdict(id: string): Promise<TriageCase> {

@@ -604,6 +604,46 @@ export interface TriageCase {
   verdictNote?: string;
   verdictAt?: string;
 }
+/** Staff-entered triage creation payload. recommendation/route are the
+ *  AI suggestion fields (suggestion only, no live model); omitted, the
+ *  default suggestion for the urgency applies. */
+export interface TriageCaseInput {
+  petId: string;
+  summary: string;
+  urgency: Urgency;
+  recommendation?: string;
+  route?: TriageRoute;
+}
+
+export function defaultTriageSuggestion(urgency: Urgency): {
+  recommendation: string;
+  route: TriageRoute;
+} {
+  switch (urgency) {
+    case 'low':
+      return {
+        recommendation:
+          'Monitor at home and watch for changes — book a visit if it worsens.',
+        route: 'homeCare',
+      };
+    case 'moderate':
+      return {
+        recommendation: 'Chat with the clinic so the team can advise on next steps.',
+        route: 'chat',
+      };
+    case 'high':
+      return {
+        recommendation: 'Book a visit at the clinic — a vet should take a look.',
+        route: 'book',
+      };
+    case 'urgent':
+      return {
+        recommendation: 'Call the clinic now — this needs urgent attention.',
+        route: 'emergency',
+      };
+  }
+}
+
 export type ChatAuthor = 'ai' | 'vetAssistant' | 'vet' | 'groomer';
 export type ChatKind = 'text' | 'image' | 'triageHandoff' | 'system';
 export interface ThreadMessage {

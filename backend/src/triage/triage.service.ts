@@ -5,13 +5,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { assertCapability } from '../access/capabilities';
-import type { TriageCase, TriageUrgency } from '@prisma/client';
+import type { TriageCase, TriageRoute, TriageUrgency } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
 import { NotificationsService } from '../comms/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { serviceKindForRole, wholePesosPrice } from '../services/catalog';
 import type {
+  CreateTriageCaseDto,
   EscalateTriageDto,
   OverrideUrgencyDto,
   RecordVerdictDto,
@@ -27,6 +28,34 @@ const URGENCY_RANK: Record<TriageUrgency, number> = {
 function isUrgent(urgency: TriageUrgency): boolean {
   return urgency === 'HIGH' || urgency === 'URGENT';
 }
+
+/**
+ * Default AI-suggestion fields when staff create a case without entering
+ * the app/AI suggestion. Suggestion only — no live model runs here and
+ * the recorded verdict remains the authority.
+ */
+const DEFAULT_SUGGESTION: Record<
+  TriageUrgency,
+  { recommendation: string; route: TriageRoute }
+> = {
+  LOW: {
+    recommendation:
+      'Monitor at home and watch for changes — book a visit if it worsens.',
+    route: 'HOME_CARE',
+  },
+  MODERATE: {
+    recommendation: 'Chat with the clinic so the team can advise on next steps.',
+    route: 'CHAT',
+  },
+  HIGH: {
+    recommendation: 'Book a visit at the clinic — a vet should take a look.',
+    route: 'BOOK',
+  },
+  URGENT: {
+    recommendation: 'Call the clinic now — this needs urgent attention.',
+    route: 'EMERGENCY',
+  },
+};
 
 const PET_INCLUDE = {
   pet: {
@@ -132,6 +161,97 @@ export class TriageService {
           ? Math.round((confirmed / reviewed.length) * 100)
           : 0,
     };
+  }
+
+  /**
+   * Create a case from a staff-entered report (walk-in / phone / app
+   * submission transcribed by staff). Admin/Doctor only
+   * (triageConfirm). The pet must exist — the client is reached
+   * through pet.owner, never a client-supplied owner id. New cases
+   * start unreviewed; suggestion fields default server-side.
+   */
+  async create(
+    actor: AuthenticatedUser,
+    dto: CreateTriageCaseDto,
+  ): Promise<TriageCase> {
+    await this.assertTriage(actor);
+    const summary = dto.summary.trim();
+    if (!summary) {
+      throw new BadRequestException('Describe the symptoms first.');
+    }
+    const pet = await this.prisma.pet.findUnique({
+      where: { id: dto.petId },
+      select: { id: true, name: true },
+    });
+    if (!pet) throw new NotFoundException(`Unknown pet ${dto.petId}.`);
+    const fallback = DEFAULT_SUGGESTION[dto.urgency];
+    const created = await this.prisma.triageCase.create({
+      data: {
+        petId: pet.id,
+        summary,
+        urgency: dto.urgency,
+        recommendation: dto.recommendation?.trim() || fallback.recommendation,
+        route: dto.route ?? fallback.route,
+        reviewStatus: 'NEW',
+      },
+      include: PET_INCLUDE,
+    });
+    await this.audit.record({
+      actorId: actor.id,
+      actorName: actor.name,
+      action: 'Created triage case',
+      target: `${created.id} · ${summary}`,
+      detail:
+        `Triage case for ${pet.name} (${dto.urgency.toLowerCase()} urgency) ` +
+        `created by ${actor.name}; suggestion only, awaiting verdict.`,
+    });
+    await this.notifications.emitSafe({
+      kind: 'TRIAGE',
+      title: isUrgent(dto.urgency)
+        ? 'Urgent triage case awaiting review'
+        : 'Triage case awaiting review',
+      body:
+        `${pet.name} — ${summary} (${dto.urgency.toLowerCase()} urgency), ` +
+        `added by ${actor.name}.`,
+      href: '/triage',
+      urgent: isUrgent(dto.urgency),
+      actorId: actor.id,
+      sourceRef: `triage:${created.id}`,
+      event: 'triage-awaiting-review',
+      dedupeKey: `triage:awaiting-review:${created.id}`,
+      gate: 'triageAlerts',
+    });
+    return created as TriageCase;
+  }
+
+  /**
+   * Delete an unreviewed case — the Undo path of create. A reviewed
+   * case is part of the clinical record and is refused (reopen it via
+   * undoVerdict instead, which still keeps the case).
+   */
+  async deleteCase(
+    actor: AuthenticatedUser,
+    id: string,
+  ): Promise<{ ok: true; id: string }> {
+    await this.assertTriage(actor);
+    const triageCase = await this.mustFind(id);
+    if (triageCase.reviewStatus === 'REVIEWED') {
+      throw new ConflictException(
+        `Triage case ${id} was already reviewed and cannot be deleted.`,
+      );
+    }
+    await this.prisma.triageCase.delete({ where: { id } });
+    await this.audit.record({
+      actorId: actor.id,
+      actorName: actor.name,
+      action: 'Deleted triage case',
+      target: `${id} · ${triageCase.summary}`,
+      detail: `Unreviewed triage case deleted by ${actor.name} (undo of create).`,
+    });
+    await this.notifications.retractSafe({
+      dedupeKey: `triage:awaiting-review:${id}`,
+    });
+    return { ok: true, id };
   }
 
   /** Record a verdict. Reviewing an already-reviewed case is refused. */

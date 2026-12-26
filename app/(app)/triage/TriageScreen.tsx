@@ -12,13 +12,22 @@ import {
   VERDICT_LABEL,
   formatDateTime,
   sortTriageQueue,
+  type Owner,
   type Pet,
   type StaffMember,
   type TriageCase,
+  type TriageRoute,
   type Urgency,
   type Verdict,
 } from '@/lib/data';
-import { escalateTriage, overrideUrgency, recordVerdict, undoTriageVerdict } from '@/lib/actions';
+import {
+  createTriageCase,
+  deleteTriageCase,
+  escalateTriage,
+  overrideUrgency,
+  recordVerdict,
+  undoTriageVerdict,
+} from '@/lib/actions';
 import { FadeIn, PrimaryButton, SecondaryButton, PetPhoto } from '@/components/ui';
 import { UndoToast } from '@/components/UndoToast';
 import {
@@ -396,13 +405,179 @@ function TriageCard({
   );
 }
 
+const ROUTES: TriageRoute[] = ['book', 'chat', 'homeCare', 'emergency'];
+
+/** New-case form: staff-entered report (walk-in / phone / app submission).
+ *  Suggestion fields are optional — blank uses the server default. */
+function NewTriageCaseForm({
+  pets,
+  owners,
+  onCreated,
+}: {
+  pets: Pet[];
+  owners: Owner[];
+  onCreated: (t: TriageCase) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [petId, setPetId] = useState('');
+  const [summary, setSummary] = useState('');
+  const [urgency, setUrgency] = useState<Urgency>('moderate');
+  const [recommendation, setRecommendation] = useState('');
+  const [route, setRoute] = useState<'' | TriageRoute>('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const ownerName = (pet: Pet) =>
+    owners.find(
+      (o) => o.petIds.includes(pet.id) || o.petSummaries?.some((x) => x.id === pet.id),
+    )?.name;
+
+  async function submit() {
+    if (!petId) {
+      setError('Choose the pet first.');
+      return;
+    }
+    if (!summary.trim()) {
+      setError('Describe the symptoms first.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const r = await createTriageCase({
+      petId,
+      summary: summary.trim(),
+      urgency,
+      recommendation: recommendation.trim() || undefined,
+      route: route || undefined,
+    });
+    setBusy(false);
+    if (!r.ok) {
+      setError(r.error);
+      return;
+    }
+    onCreated(r.triageCase);
+    setSummary('');
+    setRecommendation('');
+    setRoute('');
+    setOpen(false);
+  }
+
+  if (!open) {
+    return (
+      <div className="mb-4">
+        <PrimaryButton label="New triage case" onClick={() => setOpen(true)} />
+      </div>
+    );
+  }
+  return (
+    <article className={`${CARD_PAD} mb-4`} aria-label="New triage case">
+      <div className={SECTION_HEAD}>
+        <div>
+          <h2 className={SECTION_TITLE}>New triage case</h2>
+          <p className={SECTION_SUB}>
+            For walk-in, phone, or app reports entered by staff. The
+            recommendation is a suggestion only — the vet/admin verdict is
+            the authority. Leave it blank for the default suggestion.
+          </p>
+        </div>
+      </div>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3 min-[861px]:flex-row">
+          <label className={FIELD10} htmlFor="tc-pet">
+            Pet (client)
+            <select
+              id="tc-pet"
+              value={petId}
+              onChange={(e) => setPetId(e.target.value)}
+              className={CONTROL15}
+              aria-label="Pet for the new triage case"
+            >
+              <option value="">Choose a pet…</option>
+              {pets.map((pet) => (
+                <option key={pet.id} value={pet.id}>
+                  {pet.name} · {pet.petCode}
+                  {ownerName(pet) ? ` · ${ownerName(pet)}` : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={FIELD10} style={{ flex: '0 1 200px' }} htmlFor="tc-urgency">
+            Suggested urgency
+            <select
+              id="tc-urgency"
+              value={urgency}
+              onChange={(e) => setUrgency(e.target.value as Urgency)}
+              className={CONTROL15}
+              aria-label="Suggested urgency"
+            >
+              {URGENCIES.map((u) => (
+                <option key={u} value={u}>
+                  {URGENCY_LABEL[u]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={FIELD10} style={{ flex: '0 1 200px' }} htmlFor="tc-route">
+            Suggested route
+            <select
+              id="tc-route"
+              value={route}
+              onChange={(e) => setRoute(e.target.value as '' | TriageRoute)}
+              className={CONTROL15}
+              aria-label="Suggested route"
+            >
+              <option value="">Default for urgency</option>
+              {ROUTES.map((r) => (
+                <option key={r} value={r}>
+                  {ROUTE_LABEL[r]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <label className={FIELD10} htmlFor="tc-summary">
+          Symptoms reported
+          <textarea
+            id="tc-summary"
+            value={summary}
+            onChange={(e) => setSummary(e.target.value)}
+            placeholder="e.g. Vomiting since this morning, still drinking water"
+            className={`${CONTROL15} min-h-[70px] resize-y`}
+          />
+        </label>
+        <label className={FIELD10} htmlFor="tc-recommendation">
+          Suggested recommendation (optional)
+          <textarea
+            id="tc-recommendation"
+            value={recommendation}
+            onChange={(e) => setRecommendation(e.target.value)}
+            placeholder="From the app/AI check, or leave blank for the default"
+            className={`${CONTROL15} min-h-[70px] resize-y`}
+          />
+        </label>
+        {error ? (
+          <p className="m-0 text-[11px] font-[700] text-[var(--red)]" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap gap-[7px]">
+          <PrimaryButton label="Add to queue" onClick={submit} disabled={busy} />
+          <SecondaryButton label="Cancel" onClick={() => setOpen(false)} disabled={busy} />
+        </div>
+      </div>
+    </article>
+  );
+}
+
 export default function TriageScreen({
   initialQueue,
   pets,
+  owners,
   staff,
 }: {
   initialQueue: TriageCase[];
   pets: Pet[];
+  owners: Owner[];
   staff: StaffMember[];
 }) {
   const [queue, setQueue] = useState<TriageCase[]>(initialQueue);
@@ -416,7 +591,7 @@ export default function TriageScreen({
     setQueue(initialQueue);
   }
   const [reviewerId, setReviewerId] = useState('s1');
-  const [toast, setToast] = useState<{ message: string; undoId: string } | null>(null);
+  const [toast, setToast] = useState<{ message: string; undoId: string; created?: boolean } | null>(null);
   const awaiting = queue.filter((t) => t.reviewStatus === 'new').length;
 
   function handleVerdict(id: string, patch: Partial<TriageCase>) {
@@ -430,6 +605,13 @@ export default function TriageScreen({
   // old field patch without touching urgency.
   async function undo() {
     if (!toast) return;
+    if (toast.created) {
+      const id = toast.undoId;
+      setToast(null);
+      const r = await deleteTriageCase(id);
+      if (r.ok) setQueue((prev) => prev.filter((t) => t.id !== id));
+      return;
+    }
     let restored: TriageCase | null = null;
     try {
       restored = await undoTriageVerdict(toast.undoId);
@@ -499,6 +681,18 @@ export default function TriageScreen({
           ))}
         </select>
       </div>
+      <NewTriageCaseForm
+        pets={pets}
+        owners={owners}
+        onCreated={(t) => {
+          setQueue((prev) => sortTriageQueue([t, ...prev]));
+          setToast({
+            message: `Triage case added for ${pets.find((x) => x.id === t.petId)?.name ?? 'pet'}.`,
+            undoId: t.id,
+            created: true,
+          });
+        }}
+      />
       {awaiting === 0 ? (
         <div className={`${EMPTY_STATE} text-[15px]`}>
           <strong className="text-[var(--title)]">
