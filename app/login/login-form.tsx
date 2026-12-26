@@ -49,6 +49,7 @@ export function LoginForm() {
   }
 
   return (
+    <>
     <form
       onSubmit={(e) => void submit(e)}
       className="login-form"
@@ -63,7 +64,6 @@ export function LoginForm() {
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          placeholder="you@carepaws.test"
           className="control"
         />
       </label>
@@ -79,11 +79,6 @@ export function LoginForm() {
           className="control"
         />
       </label>
-      {error ? (
-        <p className="login-error" role="alert">
-          {error}
-        </p>
-      ) : null}
       {TURNSTILE_SITE_KEY ? (
         <TurnstileWidget
           siteKey={TURNSTILE_SITE_KEY}
@@ -102,8 +97,14 @@ export function LoginForm() {
         className="primary pressable"
         aria-label="Sign in"
       >
-        {busy ? 'Signing in…' : 'Sign in'}
+        {busy ? 'Signing in…' : 'Open workspace'}
       </button>
     </form>
+    {/* HTML order: form, then .login-error (min-height 18 reserved),
+        then .login-hint in the page. */}
+    <p className="login-error" role="alert" aria-live="polite">
+      {error}
+    </p>
+    </>
   );
 }
