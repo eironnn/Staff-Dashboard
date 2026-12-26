@@ -43,10 +43,10 @@ import {
   RowList,
   SecondaryButton,
   SectionHeader,
-  SoftCard,
   PetPhoto,
 } from '@/components/ui';
 import { UndoToast } from '@/components/UndoToast';
+import { CARD_PAD, HERO_TITLE, REQUEST_CARD } from '@/components/ui/html';
 
 const TYPES: { id: ReminderType; label: string; template: (pet: string) => string }[] = [
   { id: 'vaccine', label: 'Vaccination due', template: (pet) => `Hi! This is a friendly reminder that ${pet}'s vaccination is due. Reply here to book a slot.` },
@@ -54,7 +54,7 @@ const TYPES: { id: ReminderType; label: string; template: (pet: string) => strin
   { id: 'grooming', label: 'Grooming reminder', template: (pet) => `Hi! ${pet} is due for a grooming session — shall we book one in?` },
 ];
 
-const fieldBox = { background: 'var(--field-bg)', borderRadius: 14 } as const;
+const fieldBox = { background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 } as const;
 
 function ReminderRow({
   r,
@@ -77,7 +77,7 @@ function ReminderRow({
           {r.status === 'pending' ? (
             <SecondaryButton label="Send" icon="send" compact onClick={() => onSend(r)} />
           ) : (
-            <span className="t-footnote-emph shrink-0" style={{ color: 'var(--success)' }}>
+            <span className="t-footnote-emph shrink-0" style={{ color: 'var(--green)' }}>
               Sent
             </span>
           )}
@@ -86,13 +86,52 @@ function ReminderRow({
             aria-label={`Delete reminder ${r.label}`}
             onClick={() => onDelete(r)}
             className="pressable inline-flex min-h-[44px] min-w-[44px] items-center justify-center"
-            style={{ color: 'var(--destructive)' }}
+            style={{ color: 'var(--red)' }}
           >
             <Icon name="trash" size={18} />
           </button>
         </span>
       }
     />
+  );
+}
+
+// HTML .reminder-card: pad 11, radius 12, pet tile 30, 11px title, 9px meta.
+function ReminderBoardCard({
+  r,
+  onSend,
+  onDelete,
+}: {
+  r: Reminder;
+  onSend: (r: Reminder) => void;
+  onDelete: (r: Reminder) => void;
+}) {
+  const pet = getPet(r.petId) ?? (r.petName ? { name: r.petName, photoUrl: undefined } : undefined);
+  return (
+    <div className="rounded-[12px] border border-[var(--line)] bg-[var(--card)] p-[11px]">
+      <div className="flex items-center gap-[9px]">
+        <PetPhoto name={pet?.name ?? 'Pet'} photoUrl={pet?.photoUrl} size={30} radius={9} decorative />
+        <strong className="min-w-0 flex-1 truncate text-[11px] text-[var(--title)]">
+          {pet?.name ?? 'Unknown pet'}
+        </strong>
+      </div>
+      <strong className="mt-2 block text-[11px] leading-[1.35] text-[var(--title)]">{r.label}</strong>
+      <span className="mt-[3px] block text-[10px] text-[var(--muted)]">
+        Due {formatDate(r.dueAt)}{r.source ? ` · ${r.source}` : ''}
+      </span>
+      <div className="mt-2 flex flex-wrap items-center gap-[7px]">
+        <SecondaryButton label="Send" icon="send" compact onClick={() => onSend(r)} />
+        <button
+          type="button"
+          aria-label={`Delete reminder ${r.label}`}
+          onClick={() => onDelete(r)}
+          className="pressable inline-flex min-h-[44px] min-w-[44px] items-center justify-center"
+          style={{ color: 'var(--red)' }}
+        >
+          <Icon name="trash" size={18} />
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -148,11 +187,11 @@ function TemplateCard({
   }
 
   return (
-    <SoftCard>
+    <div className={`${REQUEST_CARD}`}>
       {editing ? (
         <div className="flex flex-col gap-3">
           <div>
-            <label className="t-footnote" htmlFor={`tm-name-${t.id}`}>
+            <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`tm-name-${t.id}`}>
               Name
             </label>
             <input
@@ -165,7 +204,7 @@ function TemplateCard({
           </div>
           <div className="flex gap-3">
             <div className="min-w-0 flex-1">
-              <label className="t-footnote" htmlFor={`tm-channel-${t.id}`}>
+              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`tm-channel-${t.id}`}>
                 Channel
               </label>
               <select
@@ -183,7 +222,7 @@ function TemplateCard({
               </select>
             </div>
             <div className="min-w-0 flex-1">
-              <label className="t-footnote" htmlFor={`tm-cat-${t.id}`}>
+              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`tm-cat-${t.id}`}>
                 Category
               </label>
               <select
@@ -202,7 +241,7 @@ function TemplateCard({
             </div>
           </div>
           <div>
-            <label className="t-footnote" htmlFor={`tm-body-${t.id}`}>
+            <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`tm-body-${t.id}`}>
               Message — use {'{{petName}}'}, {'{{ownerName}}'}, {'{{date}}'}
             </label>
             <textarea
@@ -215,7 +254,7 @@ function TemplateCard({
             />
           </div>
           {error ? (
-            <p className="t-body" role="alert" style={{ color: 'var(--destructive)' }}>
+            <p className="t-body" role="alert" style={{ color: 'var(--red)' }}>
               {error}
             </p>
           ) : null}
@@ -233,7 +272,7 @@ function TemplateCard({
             </div>
             <Chip label={TEMPLATE_CHANNEL_LABEL[t.channel]} compact icon="send" />
           </div>
-          <p className="t-body mt-2 px-4 py-3" style={{ background: 'var(--field-bg)', borderRadius: 14 }}>
+          <p className="mt-2 rounded-[16px] border border-[var(--line)] px-[15px] py-3 text-[12px] leading-[1.55] text-[var(--muted)]" style={{ background: 'linear-gradient(160deg, var(--field), color-mix(in srgb, var(--brand-soft) 60%, var(--field)))' }}>
             {filled ?? t.body}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -243,7 +282,7 @@ function TemplateCard({
               aria-label={`Edit template ${t.name}`}
               onClick={() => setEditing(true)}
               className="pressable inline-flex min-h-[44px] min-w-[44px] items-center justify-center"
-              style={{ color: 'var(--terracotta-text)' }}
+              style={{ color: 'var(--brand-strong)' }}
             >
               <Icon name="pencil" size={18} />
             </button>
@@ -252,14 +291,14 @@ function TemplateCard({
               aria-label={`Delete template ${t.name}`}
               onClick={remove}
               className="pressable inline-flex min-h-[44px] min-w-[44px] items-center justify-center"
-              style={{ color: 'var(--destructive)' }}
+              style={{ color: 'var(--red)' }}
             >
               <Icon name="trash" size={18} />
             </button>
           </div>
         </>
       )}
-    </SoftCard>
+    </div>
   );
 }
 
@@ -296,10 +335,10 @@ function NewTemplateForm({ onCreated }: { onCreated: (t: MessageTemplate) => voi
   }
 
   return (
-    <SoftCard>
+    <div className={`${REQUEST_CARD}`}>
       <div className="flex flex-col gap-3">
         <div>
-          <label className="t-footnote" htmlFor="nt-name">
+          <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="nt-name">
             Name
           </label>
           <input
@@ -312,7 +351,7 @@ function NewTemplateForm({ onCreated }: { onCreated: (t: MessageTemplate) => voi
         </div>
         <div className="flex gap-3">
           <div className="min-w-0 flex-1">
-            <label className="t-footnote" htmlFor="nt-channel">
+            <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="nt-channel">
               Channel
             </label>
             <select
@@ -330,7 +369,7 @@ function NewTemplateForm({ onCreated }: { onCreated: (t: MessageTemplate) => voi
             </select>
           </div>
           <div className="min-w-0 flex-1">
-            <label className="t-footnote" htmlFor="nt-cat">
+            <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="nt-cat">
               Category
             </label>
             <select
@@ -349,7 +388,7 @@ function NewTemplateForm({ onCreated }: { onCreated: (t: MessageTemplate) => voi
           </div>
         </div>
         <div>
-          <label className="t-footnote" htmlFor="nt-body">
+          <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="nt-body">
             Message — use {'{{petName}}'}, {'{{ownerName}}'}, {'{{date}}'}
           </label>
           <textarea
@@ -362,7 +401,7 @@ function NewTemplateForm({ onCreated }: { onCreated: (t: MessageTemplate) => voi
           />
         </div>
         {error ? (
-          <p className="t-body" role="alert" style={{ color: 'var(--destructive)' }}>
+          <p className="t-body" role="alert" style={{ color: 'var(--red)' }}>
             {error}
           </p>
         ) : null}
@@ -371,7 +410,7 @@ function NewTemplateForm({ onCreated }: { onCreated: (t: MessageTemplate) => voi
           <SecondaryButton label="Cancel" compact disabled={busy} onClick={() => setOpen(false)} />
         </div>
       </div>
-    </SoftCard>
+    </div>
   );
 }
 
@@ -510,8 +549,8 @@ export default function RemindersScreen({
 
   return (
     <>
-      <h1 className="t-large-title pb-2 pt-6">Reminders</h1>
-      <p className="t-body pb-2" style={{ color: 'var(--ink-soft)' }}>
+      <h1 className={`${HERO_TITLE} pt-6`}>Reminders</h1>
+      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
         What to do: check what is due — vaccines and checkups first — pick a
         message template, then send. Reminders send right away — from here
         or a pet&apos;s profile — and land in the Sent list. Reminders are
@@ -521,16 +560,41 @@ export default function RemindersScreen({
       {pending.length > 0 ? (
         <>
           <SectionHeader title={`Pending (${pending.length})`} />
-          <RowList>
-            {pending.map((r) => (
-              <ReminderRow key={r.id} r={r} onSend={doSend} onDelete={doDelete} />
-            ))}
-          </RowList>
+          {/* HTML .reminder-board: category columns (live types only —
+              no medication type exists in the data model). */}
+          <div className="grid grid-cols-1 items-start gap-3 min-[621px]:grid-cols-2 min-[1100px]:grid-cols-3">
+            {(['vaccine', 'checkup', 'grooming'] as ReminderType[]).map((type) => {
+              const inColumn = pending.filter((r) => r.type === type);
+              return (
+                <section
+                  key={type}
+                  aria-label={`${REMINDER_TYPE_LABEL[type]} reminders`}
+                  className="rounded-[16px] border border-[var(--line)] p-[14px] shadow-[var(--glass-sheen)] [backdrop-filter:var(--glass-blur)]"
+                  style={{ background: 'color-mix(in srgb, var(--card) 70%, var(--bg))' }}
+                >
+                  <h2 className="text-[14px] font-[750] leading-[1.2] tracking-[-.018em] text-[var(--title)]">
+                    {REMINDER_TYPE_LABEL[type]}{' '}
+                    <span className="text-[10px] font-[650] text-[var(--taupe)]">
+                      {inColumn.length} due
+                    </span>
+                  </h2>
+                  <div className="mt-3 grid gap-[10px]">
+                    {inColumn.map((r) => (
+                      <ReminderBoardCard key={r.id} r={r} onSend={doSend} onDelete={doDelete} />
+                    ))}
+                    {inColumn.length === 0 ? (
+                      <p className="text-[11px] text-[var(--muted)]">Nothing due.</p>
+                    ) : null}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
         </>
       ) : null}
 
       <SectionHeader title="Message templates" icon="chat" />
-      <p className="t-footnote pb-2" style={{ color: 'var(--ink-soft)' }}>
+      <p className="t-footnote pb-2" style={{ color: 'var(--muted)' }}>
         Two-way SMS/push templates. Messages are recorded in the system. “Use
         template” prefills the composer below.
       </p>
@@ -552,7 +616,7 @@ export default function RemindersScreen({
           ))}
         </select>
       </div>
-      <div className="flex flex-col gap-3">
+      <div className="grid grid-cols-1 items-start gap-[17px] min-[900px]:grid-cols-2">
         {templates.map((t) => (
           <TemplateCard
             key={t.id}
@@ -574,7 +638,7 @@ export default function RemindersScreen({
       <div id="reminder-composer" className="scroll-mt-24">
         <SectionHeader title="New reminder" />
       </div>
-      <SoftCard>
+      <div className={`${CARD_PAD}`}>
         <div className="flex flex-col gap-3">
           {template ? (
             <div className="flex flex-wrap items-center gap-2">
@@ -583,7 +647,7 @@ export default function RemindersScreen({
                 type="button"
                 onClick={() => setTemplateId(null)}
                 className="pressable t-footnote min-h-[44px] min-w-[44px] px-1 font-semibold underline"
-                style={{ color: 'var(--terracotta-text)' }}
+                style={{ color: 'var(--brand-strong)' }}
               >
                 Clear
               </button>
@@ -640,18 +704,18 @@ export default function RemindersScreen({
           </div>
           <div>
             <p className="t-footnote pb-1">Preview</p>
-            <p className="t-body px-4 py-3" style={{ background: 'var(--field-bg)', borderRadius: 14 }}>
+            <p className="rounded-[16px] border border-[var(--line)] px-[15px] py-3 text-[12px] leading-[1.55] text-[var(--muted)]" style={{ background: 'linear-gradient(160deg, var(--field), color-mix(in srgb, var(--brand-soft) 60%, var(--field)))' }}>
               {preview}
             </p>
           </div>
           {error ? (
-            <p className="t-body" role="alert" style={{ color: 'var(--destructive)' }}>
+            <p className="t-body" role="alert" style={{ color: 'var(--red)' }}>
               {error}
             </p>
           ) : null}
           <PrimaryButton label="Send reminder" icon="send" compact onClick={doSet} disabled={busy || !pet} />
         </div>
-      </SoftCard>
+      </div>
 
       {sent.length > 0 ? (
         <>

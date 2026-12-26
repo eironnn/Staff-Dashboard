@@ -9,69 +9,75 @@ import {
   type OrderStatus,
   type Urgency,
 } from '@/lib/data';
+import { BADGE, BADGE_TONE, type BadgeTone } from './html';
 
-// StatusBadge / UrgencyBadge — status as TEXT, never color alone.
-// Urgency pairs a text label with a colored border; the label carries meaning.
-const URGENCY_STYLE: Record<Urgency, { border: string; color: string }> = {
-  low: { border: 'var(--taupe)', color: 'var(--text-secondary)' },
-  moderate: { border: 'var(--amber)', color: 'var(--espresso)' },
-  high: { border: 'var(--terracotta)', color: 'var(--terracotta-deep)' },
-  urgent: { border: 'var(--destructive)', color: 'var(--destructive)' },
+// StatusBadge / UrgencyBadge — exact-HTML .badge: pill, 10px/850,
+// padding 6/9, 6px currentColor dot, tone = green/amber/blue/red
+// surface pair. Status stays TEXT, never color alone.
+function Badge({ tone, label, outline = false }: { tone: BadgeTone; label: string; outline?: boolean }) {
+  return (
+    <span
+      className={`${BADGE} ${BADGE_TONE[tone]}`}
+      style={outline ? { border: '1px solid currentColor', background: 'transparent' } : undefined}
+    >
+      <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+      <span className="min-w-0">{label}</span>
+    </span>
+  );
+}
+
+// HTML triage: moderate = amber, high = red, urgent = red outline
+// (.urgent-triage .badge.red). Low reads green.
+const URGENCY_TONE: Record<Urgency, BadgeTone> = {
+  low: 'green',
+  moderate: 'amber',
+  high: 'red',
+  urgent: 'red',
 };
 
 export function UrgencyBadge({ urgency }: { urgency: Urgency }) {
-  const s = URGENCY_STYLE[urgency];
   return (
-    <span
-      className="chip max-w-full text-center"
-      style={{ borderColor: s.border, color: s.color }}
-    >
-      {URGENCY_LABEL[urgency]} urgency
-    </span>
+    <Badge
+      tone={URGENCY_TONE[urgency]}
+      label={`${URGENCY_LABEL[urgency]} urgency`}
+      outline={urgency === 'urgent'}
+    />
   );
 }
 
-const APPT_TONE: Record<ApptStatus, string> = {
-  confirmed: 'var(--espresso)',
-  requestPending: 'var(--terracotta-deep)',
-  booked: 'var(--espresso)',
-  beingGroomed: 'var(--espresso)',
-  readyForPickup: 'var(--terracotta-deep)',
-  completed: 'var(--text-secondary)',
-  cancelled: 'var(--destructive)',
+// HTML schedule: confirmed/completed = green, in-progress = blue,
+// awaiting action (request / pickup) = amber, cancelled = red.
+const APPT_TONE: Record<ApptStatus, BadgeTone> = {
+  confirmed: 'green',
+  requestPending: 'amber',
+  booked: 'green',
+  beingGroomed: 'blue',
+  readyForPickup: 'amber',
+  completed: 'green',
+  cancelled: 'red',
 };
 
 export function ApptStatusBadge({ status }: { status: ApptStatus }) {
-  return (
-    <span className="chip" style={{ color: APPT_TONE[status] }}>
-      <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: 'currentColor' }} />
-      {APPT_STATUS_LABEL[status]}
-    </span>
-  );
+  return <Badge tone={APPT_TONE[status]} label={APPT_STATUS_LABEL[status]} />;
 }
 
-const ORDER_TONE: Record<OrderStatus, string> = {
-  pendingPayment: 'var(--terracotta-deep)',
-  paid: 'var(--espresso)',
-  preparing: 'var(--terracotta-deep)',
-  readyForPickup: 'var(--terracotta-deep)',
-  pickedUp: 'var(--text-secondary)',
-  cancelled: 'var(--destructive)',
+const ORDER_TONE: Record<OrderStatus, BadgeTone> = {
+  pendingPayment: 'amber',
+  paid: 'green',
+  preparing: 'blue',
+  readyForPickup: 'amber',
+  pickedUp: 'green',
+  cancelled: 'red',
 };
 
 export function OrderStatusBadge({ status }: { status: OrderStatus }) {
-  return (
-    <span className="chip" style={{ color: ORDER_TONE[status] }}>
-      <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: 'currentColor' }} />
-      {ORDER_STATUS_LABEL[status]}
-    </span>
-  );
+  return <Badge tone={ORDER_TONE[status]} label={ORDER_STATUS_LABEL[status]} />;
 }
 
-const ANNOUNCEMENT_TONE: Record<AnnouncementStatus, string> = {
-  draft: 'var(--text-secondary)',
-  scheduled: 'var(--terracotta-deep)',
-  sent: 'var(--espresso)',
+const ANNOUNCEMENT_TONE: Record<AnnouncementStatus, BadgeTone> = {
+  draft: 'amber',
+  scheduled: 'blue',
+  sent: 'green',
 };
 
 const ANNOUNCEMENT_LABEL: Record<AnnouncementStatus, string> = {
@@ -82,30 +88,16 @@ const ANNOUNCEMENT_LABEL: Record<AnnouncementStatus, string> = {
 
 /** Announcement status as text + color (never color alone). */
 export function AnnouncementStatusBadge({ status }: { status: AnnouncementStatus }) {
-  return (
-    <span
-      className="chip shrink-0"
-      style={{ color: ANNOUNCEMENT_TONE[status], border: `1.5px solid ${ANNOUNCEMENT_TONE[status]}` }}
-    >
-      {ANNOUNCEMENT_LABEL[status]}
-    </span>
-  );
+  return <Badge tone={ANNOUNCEMENT_TONE[status]} label={ANNOUNCEMENT_LABEL[status]} />;
 }
 
-const INVOICE_TONE: Record<InvoiceStatus, string> = {
-  paid: 'var(--espresso)',
-  unpaid: 'var(--terracotta-deep)',
-  overdue: 'var(--destructive)',
+const INVOICE_TONE: Record<InvoiceStatus, BadgeTone> = {
+  paid: 'green',
+  unpaid: 'amber',
+  overdue: 'red',
 };
 
 /** Invoice status as text + color (never color alone). */
 export function InvoiceStatusBadge({ status }: { status: InvoiceStatus }) {
-  return (
-    <span
-      className="chip shrink-0"
-      style={{ color: INVOICE_TONE[status], border: `1.5px solid ${INVOICE_TONE[status]}` }}
-    >
-      {INVOICE_STATUS_LABEL[status]}
-    </span>
-  );
+  return <Badge tone={INVOICE_TONE[status]} label={INVOICE_STATUS_LABEL[status]} />;
 }

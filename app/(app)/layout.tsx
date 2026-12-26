@@ -1,4 +1,4 @@
-import { BottomNav, SideNav, TopBar } from '@/components/nav';
+import { BottomNav, DesktopTopBar, SideNav, TopBar } from '@/components/nav';
 import { UndoProvider } from '@/components/UndoProvider';
 import { getCurrentDemoUser } from '@/lib/session';
 import { unreadNotificationCount, visibleNav } from '@/lib/access';
@@ -12,6 +12,9 @@ import { getLastChange } from '@/lib/data';
 // (Plain `await connection()` does not satisfy the build validation here;
 // the auth-with-cache-components guide sanctions `instant = false` for
 // session-reading segments.)
+// Layout is the HTML .app grid: 248px glass sidebar + .main column with
+// the sticky glass topbar inside it; below lg the sidebar swaps for the
+// mobile header bar + bottom nav (existing breakpoint behavior).
 export const instant = false;
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -28,11 +31,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const lastChange = getLastChange();
   return (
     <UndoProvider initialLast={lastChange ? { label: lastChange.label } : null}>
-      <div className="flex min-h-dvh">
-        <SideNav user={user} unreadCount={unread} searchEntries={searchEntries} navItems={navItems} />
-        <div className="min-w-0 flex-1">
+      <div className="min-h-dvh lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
+        <SideNav user={user} unreadCount={unread} navItems={navItems} />
+        <div className="min-w-0">
           <TopBar user={user} unreadCount={unread} searchEntries={searchEntries} />
-          <main className="mx-auto w-full min-w-0 max-w-[1560px] px-4 pb-32 pt-6 min-[480px]:px-5 lg:px-12 lg:pb-16 lg:pt-10">
+          <main className="cp-main">
+            <DesktopTopBar unreadCount={unread} searchEntries={searchEntries} />
             {children}
           </main>
         </div>

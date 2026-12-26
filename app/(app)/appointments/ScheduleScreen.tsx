@@ -6,7 +6,9 @@ import {
   APPT_STATUS_LABEL,
   RECURRING_FREQUENCY_LABEL,
   WEEKDAY_LABEL,
+  formatDate,
   formatDateTime,
+  formatTime,
   getPet,
   getService,
   getStaffMember,
@@ -19,15 +21,31 @@ import { confirmBooking, declineBooking, pauseRecurring, resumeRecurring } from 
 import {
   ApptStatusBadge,
   Chip,
-  DataRow,
   FadeIn,
   FilterPill,
   PrimaryButton,
-  RowList,
   SecondaryButton,
-  SectionHeader,
   PetPhoto,
 } from '@/components/ui';
+import {
+  BADGE,
+  BADGE_TONE,
+  CARD,
+  CARD_PAD,
+  CONTROL,
+  EMPTY_STATE,
+  FIELD,
+  HERO,
+  HERO_SUB,
+  HERO_TITLE,
+  REQUEST_CARD,
+  SECTION_HEAD,
+  SECTION_SUB,
+  SECTION_TITLE,
+  SEGMENTED,
+  SNAPSHOT,
+  TOOLBAR,
+} from '@/components/ui/html';
 import { UndoToast } from '@/components/UndoToast';
 import { undoBookingDecision } from '@/lib/actions';
 
@@ -35,6 +53,7 @@ type Filter = 'all' | 'upcoming' | 'past' | 'requests';
 
 const ACTIVE = new Set(['confirmed', 'requestPending', 'booked', 'beingGroomed', 'readyForPickup']);
 
+/** .schedule-row: time column, pet tile, who/service/detail, badge. */
 function apptRow(a: Appointment) {
   const pet = getPet(a.petId) ?? (a.petName ? { name: a.petName, photoUrl: a.petPhotoUrl, petCode: a.petCode ?? '' } : undefined);
   const svc = a.serviceName
@@ -42,22 +61,32 @@ function apptRow(a: Appointment) {
     : getService(a.serviceId);
   const stf = { name: a.staffName ?? getStaffMember(a.staffId).name };
   return (
-    <DataRow
+    <div
       key={a.id}
-      leading={<PetPhoto name={pet?.name ?? svc.name} photoUrl={pet?.photoUrl} decorative />}
-      title={pet ? pet.name : svc.name}
-      subtitle={`${svc.name} · ${formatDateTime(a.start)} · ${svc.durationMinutes} min · ${stf.name}`}
-      label={`${APPT_STATUS_LABEL[a.status]}: ${pet?.name} ${svc.name}`}
-      trailing={
-        <span className="flex shrink-0 flex-col items-end gap-1">
-          <span className="t-headline">{peso(a.price)}</span>
-          <span className="flex flex-col items-end gap-1 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-1.5">
-            {a.recurringRuleId ? <Chip label="Recurring" compact icon="refresh" /> : null}
-            <ApptStatusBadge status={a.status} />
-          </span>
+      aria-label={`${APPT_STATUS_LABEL[a.status]}: ${pet?.name} ${svc.name}`}
+      className="grid grid-cols-[53px_34px_minmax(0,1fr)] items-center gap-[14px] border-b border-[var(--line)] p-[14px] last:border-b-0 min-[621px]:grid-cols-[70px_36px_minmax(0,1fr)_auto]"
+    >
+      <div className="text-[11px] font-[820] text-[var(--text,var(--ink))]">
+        {formatTime(a.start)}
+        <span className="mt-[2px] block text-[9px] font-[650] text-[var(--taupe)]">
+          {formatDate(a.start)} · {svc.durationMinutes} min
         </span>
-      }
-    />
+      </div>
+      <PetPhoto name={pet?.name ?? svc.name} photoUrl={pet?.photoUrl} size={36} radius={11} decorative />
+      <div className="min-w-0">
+        <strong className="block truncate text-[12px] font-[800] text-[var(--title,var(--ink))]">
+          {pet ? pet.name : svc.name}
+        </strong>
+        <span className="mt-px block text-[11px] font-[720] text-[var(--text,var(--ink))] [overflow-wrap:anywhere]">
+          {svc.name} · {peso(a.price)}
+        </span>
+        <span className="mt-[3px] block truncate text-[10px] text-[var(--muted)]">{stf.name}</span>
+      </div>
+      <span className="col-start-3 flex flex-wrap items-center gap-1.5 justify-self-start min-[621px]:col-start-auto min-[621px]:justify-self-end">
+        {a.recurringRuleId ? <Chip label="Recurring" compact icon="refresh" /> : null}
+        <ApptStatusBadge status={a.status} />
+      </span>
+    </div>
   );
 }
 
@@ -108,67 +137,77 @@ function RequestRow({
   }
 
   return (
-    <div key={a.id} className="py-1">
-      <DataRow
-        leading={<PetPhoto name={pet?.name ?? svc.name} photoUrl={pet?.photoUrl} decorative />}
-        title={pet ? pet.name : svc.name}
-        subtitle={`${svc.name} · ${formatDateTime(a.start)} · ${svc.durationMinutes} min · ${stf.name}`}
-        label={`Booking request: ${pet?.name} ${svc.name}`}
-        trailing={
-          <span className="flex shrink-0 flex-col items-end gap-1 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-2">
-            {pet ? <Chip label={pet.petCode} compact /> : null}
-            <ApptStatusBadge status={a.status} />
-          </span>
-        }
-      />
-      <div className="px-4 min-[560px]:px-12 pb-1">
-        {a.sickPet ? (
-          <p className="t-body pb-1" style={{ color: 'var(--destructive)' }}>
-            Sick-pet request — needs staff confirmation
-          </p>
-        ) : null}
+    <article key={a.id} className={REQUEST_CARD} aria-label={`Booking request: ${pet?.name} ${svc.name}`}>
+      <div className="grid grid-cols-1 items-center gap-[18px] min-[861px]:grid-cols-[minmax(170px,.7fr)_minmax(0,1.4fr)_auto]">
+        <div className="flex min-w-0 items-start gap-[10px]">
+          <PetPhoto name={pet?.name ?? svc.name} photoUrl={pet?.photoUrl} size={36} radius={11} decorative />
+          <div className="min-w-0">
+            <h3 className="m-0 text-[15px] font-[700] leading-[1.25] text-[var(--title,var(--ink))] [overflow-wrap:anywhere]">
+              {pet ? pet.name : svc.name} · {svc.name}
+            </h3>
+            <p className="mb-0 mt-[7px] text-[11px] text-[var(--muted)]">
+              Requested {formatDateTime(a.start)} · {svc.durationMinutes} min · {stf.name}
+            </p>
+            <span className="mt-2 flex flex-wrap gap-1.5">
+              {pet ? <Chip label={pet.petCode} compact /> : null}
+              <ApptStatusBadge status={a.status} />
+              {a.sickPet ? (
+                <span className={`${BADGE} ${BADGE_TONE.red}`}>Sick-pet request — needs staff confirmation</span>
+              ) : null}
+            </span>
+          </div>
+        </div>
         {a.triageSummary ? (
-          <p className="t-body pb-2" style={{ color: 'var(--ink-soft)' }}>
-            Triage: {a.triageSummary}
-          </p>
-        ) : null}
-        {error ? (
-          <p className="t-body pb-2" role="alert" style={{ color: 'var(--destructive)' }}>
-            {error}
-          </p>
-        ) : null}
-        {!canDecide ? (
-          <p className="t-body pb-1" style={{ color: 'var(--ink-soft)' }}>
-            Clinical booking — the doctor or admin decides this one.
-          </p>
-        ) : declining ? (
-          <div className="flex flex-col gap-2">
-            <div
-              className="flex min-h-[48px] items-center px-4"
-              style={{ background: 'var(--field-bg)', borderRadius: 14 }}
-            >
-              <input
-                type="text"
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder="Reason for declining (optional)"
-                aria-label="Reason for declining this booking"
-                className="t-body w-full bg-transparent py-3 outline-none placeholder:text-[var(--taupe)]"
-              />
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <PrimaryButton destructive label="Decline booking" compact onClick={doDecline} disabled={busy} />
-              <SecondaryButton label="Cancel" compact onClick={() => setDeclining(false)} disabled={busy} />
-            </div>
+          <div className="rounded-[11px] bg-[var(--field,var(--field-bg))] px-3 py-[10px]">
+            <strong className="text-[12px] text-[var(--title,var(--ink))]">Triage summary</strong>
+            <p className="mb-0 mt-[7px] text-[11px] text-[var(--muted)] [overflow-wrap:anywhere]">{a.triageSummary}</p>
           </div>
         ) : (
-          <div className="flex flex-wrap gap-2">
-            <PrimaryButton label="Confirm" compact onClick={doConfirm} disabled={busy} />
-            <SecondaryButton label="Decline" compact onClick={() => setDeclining(true)} disabled={busy} />
+          <div className="rounded-[11px] bg-[var(--field,var(--field-bg))] px-3 py-[10px]">
+            <strong className="text-[12px] text-[var(--title,var(--ink))]">Service note</strong>
+            <p className="mb-0 mt-[7px] text-[11px] text-[var(--muted)]">
+              {svc.name} with {stf.name} · {peso(a.price)}
+            </p>
           </div>
         )}
+        <div className="flex flex-wrap gap-[7px] min-[861px]:justify-end">
+          {!canDecide ? (
+            <p className="m-0 text-[11px] text-[var(--muted)]">
+              Clinical booking — the doctor or admin decides this one.
+            </p>
+          ) : declining ? null : (
+            <>
+              <PrimaryButton label="Confirm" compact onClick={doConfirm} disabled={busy} />
+              <SecondaryButton label="Decline" compact onClick={() => setDeclining(true)} disabled={busy} />
+            </>
+          )}
+        </div>
       </div>
-    </div>
+      {error ? (
+        <p className="mb-0 mt-3 text-[12px] font-[700] text-[var(--red,var(--destructive))]" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {canDecide && declining ? (
+        <div className="mt-3 flex flex-col gap-2 border-t border-[var(--line)] pt-3 min-[621px]:flex-row min-[621px]:items-end">
+          <label className={`${FIELD} flex-1`}>
+            Reason for declining
+            <input
+              type="text"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Add a clear reason for the family (optional)"
+              aria-label="Reason for declining this booking"
+              className={CONTROL}
+            />
+          </label>
+          <div className="flex flex-wrap gap-[7px]">
+            <PrimaryButton destructive label="Decline booking" compact onClick={doDecline} disabled={busy} />
+            <SecondaryButton label="Cancel" compact onClick={() => setDeclining(false)} disabled={busy} />
+          </div>
+        </div>
+      ) : null}
+    </article>
   );
 }
 
@@ -229,32 +268,34 @@ function RecurringRuleRow({
     }
   }
 
-  const statusColor = active ? 'var(--success)' : 'var(--text-secondary)';
-
   return (
-    <div className="py-1">
-      <DataRow
-        icon="refresh"
-        title={rule.label}
-        subtitle={`${WEEKDAY_LABEL[rule.weekday]}s · ${clockLabel(rule.time)} · ${RECURRING_FREQUENCY_LABEL[rule.frequency]} · ${svc.name} · ${stf.name} · ${pet?.name ?? ''}`}
-        label={`Recurring rule: ${rule.label} for ${pet?.name}, ${rule.status}`}
-        trailing={
-          <span className="flex shrink-0 flex-col items-end gap-1 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-2">
-            <span
-              className="inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[12px] font-semibold"
-              style={{ color: statusColor, border: `1.5px solid ${statusColor}` }}
-            >
-              {active ? 'Active' : 'Paused'}
-            </span>
-          </span>
-        }
-      />
-      <div className="px-4 min-[560px]:px-12 pb-1">
+    <div
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[10px] border-b border-[var(--line)] py-[10px] last:border-b-0"
+      aria-label={`Recurring rule: ${rule.label} for ${pet?.name}, ${rule.status}`}
+    >
+      <div className="min-w-0">
+        <strong className="block text-[11.5px] font-[800] text-[var(--title,var(--ink))] [overflow-wrap:anywhere]">
+          {rule.label}
+        </strong>
+        <span className="mt-[2px] block text-[10px] text-[var(--muted)] [overflow-wrap:anywhere]">
+          {WEEKDAY_LABEL[rule.weekday]}s · {clockLabel(rule.time)} · {RECURRING_FREQUENCY_LABEL[rule.frequency]} · {svc.name} · {stf.name} · {pet?.name ?? ''}
+        </span>
         {error ? (
-          <p className="t-body pb-2" role="alert" style={{ color: 'var(--destructive)' }}>
+          <p className="mb-0 mt-2 text-[12px] font-[700] text-[var(--red,var(--destructive))]" role="alert">
             {error}
           </p>
         ) : null}
+        {!canDecide ? (
+          <p className="mb-0 mt-2 text-[11px] text-[var(--muted)]">
+            Clinical schedule — the doctor or admin manages this one.
+          </p>
+        ) : null}
+      </div>
+      <span className="flex shrink-0 flex-col items-end gap-2">
+        <span className={`${BADGE} ${active ? BADGE_TONE.green : BADGE_TONE.amber}`}>
+          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+          {active ? 'Active' : 'Paused'}
+        </span>
         {canDecide ? (
           <SecondaryButton
             label={active ? 'Pause' : 'Resume'}
@@ -263,12 +304,8 @@ function RecurringRuleRow({
             onClick={toggle}
             disabled={busy}
           />
-        ) : (
-          <p className="t-body pb-1" style={{ color: 'var(--ink-soft)' }}>
-            Clinical schedule — the doctor or admin manages this one.
-          </p>
-        )}
-      </div>
+        ) : null}
+      </span>
     </div>
   );
 }
@@ -385,28 +422,39 @@ export default function ScheduleScreen({
 
   return (
     <>
-      <h1 className="t-large-title pb-2 pt-6">Appointments</h1>
-      <div className="flex flex-wrap gap-2 pb-2 pt-2" role="group" aria-label="Filter appointments">
-        <FilterPill label="All" selected={filter === 'all'} onSelect={() => setFilter('all')} />
-        <FilterPill label="Upcoming" selected={filter === 'upcoming'} onSelect={() => setFilter('upcoming')} />
-        <FilterPill label="Past" selected={filter === 'past'} onSelect={() => setFilter('past')} />
-        <FilterPill
-          label={`Requests${requests.length > 0 ? ` (${requests.length})` : ''}`}
-          selected={filter === 'requests'}
-          onSelect={() => setFilter('requests')}
-        />
+      <div className={HERO}>
+        <div>
+          <h1 className={HERO_TITLE}>Appointments</h1>
+          <p className={HERO_SUB}>
+            Start with Requests — those families are waiting for an answer. Then work through today in time order.
+          </p>
+        </div>
+        <span className={SNAPSHOT}>{upcoming.length} upcoming · {requests.length} requests waiting</span>
+      </div>
+      <div className={TOOLBAR}>
+        <div className={SEGMENTED} role="group" aria-label="Filter appointments">
+          <FilterPill label="All" selected={filter === 'all'} onSelect={() => setFilter('all')} />
+          <FilterPill label="Upcoming" selected={filter === 'upcoming'} onSelect={() => setFilter('upcoming')} />
+          <FilterPill label="Past" selected={filter === 'past'} onSelect={() => setFilter('past')} />
+          <FilterPill
+            label={`Requests${requests.length > 0 ? ` (${requests.length})` : ''}`}
+            selected={filter === 'requests'}
+            onSelect={() => setFilter('requests')}
+          />
+        </div>
       </div>
 
       {filter === 'requests' ? (
         <>
-          <h2 className="t-title2 pb-2 pt-4">Booking requests</h2>
           {requests.length === 0 ? (
-            <p className="t-body pt-2" style={{ color: 'var(--ink-soft)' }}>
-              No booking requests waiting — the queue is clear.
-            </p>
+            <div className={EMPTY_STATE}>
+              <strong className="text-[var(--title,var(--ink))]">All booking requests are reviewed.</strong>
+              <br />
+              New appointment requests from the customer app will appear here.
+            </div>
           ) : (
             <FadeIn index={0}>
-              <RowList>
+              <div className="grid gap-[10px]">
                 {requests.map((a) => (
                   <RequestRow
                     key={a.id}
@@ -418,59 +466,87 @@ export default function ScheduleScreen({
                     onDone={handleDone}
                   />
                 ))}
-              </RowList>
+              </div>
             </FadeIn>
           )}
         </>
       ) : (
         <>
           {(filter === 'all' || filter === 'upcoming') && (
-            <>
-              <h2 className="t-title2 pb-2 pt-4">Upcoming</h2>
-              <FadeIn index={0}>
-                <RowList>{upcomingWithRecurring.map(apptRow)}</RowList>
-              </FadeIn>
-            </>
+            <FadeIn index={0}>
+              <article className={`${CARD} overflow-hidden`}>
+                <div className="px-5 pt-5">
+                  <div className={SECTION_HEAD}>
+                    <div>
+                      <h2 className={SECTION_TITLE}>Upcoming</h2>
+                      <p className={SECTION_SUB}>Confirmed visits and generated recurring occurrences, in time order</p>
+                    </div>
+                  </div>
+                </div>
+                {upcomingWithRecurring.length === 0 ? (
+                  <p className="m-0 px-5 pb-5 text-[12px] text-[var(--muted)]">No upcoming appointments.</p>
+                ) : (
+                  <div>{upcomingWithRecurring.map(apptRow)}</div>
+                )}
+              </article>
+            </FadeIn>
           )}
           {(filter === 'all' || filter === 'past') && (
-            <>
-              <h2 className="t-title2 pb-2 pt-4">Past</h2>
-              <FadeIn index={1}>
-                <RowList>
-                  {past.map((a) => (
-                    <div key={a.id}>
-                      {apptRow(a)}
-                      {a.status === 'cancelled' && decidedIds.has(a.id) ? (
-                        <div className="px-4 min-[560px]:px-12 pb-2">
-                          <SecondaryButton compact label="Bring back" onClick={() => void bringBackRequest(a.id)} />
-                        </div>
-                      ) : null}
+            <FadeIn index={1}>
+              <article className={`${CARD} mt-[17px] overflow-hidden`}>
+                <div className="px-5 pt-5">
+                  <div className={SECTION_HEAD}>
+                    <div>
+                      <h2 className={SECTION_TITLE}>Past</h2>
+                      <p className={SECTION_SUB}>Completed and cancelled visits</p>
                     </div>
-                  ))}
-                </RowList>
-              </FadeIn>
-            </>
+                  </div>
+                </div>
+                {past.length === 0 ? (
+                  <p className="m-0 px-5 pb-5 text-[12px] text-[var(--muted)]">No past appointments.</p>
+                ) : (
+                  <div>
+                    {past.map((a) => (
+                      <div key={a.id}>
+                        {apptRow(a)}
+                        {a.status === 'cancelled' && decidedIds.has(a.id) ? (
+                          <div className="border-b border-[var(--line)] px-[14px] pb-3">
+                            <SecondaryButton compact label="Bring back" onClick={() => void bringBackRequest(a.id)} />
+                          </div>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </article>
+            </FadeIn>
           )}
 
-          <SectionHeader title="Recurring" icon="refresh" />
-          <p className="t-footnote pb-2" style={{ color: 'var(--ink-soft)' }}>
-            Templates that auto-fill the schedule — pausing one stops its future visits. Occurrences are generated from the schedule.
-          </p>
           <FadeIn index={2}>
-            <RowList>
-              {rules.map((r) => (
-                <RecurringRuleRow
-                  key={r.id}
-                  rule={r}
-                  canDecide={
-                    canBookings &&
-                    (canDecideClinical || (r.serviceRole ?? getService(r.serviceId).role) === 'groomer')
-                  }
-                  onChanged={handleRuleChanged}
-                  notify={(message, undo) => setToast({ message, undo })}
-                />
-              ))}
-            </RowList>
+            <article className={`${CARD_PAD} mt-[17px]`}>
+              <div className={SECTION_HEAD}>
+                <div>
+                  <h2 className={SECTION_TITLE}>Recurring appointments</h2>
+                  <p className={SECTION_SUB}>
+                    Standing bookings that repeat on a set cadence. Templates that auto-fill the schedule — pausing one stops its future visits. Occurrences are generated from the schedule.
+                  </p>
+                </div>
+              </div>
+              <div>
+                {rules.map((r) => (
+                  <RecurringRuleRow
+                    key={r.id}
+                    rule={r}
+                    canDecide={
+                      canBookings &&
+                      (canDecideClinical || (r.serviceRole ?? getService(r.serviceId).role) === 'groomer')
+                    }
+                    onChanged={handleRuleChanged}
+                    notify={(message, undo) => setToast({ message, undo })}
+                  />
+                ))}
+              </div>
+            </article>
           </FadeIn>
         </>
       )}

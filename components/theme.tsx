@@ -69,8 +69,7 @@ export function ThemeToggle() {
       onClick={() => setAppearance(dark ? 'light' : 'dark')}
       aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
       aria-pressed={dark}
-      className="pressable flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full"
-      style={{ color: 'var(--brand)' }}
+      className="cp-icon-btn pressable"
     >
       <Icon name={dark ? 'sun' : 'moon'} size={20} />
     </button>

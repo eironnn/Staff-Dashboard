@@ -1,8 +1,8 @@
 import Link from 'next/link';
-import { SoftCard } from '@/components/ui';
 import { Icon } from '@/components/ui/icons';
 import { can } from '@/lib/access';
 import { getCurrentDemoUser } from '@/lib/session';
+import { CARD_PAD } from '@/components/ui/html';
 
 // Gate for /analytics: Staff & Groomer deep-links render a "not permitted"
 // notice card with a back-to-Overview button — never a redirect loop. The
@@ -20,15 +20,15 @@ export default async function AnalyticsLayout({
   if (!can(user.role, 'analytics')) {
     return (
       <div className="pt-6">
-        <SoftCard className="flex flex-col items-start gap-3">
+        <div className={`${CARD_PAD} flex flex-col items-start gap-3`}>
           <span
-            className="flex h-11 w-11 items-center justify-center rounded-[12px]"
-            style={{ background: 'var(--chip-bg)', color: 'var(--terracotta-deep)' }}
+            className="flex h-[38px] w-[38px] items-center justify-center rounded-[11px]"
+            style={{ background: 'var(--grad-tint)', color: 'var(--brand-strong)' }}
           >
             <Icon name="lock" size={22} />
           </span>
           <h1 className="t-title2">Not permitted</h1>
-          <p className="t-body" style={{ color: 'var(--ink-soft)' }}>
+          <p className="t-body" style={{ color: 'var(--muted)' }}>
             Analytics is for the clinic admin (Joanne) and the doctor. Your
             account does not have access.
           </p>
@@ -36,7 +36,7 @@ export default async function AnalyticsLayout({
             <Icon name="home" size={19} />
             <span>Back to Overview</span>
           </Link>
-        </SoftCard>
+        </div>
       </div>
     );
   }

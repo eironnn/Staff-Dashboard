@@ -38,10 +38,10 @@ import {
   RowList,
   SecondaryButton,
   SectionHeader,
-  SoftCard,
   StatStrip,
 } from '@/components/ui';
 import { UndoToast } from '@/components/UndoToast';
+import { CARD_PAD, HERO_TITLE } from '@/components/ui/html';
 
 // /billing — per-visit invoices (Mark paid with 8s Undo), promo codes with
 // copy buttons, refund history, and end-of-day reconciliation with a
@@ -109,13 +109,13 @@ function InvoiceRow({
         label={`Invoice ${invoice.id}: ${invoice.description}, ${peso(invoice.amount)}, ${invoice.status}`}
         trailing={
           <span className="flex flex-col items-end gap-1">
-            <span className="t-subheadline font-bold">{peso(invoice.amount)}</span>
+            <span className="text-[12px] font-[800] text-[var(--title)]">{peso(invoice.amount)}</span>
             <InvoiceStatusBadge status={invoice.status} />
           </span>
         }
       />
       {open ? (
-        <div className="px-4 pb-3">
+        <div className="px-4 pb-3 min-[560px]:px-5">
           <SecondaryButton
             compact
             label="Mark paid"
@@ -128,7 +128,7 @@ function InvoiceRow({
         </div>
       ) : null}
       {!open ? (
-        <div className="px-4 pb-3">
+        <div className="px-4 pb-3 min-[560px]:px-5">
           <SecondaryButton
             compact
             label="Undo payment"
@@ -147,7 +147,7 @@ function InvoiceRow({
             }}
           />
           {error ? (
-            <p role="alert" className="t-footnote pt-2 font-semibold" style={{ color: 'var(--destructive)' }}>
+            <p role="alert" className="t-footnote pt-2 font-semibold" style={{ color: 'var(--red)' }}>
               {error}
             </p>
           ) : null}
@@ -155,10 +155,10 @@ function InvoiceRow({
       ) : null}
       {open && confirming ? (
         <div
-          className="mx-4 mb-3 rounded-2xl p-4"
+          className="mx-4 mb-3 rounded-[11px] p-[13px]"
           role="alertdialog"
           aria-label={`Mark invoice ${invoice.id} paid`}
-          style={{ background: 'var(--field-bg)' }}
+          style={{ background: 'var(--field)', border: '1px solid var(--line)' }}
         >
           <p className="t-headline">
             Mark {peso(invoice.amount)} as paid?
@@ -174,7 +174,7 @@ function InvoiceRow({
                 className="pressable chip min-h-[44px]"
                 style={
                   method === m
-                    ? { background: 'var(--terracotta-deep)', color: 'var(--card)', borderColor: 'var(--terracotta-deep)' }
+                    ? { background: 'var(--brand)', color: 'var(--on-brand)', borderColor: 'var(--brand)' }
                     : undefined
                 }
               >
@@ -183,7 +183,7 @@ function InvoiceRow({
             ))}
           </div>
           {error ? (
-            <p role="alert" className="t-footnote pt-2 font-semibold" style={{ color: 'var(--destructive)' }}>
+            <p role="alert" className="t-footnote pt-2 font-semibold" style={{ color: 'var(--red)' }}>
               {error}
             </p>
           ) : null}
@@ -238,7 +238,7 @@ function RefundRow({ refund, onUndo }: { refund: Refund; onUndo: (r: Refund) => 
         wrapTitle
         label={`Refund of ${peso(refund.amount)}: ${refund.reason}`}
       />
-      <div className="px-4 pb-3">
+      <div className="px-4 pb-3 min-[560px]:px-5">
         <SecondaryButton
           compact
           label="Undo this refund"
@@ -256,7 +256,7 @@ function RefundRow({ refund, onUndo }: { refund: Refund; onUndo: (r: Refund) => 
           }}
         />
         {error ? (
-          <p role="alert" className="t-footnote pt-2 font-semibold" style={{ color: 'var(--destructive)' }}>
+          <p role="alert" className="t-footnote pt-2 font-semibold" style={{ color: 'var(--red)' }}>
             {error}
           </p>
         ) : null}
@@ -419,14 +419,14 @@ export default function BillingScreen({
 
   return (
     <div>
-      <h1 className="t-large-title pb-2 pt-6">Billing</h1>
-      <p className="t-body pb-2" style={{ color: 'var(--ink-soft)' }}>
+      <h1 className={`${HERO_TITLE} pt-6`}>Billing</h1>
+      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
         What to do: review unpaid invoices first, mark each one paid when
         payment arrives, share promo codes from the list below, and close
         the day once everything is reconciled.
       </p>
       {error ? (
-        <p role="alert" className="t-footnote pb-2 font-semibold" style={{ color: 'var(--destructive)' }}>
+        <p role="alert" className="t-footnote pb-2 font-semibold" style={{ color: 'var(--red)' }}>
           {error}
         </p>
       ) : null}
@@ -451,7 +451,7 @@ export default function BillingScreen({
           </div>
         ))}
       </RowList>
-      <p className="t-caption pt-2" style={{ color: 'var(--ink-soft)' }}>
+      <p className="t-caption pt-2" style={{ color: 'var(--muted)' }}>
         Payments are recorded here.
       </p>
 
@@ -470,11 +470,11 @@ export default function BillingScreen({
       </RowList>
 
       <SectionHeader title="End of day" icon="clock" />
-      <SoftCard className="flex flex-col gap-3">
+      <div className={`${CARD_PAD} flex flex-col gap-3`}>
         <div className="flex justify-between gap-2" aria-label="Reconciliation by payment method">
           {METHODS.map((m) => (
-            <div key={m} className="flex min-w-0 flex-1 flex-col items-center gap-1 text-center">
-              <span className="t-caption" style={{ color: 'var(--ink-soft)' }}>
+            <div key={m} className="flex min-w-0 flex-1 flex-col items-center gap-1 rounded-[10px] border border-[var(--line)] bg-[var(--raised)] p-[9px] text-center">
+              <span className="t-caption" style={{ color: 'var(--muted)' }}>
                 {PAYMENT_METHOD_LABEL[m]}
               </span>
               <span className="t-subheadline max-w-full font-bold [overflow-wrap:anywhere]">{peso(split[m])}</span>
@@ -483,7 +483,7 @@ export default function BillingScreen({
         </div>
         {dayClose ? (
           <>
-            <p className="t-body" style={{ color: 'var(--ink-soft)' }}>
+            <p className="t-body" style={{ color: 'var(--muted)' }}>
               Day closed {formatDateTime(dayClose.at)} by {dayClose.by}.
             </p>
             <SecondaryButton label="Reopen day" disabled={busy} onClick={doReopen} />
@@ -491,10 +491,10 @@ export default function BillingScreen({
         ) : (
           <PrimaryButton label="Close the day" disabled={busy} onClick={doCloseDay} />
         )}
-        <p className="t-caption" style={{ color: 'var(--ink-soft)' }}>
+        <p className="t-caption" style={{ color: 'var(--muted)' }}>
           Closing the day is recorded here.
         </p>
-      </SoftCard>
+      </div>
 
       {toast ? (
         <UndoToast

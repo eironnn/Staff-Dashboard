@@ -10,6 +10,7 @@ import {
   URGENCY_LABEL,
   formatDate,
   formatDateTime,
+  formatTime,
   getActiveAppointments,
   getAppointments,
   getAppointmentsForDay,
@@ -26,41 +27,69 @@ import {
   type Appointment,
 } from '@/lib/data';
 import { getCurrentDemoUser } from '@/lib/session';
-import { can } from '@/lib/access';
+import { ACCESS_ROLE_LABEL, can } from '@/lib/access';
 import { pageGate } from '@/lib/page-gate';
 import { pickDoNext } from '@/lib/doNext';
 import { tasksFor } from './my-work/tasks';
 import {
   ApptStatusBadge,
-  Chip,
-  DataRow,
   FadeIn,
-  RowList,
-  SectionHeader,
-  SoftCard,
   StatStrip,
   UrgencyBadge,
   PetPhoto,
 } from '@/components/ui';
+import {
+  BTN_PRIMARY,
+  BTN_SECONDARY,
+  CARD_PAD,
+  HERO,
+  HERO_SUB,
+  HERO_TITLE,
+  LINK_BTN,
+  SECTION_HEAD,
+  SECTION_SUB,
+  SECTION_TITLE,
+  SNAPSHOT,
+} from '@/components/ui/html';
 
-function apptRow(a: Appointment) {
+// Exact-HTML Today structure: .hero (+ .snapshot workspace label),
+// .donext, .dayflow steps, .stats, then .grid-main with .card.pad
+// stacks — Today's appointments (.appt rows) + Needs review
+// (.review-card) on the left, Awaiting pickup (.order-compact) +
+// Upcoming (.upcoming-item) on the right. Every number is a live
+// aggregate from the store; nothing is faked to match the mock.
+
+/** .appt row: time + duration, pet tile, name/service/staff, badge. */
+function apptRow(a: Appointment, showDate = false) {
   const pet = getPet(a.petId);
   const svc = getService(a.serviceId);
   const stf = getStaffMember(a.staffId);
   return (
-    <DataRow
+    <div
       key={a.id}
-      leading={<PetPhoto name={pet?.name ?? svc.name} photoUrl={pet?.photoUrl} decorative />}
-      title={pet ? pet.name : svc.name}
-      subtitle={`${svc.name} · ${formatDateTime(a.start)} · ${stf.name}`}
-      label={`${APPT_STATUS_LABEL[a.status]}: ${pet?.name} ${svc.name}`}
-      trailing={
-        <span className="flex shrink-0 flex-col items-end gap-1">
-          <span className="t-headline">{peso(a.price)}</span>
-          <ApptStatusBadge status={a.status} />
+      aria-label={`${APPT_STATUS_LABEL[a.status]}: ${pet?.name ?? svc.name}, ${svc.name}, ${formatDateTime(a.start)}, ${peso(a.price)}`}
+      className="grid grid-cols-[53px_34px_minmax(0,1fr)] items-center gap-[10px] rounded-[13px] border border-[var(--line)] bg-[var(--raised,var(--surface-2))] px-3 py-[11px] min-[621px]:grid-cols-[58px_36px_minmax(0,1fr)_auto]"
+    >
+      <div className="text-[11px] font-[820] text-[var(--text,var(--ink))]">
+        {formatTime(a.start)}
+        <span className="mt-[2px] block text-[9px] font-[650] text-[var(--taupe)]">
+          {showDate ? formatDate(a.start) : `${svc.durationMinutes} min`}
         </span>
-      }
-    />
+      </div>
+      <PetPhoto name={pet?.name ?? svc.name} photoUrl={pet?.photoUrl} size={36} radius={11} decorative />
+      <div className="min-w-0">
+        <strong className="block truncate text-[12px] font-[800] text-[var(--title,var(--ink))]">
+          {pet ? pet.name : svc.name}
+        </strong>
+        <span className="mt-px block text-[11px] font-[720] text-[var(--text,var(--ink))] [overflow-wrap:anywhere]">
+          {svc.name} · {peso(a.price)}
+        </span>
+        <span className="mt-[3px] block truncate text-[10px] text-[var(--muted)]">{stf.name}</span>
+      </div>
+      <span className="col-start-3 justify-self-start min-[621px]:col-start-auto min-[621px]:justify-self-end">
+        <ApptStatusBadge status={a.status} />
+      </span>
+    </div>
   );
 }
 
@@ -78,6 +107,7 @@ export default async function OverviewPage() {
   const pending = getActiveAppointments().filter((a) => a.status === 'requestPending');
   const triage = getTriageQueue();
   const newTriage = triage.filter((t) => t.reviewStatus === 'new');
+  const urgentTriage = newTriage.filter((t) => t.urgency === 'urgent' || t.urgency === 'high');
   const awaitingPickup = getOrdersForPickup();
   const waiting = getWaitingEntries();
   const unreadThreads = getThreads().filter((t) => t.unread);
@@ -118,183 +148,269 @@ export default async function OverviewPage() {
       : doNextBooking != null
         ? `${getService(doNextBooking.serviceId).name} · ${formatDateTime(doNextBooking.start)}`
         : doNextThread?.subtitle;
+  const doNextTarget =
+    doNext?.kind === 'triage'
+      ? 'Review triage'
+      : doNext?.kind === 'booking'
+        ? 'Review booking'
+        : doNext?.kind === 'order'
+          ? 'Open orders'
+          : 'Open inbox';
 
+  // .dayflow steps in the HTML's order, wired to live counts.
   const flowSteps = [
-    { label: 'Appointments', href: '/appointments', count: todays.length, unit: 'today' },
-    { label: 'Check-in', href: '/checkin', count: waiting.length, unit: 'waiting' },
+    { label: 'Requests', sub: 'Confirm new bookings', href: '/bookings', count: pending.length, unit: 'waiting' },
     ...(canTriage
-      ? [{ label: 'Triage', href: '/triage', count: newTriage.length, unit: 'new' }]
+      ? [{ label: 'Triage', sub: 'Give a verdict', href: '/triage', count: urgentTriage.length > 0 ? urgentTriage.length : newTriage.length, unit: urgentTriage.length > 0 ? 'urgent' : 'new' }]
       : []),
-    { label: 'Inbox', href: '/inbox', count: unreadThreads.length, unit: 'unread' },
-    { label: 'Orders', href: '/orders', count: awaitingPickup.length, unit: 'awaiting pickup' },
-    { label: 'My work', href: '/my-work', count: myWork.length, unit: 'open' },
+    { label: 'Check-in', sub: 'Arrivals & waiting room', href: '/checkin', count: waiting.length, unit: 'waiting' },
+    { label: 'Messages', sub: 'Reply to families', href: '/inbox', count: unreadThreads.length, unit: 'new' },
+    { label: 'Pickups', sub: 'Verify codes at handoff', href: '/orders', count: awaitingPickup.length, unit: 'ready' },
+    { label: 'My work', sub: 'Your assigned actions', href: '/my-work', count: myWork.length, unit: 'open' },
   ].map((s, i) => ({ ...s, n: i + 1 }));
 
   return (
     <>
-      <h1 className="t-large-title pt-6">Today</h1>
-      <p className="t-body pb-4" style={{ color: 'var(--ink-soft)' }}>
-        {formatDate(today)} · CarePaws Veterinary Clinic
-      </p>
+      {/* .hero */}
+      <div className={HERO}>
+        <div>
+          <h1 className={HERO_TITLE}>Today</h1>
+          <p className={HERO_SUB}>
+            {formatDate(today)} · CarePaws Veterinary Clinic
+          </p>
+        </div>
+        <span className={SNAPSHOT}>{ACCESS_ROLE_LABEL[user.role]} workspace</span>
+      </div>
 
+      {/* .donext */}
       <FadeIn index={0}>
         {doNext ? (
-          <Link
-            href={doNext.href}
-            aria-label={`Do this next: ${doNextName ?? doNext.kind}. ${doNext.reason}`}
-            className="pressable block"
+          <div
+            className="mb-4 grid grid-cols-1 items-center gap-[14px] rounded-[20px] border p-[18px_20px] shadow-[var(--glass-sheen),var(--shadow)] [backdrop-filter:var(--glass-blur)] min-[621px]:grid-cols-[minmax(0,1fr)_auto]"
+            style={{
+              borderColor: doNext.urgent
+                ? 'color-mix(in srgb, var(--red, var(--destructive)) 38%, var(--line))'
+                : 'color-mix(in srgb, var(--brand) 38%, var(--line))',
+              background: doNext.urgent
+                ? 'linear-gradient(135deg, var(--red-bg, var(--brand-soft)), var(--card, var(--surface)) 65%)'
+                : 'linear-gradient(135deg, var(--brand-soft), var(--card, var(--surface)) 65%)',
+            }}
           >
-            <SoftCard
-              className=""
-            >
-              <div
-                className="flex flex-col gap-1"
-                style={
-                  doNext.urgent
-                    ? { borderLeft: '4px solid var(--destructive)', paddingLeft: 12, marginLeft: -4 }
-                    : undefined
-                }
+            <div className="min-w-0">
+              <h2 className="m-0 font-[family-name:var(--font-display)] text-[17px] font-[700] leading-[1.2] tracking-[-.018em] text-[var(--title,var(--ink))] [overflow-wrap:anywhere]">
+                {doNext.urgent ? 'Urgent — do this next' : 'Do this next'}: {doNextName ?? doNext.kind}
+                {doNextTriage ? ` · ${URGENCY_LABEL[doNextTriage.urgency]} urgency` : ''}
+              </h2>
+              <p className="mb-0 mt-[5px] text-[12px] text-[var(--muted)] [overflow-wrap:anywhere]">
+                {doNext.reason}
+                {doNextDetail ? ` ${doNextDetail}` : ''}
+              </p>
+            </div>
+            <div className="mt-1 flex flex-wrap gap-[7px] min-[621px]:mt-0">
+              <Link
+                href={doNext.href}
+                aria-label={`Do this next: ${doNextName ?? doNext.kind}. ${doNext.reason}`}
+                className={BTN_PRIMARY}
               >
-                <p
-                  className="t-footnote-emph uppercase tracking-wide"
-                  style={{ color: doNext.urgent ? 'var(--destructive)' : 'var(--terracotta-deep)' }}
-                >
-                  {doNext.urgent ? 'Urgent — do this next' : 'Do this next'}
-                </p>
-                <p className="t-headline">
-                  {doNextName ?? doNext.kind}
-                  {doNextTriage ? (
-                    <span className="t-footnote"> · {URGENCY_LABEL[doNextTriage.urgency]} urgency</span>
-                  ) : null}
-                </p>
-                <p className="t-body">{doNext.reason}</p>
-                {doNextDetail ? (
-                  <p className="t-footnote" style={{ color: 'var(--ink-soft)' }}>
-                    {doNextDetail}
-                  </p>
-                ) : null}
-                <p className="t-footnote font-semibold" style={{ color: 'var(--terracotta-text)' }}>
-                  Open {doNext.kind === 'triage' ? 'Triage' : doNext.kind === 'booking' ? 'Bookings' : doNext.kind === 'order' ? 'Orders' : 'Inbox'} →
-                </p>
-              </div>
-            </SoftCard>
-          </Link>
+                {doNextTarget}
+              </Link>
+              <Link href="/checkin" className={BTN_SECONDARY}>
+                Open check-in
+              </Link>
+            </div>
+          </div>
         ) : (
-          <SoftCard>
-            <p className="t-headline">All caught up</p>
-            <p className="t-body" style={{ color: 'var(--ink-soft)' }}>
+          <div className={`${CARD_PAD} mb-4`}>
+            <h2 className="m-0 font-[family-name:var(--font-display)] text-[17px] font-[700] leading-[1.2] tracking-[-.018em] text-[var(--title,var(--ink))]">
+              All caught up
+            </h2>
+            <p className="mb-0 mt-[5px] text-[12px] text-[var(--muted)]">
               {canTriage
                 ? 'No triage cases, booking requests, pickups, or unread messages waiting.'
                 : 'No booking requests, pickups, or unread messages waiting.'}
             </p>
-          </SoftCard>
+          </div>
         )}
       </FadeIn>
 
-      <SectionHeader title="Day flow" actionLabel="My work" actionHref="/my-work" />
+      {/* .dayflow */}
       <FadeIn index={0}>
-        <div className="flex flex-col gap-2">
+        <div className="mb-4 flex flex-wrap gap-2" role="list" aria-label="Your day, in order">
           {flowSteps.map((s) => (
             <Link
               key={s.href}
               href={s.href}
+              role="listitem"
               aria-label={`Step ${s.n}: ${s.label}, ${s.count} ${s.unit}`}
-              className="pressable"
+              className="flex min-h-[52px] flex-[1_1_calc(50%-8px)] items-center gap-[9px] rounded-[14px] border border-[var(--line)] bg-[var(--card,var(--surface))] px-3 py-[11px] text-left shadow-[var(--glass-sheen)] transition-[border-color,transform] duration-150 hover:border-[var(--taupe)] active:scale-[.99] min-[621px]:flex-[1_1_140px]"
             >
-              <SoftCard className="">
-                <div className="flex items-center gap-3">
-                  <span
-                    className="brand-fill flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[14px] font-bold"
-                    aria-hidden="true"
-                  >
-                    {s.n}
-                  </span>
-                  <span className="t-headline flex-1">{s.label}</span>
-                  <span className="t-footnote-emph shrink-0">
-                    {s.count} {s.unit}
-                  </span>
-                </div>
-              </SoftCard>
+              <span
+                aria-hidden="true"
+                className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-full bg-[image:var(--grad-brand,linear-gradient(135deg,var(--brand),var(--brand-strong)))] text-[12px] font-[850] text-white"
+              >
+                {s.n}
+              </span>
+              <span className="min-w-0">
+                <strong className="block text-[12px] leading-[1.2] text-[var(--title,var(--ink))]">{s.label}</strong>
+                <span className="mt-px block text-[10px] text-[var(--muted)]">{s.sub}</span>
+              </span>
+              <span className="ml-auto whitespace-nowrap rounded-full bg-[var(--brand-soft)] px-2 py-[3px] text-[11px] font-[850] text-[var(--brand-strong)]">
+                {s.count} {s.unit}
+              </span>
             </Link>
           ))}
         </div>
       </FadeIn>
 
+      {/* .stats */}
       <FadeIn index={0}>
         <StatStrip
           stats={[
-            { icon: 'calendar', value: String(todays.length), label: "Today", href: '/appointments' },
-            { icon: 'clock', value: String(pending.length), label: 'Pending requests', href: '/bookings' },
+            { icon: 'calendar', value: String(todays.length), label: "Today's appointments", href: '/appointments', hint: 'Tap to open Appointments' },
+            { icon: 'clock', value: String(pending.length), label: 'Pending requests', href: '/bookings', hint: 'Tap to confirm or decline' },
             ...(canTriage
-              ? [{ icon: 'alert' as const, value: String(newTriage.length), label: 'Triage queue', href: '/triage' }]
+              ? [{ icon: 'alert' as const, value: String(newTriage.length), label: 'Triage queue', href: '/triage', hint: `${urgentTriage.length} high urgency · tap to review` }]
               : []),
-            { icon: 'bag', value: String(awaitingPickup.length), label: 'Pickups', href: '/orders' },
+            { icon: 'bag', value: String(awaitingPickup.length), label: 'Awaiting pickup', href: '/orders', hint: 'Tap to verify a pickup code' },
           ]}
         />
       </FadeIn>
 
-      <SectionHeader title="Today's schedule" actionLabel="View all" actionHref="/appointments" />
-      {todays.length === 0 ? (
-        <p className="t-body pt-1" style={{ color: 'var(--ink-soft)' }}>
-          Nothing scheduled today.
-        </p>
-      ) : (
-        <FadeIn index={1}>
-          <RowList>{todays.map((a) => apptRow(a))}</RowList>
-        </FadeIn>
-      )}
+      {/* .grid-main */}
+      <div className="grid grid-cols-1 items-start gap-[11px] min-[901px]:grid-cols-[minmax(0,1.45fr)_minmax(300px,.78fr)] min-[901px]:gap-[17px]">
+        <div className="grid gap-[11px] min-[901px]:gap-[17px]">
+          <FadeIn index={1}>
+            <article className={CARD_PAD}>
+              <div className={SECTION_HEAD}>
+                <div>
+                  <h2 className={SECTION_TITLE}>Today&rsquo;s schedule</h2>
+                  <p className={SECTION_SUB}>In time order · {todays.length} today</p>
+                </div>
+                <Link href="/appointments" className={LINK_BTN}>
+                  View all
+                </Link>
+              </div>
+              {todays.length === 0 ? (
+                <p className="m-0 text-[12px] text-[var(--muted)]">Nothing scheduled today.</p>
+              ) : (
+                <div className="grid gap-2">{todays.map((a) => apptRow(a))}</div>
+              )}
+            </article>
+          </FadeIn>
 
-      {canTriage ? (
-        <>
-      <SectionHeader title="Needs review" actionLabel="Review all" actionHref="/triage" />
-      <div className="flex flex-col gap-3">
-        {newTriage.slice(0, 2).map((t, i) => {
-          const pet = getPet(t.petId);
-          return (
-            <FadeIn key={t.id} index={i}>
-              <Link href="/triage" aria-label={`Review triage for ${pet?.name}`}>
-                <SoftCard className="pressable">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <UrgencyBadge urgency={t.urgency} />
-                    <Chip label={ROUTE_LABEL[t.route]} compact />
+          {canTriage ? (
+            <FadeIn index={2}>
+              <article className={CARD_PAD}>
+                <div className={SECTION_HEAD}>
+                  <div>
+                    <h2 className={SECTION_TITLE}>Needs review</h2>
+                    <p className={SECTION_SUB}>Triage submissions awaiting a staff verdict</p>
                   </div>
-                  <div className="mt-2 flex items-center gap-3">
-                    <PetPhoto name={pet?.name ?? 'Pet'} photoUrl={pet?.photoUrl} decorative />
-                    <p className="t-headline">
-                      {pet?.name} <span className="t-footnote">· {pet?.petCode}</span>
-                    </p>
+                  <Link href="/triage" className={LINK_BTN}>
+                    Review all
+                  </Link>
+                </div>
+                {newTriage.length === 0 ? (
+                  <p className="m-0 text-[12px] text-[var(--muted)]">No triage cases awaiting review.</p>
+                ) : (
+                  <div className="grid gap-2">
+                    {newTriage.slice(0, 3).map((t) => {
+                      const pet = getPet(t.petId);
+                      return (
+                        <Link
+                          key={t.id}
+                          href="/triage"
+                          aria-label={`Review triage for ${pet?.name}`}
+                          className="block rounded-[14px] border border-[var(--line)] bg-[var(--raised,var(--surface-2))] p-[13px] transition-[border-color,transform] duration-150 hover:border-[var(--taupe)] active:scale-[.99]"
+                        >
+                          <span className="flex flex-wrap items-center gap-2">
+                            <span className="mr-auto flex min-w-0 items-center gap-[10px]">
+                              <PetPhoto name={pet?.name ?? 'Pet'} photoUrl={pet?.photoUrl} size={36} radius={11} decorative />
+                              <strong className="min-w-0 text-[13px] font-[800] text-[var(--title,var(--ink))] [overflow-wrap:anywhere]">
+                                {pet?.name} <span className="font-[650] text-[var(--taupe)]">· {pet?.petCode}</span>
+                              </strong>
+                            </span>
+                            <UrgencyBadge urgency={t.urgency} />
+                            <span className="inline-flex items-center rounded-full bg-[var(--blue-bg,var(--brand-softer))] px-[9px] py-[6px] text-[10px] font-[850] text-[var(--blue,var(--brand-strong))]">
+                              {ROUTE_LABEL[t.route]}
+                            </span>
+                          </span>
+                          <span className="mt-2 block text-[11px] text-[var(--muted)] [overflow-wrap:anywhere]">
+                            {t.summary}
+                          </span>
+                        </Link>
+                      );
+                    })}
                   </div>
-                  <p className="t-footnote mt-1 break-words">{t.summary}</p>
-                </SoftCard>
-              </Link>
+                )}
+              </article>
             </FadeIn>
-          );
-        })}
+          ) : null}
+        </div>
+
+        <div className="grid gap-[11px] min-[901px]:gap-[17px]">
+          <FadeIn index={2}>
+            <article className={CARD_PAD}>
+              <div className={SECTION_HEAD}>
+                <div>
+                  <h2 className={SECTION_TITLE}>Awaiting pickup</h2>
+                  <p className={SECTION_SUB}>Verify the customer code at handoff</p>
+                </div>
+                <Link href="/orders" className={LINK_BTN}>
+                  View all
+                </Link>
+              </div>
+              {awaitingPickup.length === 0 ? (
+                <p className="m-0 text-[12px] text-[var(--muted)]">No orders awaiting pickup.</p>
+              ) : (
+                <div>
+                  {awaitingPickup.map((o, i) => (
+                    <Link
+                      key={o.id}
+                      href="/orders"
+                      aria-label={`Order ${o.pickupCode}, ${peso(orderTotal(o))}`}
+                      className={`grid min-h-[44px] grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-[11px] transition-transform duration-150 active:scale-[.99] ${i < awaitingPickup.length - 1 ? 'border-b border-[var(--line)]' : 'pb-0'}`}
+                    >
+                      <span className="min-w-0">
+                        <strong className="block truncate text-[12px] font-[800] text-[var(--title,var(--ink))]">
+                          Pickup {o.pickupCode}
+                        </strong>
+                        <span className="mt-[2px] block text-[10px] text-[var(--muted)]">
+                          {o.lines.length} items · {o.method}
+                        </span>
+                      </span>
+                      <span className="rounded-full bg-[var(--brand-soft)] px-[9px] py-[6px] text-[10px] font-[850] tracking-[.12em] text-[var(--brand-strong)]">
+                        {peso(orderTotal(o))}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </article>
+          </FadeIn>
+
+          <FadeIn index={3}>
+            <article className={CARD_PAD}>
+              <div className={SECTION_HEAD}>
+                <div>
+                  <h2 className={SECTION_TITLE}>Upcoming</h2>
+                  <p className={SECTION_SUB}>{upcoming.length} upcoming visits</p>
+                </div>
+                <Link href="/appointments" className={LINK_BTN}>
+                  View all
+                </Link>
+              </div>
+              {upcoming.length === 0 ? (
+                <p className="m-0 text-[12px] text-[var(--muted)]">No upcoming visits booked.</p>
+              ) : (
+                <div className="grid gap-2">
+                  {upcoming.slice(0, 3).map((a) => apptRow(a, true))}
+                </div>
+              )}
+            </article>
+          </FadeIn>
+        </div>
       </div>
-        </>
-      ) : null}
-
-      <SectionHeader title="Awaiting pickup" actionLabel="View all" actionHref="/orders" />
-      <FadeIn index={2}>
-        <RowList>
-          {awaitingPickup.map((o) => (
-            <DataRow
-              key={o.id}
-              icon="bag"
-              title={`Pickup ${o.pickupCode}`}
-              subtitle={`${o.lines.length} items · ${o.method}`}
-              trailing={<span className="t-headline shrink-0">{peso(orderTotal(o))}</span>}
-              href="/orders"
-              label={`Order ${o.pickupCode}, ${peso(orderTotal(o))}`}
-            />
-          ))}
-        </RowList>
-      </FadeIn>
-
-      <SectionHeader title="Upcoming" actionLabel="View all" actionHref="/appointments" />
-      <FadeIn index={3}>
-        <RowList>{upcoming.slice(0, 3).map((a) => apptRow(a))}</RowList>
-      </FadeIn>
     </>
   );
 }

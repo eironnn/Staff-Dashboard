@@ -1,7 +1,11 @@
 import type { ReactNode } from 'react';
+import { CARD } from './html';
 
-// SoftCard / GlassCard — ported from common.dart.
-// One elevation language: 18px blur, 6px dy, 6% espresso. Radius 22, pad 16.
+// SoftCard / GlassCard — exact-HTML .card: glass surface, radius 20,
+// line border, sheen + shadow, backdrop blur. Padding follows .pad
+// (20px, 15px small screens).
+const PAD = 'p-[15px] min-[621px]:p-5';
+
 export function SoftCard({
   children,
   className = '',
@@ -13,10 +17,10 @@ export function SoftCard({
   onClick?: () => void;
   label?: string;
 }) {
-  const cls = `card p-4 ${onClick ? 'pressable cursor-pointer' : ''} ${className}`;
+  const cls = `${CARD} ${PAD} ${onClick ? 'cursor-pointer text-left transition-[border-color,transform] duration-150 hover:border-[var(--taupe)] active:scale-[.99]' : ''} ${className}`;
   if (onClick) {
     return (
-      <button type="button" aria-label={label} onClick={onClick} className={cls} style={{ textAlign: 'left', width: '100%' }}>
+      <button type="button" aria-label={label} onClick={onClick} className={cls} style={{ width: '100%' }}>
         {children}
       </button>
     );
@@ -31,5 +35,7 @@ export function GlassCard({
   children: ReactNode;
   className?: string;
 }) {
-  return <div className={`glass p-4 ${className}`}>{children}</div>;
+  return (
+    <div className={`${CARD} ${PAD} bg-[var(--panel,var(--surface))] ${className}`}>{children}</div>
+  );
 }

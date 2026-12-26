@@ -1,8 +1,9 @@
-// PetAllergyFlag — shared allergy-flag chip (Phase K1).
-// Surfaced next to the pet's name on the pet profile, triage cases, and
-// booking rows: text + color, never color alone.
+// PetAllergyFlag — shared allergy-flag chip (Phase K1), styled as the
+// exact-HTML .rx chip (red on red-bg, 10px/850 pill); milder severities
+// step down through amber / brand tones. Text + color, never color alone.
 import { getPet, type AllergySeverity } from '@/lib/data';
 import { Icon } from './ui';
+import { BADGE, BADGE_TONE, type BadgeTone } from './ui/html';
 
 const SEVERITY_LABEL: Record<AllergySeverity, string> = {
   mild: 'Mild',
@@ -10,10 +11,10 @@ const SEVERITY_LABEL: Record<AllergySeverity, string> = {
   severe: 'Severe',
 };
 
-const SEVERITY_COLOR: Record<AllergySeverity, string> = {
-  mild: 'var(--warning)',
-  moderate: 'var(--terracotta-text)',
-  severe: 'var(--destructive)',
+const SEVERITY_TONE: Record<AllergySeverity, BadgeTone> = {
+  mild: 'amber',
+  moderate: 'brand',
+  severe: 'red',
 };
 
 export function PetAllergyFlag({ petId }: { petId: string }) {
@@ -23,13 +24,17 @@ export function PetAllergyFlag({ petId }: { petId: string }) {
     .map((f) => `${f.allergen} (${SEVERITY_LABEL[f.severity]})`)
     .join(', ');
   return (
-    <span className="inline-flex flex-wrap gap-1" role="note" aria-label={`Allergy flags: ${summary}`}>
+    <span className="inline-flex flex-wrap gap-1.5" role="note" aria-label={`Allergy flags: ${summary}`}>
       {pet.allergyFlags.map((f) => (
         <span
           key={f.allergen}
           title={f.note}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px] font-semibold"
-          style={{ color: SEVERITY_COLOR[f.severity], border: `1.5px solid ${SEVERITY_COLOR[f.severity]}` }}
+          className={`${BADGE} ${BADGE_TONE[SEVERITY_TONE[f.severity]]} shrink-0`}
+          style={
+            f.severity === 'severe'
+              ? { border: '1px solid color-mix(in srgb, var(--red, var(--destructive)) 45%, transparent)' }
+              : undefined
+          }
         >
           <Icon name="alert" size={11} strokeWidth={2.4} />
           Allergy: {f.allergen} · {SEVERITY_LABEL[f.severity]}

@@ -23,21 +23,22 @@ import {
 } from '@/lib/actions';
 import {
   AnnouncementStatusBadge,
+  Chip,
   DataRow,
   PrimaryButton,
   RowList,
   SecondaryButton,
   SectionHeader,
-  SoftCard,
 } from '@/components/ui';
 import { UndoToast } from '@/components/UndoToast';
+import { CARD_PAD, HERO_TITLE } from '@/components/ui/html';
 
 // /announcements — shared route, all three roles (plan §1.2, settled
 // 2026-10-18: every role keeps the full composer). List + composer with
 // 8-second Undo on send / schedule / delete. Demo only: sends are recorded,
 // not delivered.
 
-const inputStyle = { background: 'var(--field-bg)', borderRadius: 12 } as const;
+const inputStyle = { background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 } as const;
 
 interface Toast {
   message: string;
@@ -123,11 +124,11 @@ function AnnouncementRow({
         label={`Announcement: ${a.title}`}
         trailing={<AnnouncementStatusBadge status={a.status} />}
       />
-      <p className="t-body break-words px-4 min-[560px]:px-12 pb-1 pt-0.5" style={{ color: 'var(--ink-soft)' }}>
+      <p className="t-body break-words px-4 min-[560px]:px-5 pb-1 pt-0.5" style={{ color: 'var(--muted)' }}>
         {a.body}
       </p>
       {a.status !== 'sent' ? (
-        <div className="flex flex-wrap gap-2 px-4 min-[560px]:px-12 pb-2">
+        <div className="flex flex-wrap gap-2 px-4 min-[560px]:px-5 pb-2">
           <PrimaryButton
             compact
             label="Send now"
@@ -159,8 +160,8 @@ function AnnouncementRow({
       ) : null}
       {confirm ? (
         <div
-          className="mx-4 mb-3 rounded-2xl p-4"
-          style={{ background: 'var(--field-bg)' }}
+          className="mx-4 mb-3 rounded-[16px] p-4"
+          style={{ background: 'var(--field)', border: '1px solid var(--line)' }}
           role="alertdialog"
           aria-label={`${confirm === 'send' ? 'Send' : confirm === 'schedule' ? 'Schedule' : 'Delete'} announcement: ${a.title}`}
         >
@@ -171,7 +172,7 @@ function AnnouncementRow({
                 ? `Schedule \u201C${a.title}\u201D?`
                 : `Delete \u201C${a.title}\u201D?`}
           </p>
-          <p className="t-footnote pt-1" style={{ color: 'var(--ink-soft)' }}>
+          <p className="t-footnote pt-1" style={{ color: 'var(--muted)' }}>
             {confirm === 'send'
               ? `Goes to ${ANNOUNCEMENT_AUDIENCE_LABEL[a.audience]}. Recorded in the system. You have 8 seconds to undo.`
               : confirm === 'schedule'
@@ -180,7 +181,7 @@ function AnnouncementRow({
           </p>
           {confirm === 'schedule' ? (
             <div className="pt-3">
-              <label className="t-caption font-semibold" htmlFor={`sched-${a.id}`}>
+              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`sched-${a.id}`}>
                 Send at
               </label>
               <input
@@ -194,7 +195,7 @@ function AnnouncementRow({
             </div>
           ) : null}
           {error ? (
-            <p role="alert" className="t-footnote pt-2 font-semibold" style={{ color: 'var(--destructive)' }}>
+            <p role="alert" className="t-footnote pt-2 font-semibold" style={{ color: 'var(--red)' }}>
               {error}
             </p>
           ) : null}
@@ -211,7 +212,7 @@ function AnnouncementRow({
         </div>
       ) : null}
       {error && !confirm ? (
-        <p role="alert" className="t-footnote px-4 min-[560px]:px-12 pb-2 font-semibold" style={{ color: 'var(--destructive)' }}>
+        <p role="alert" className="t-footnote px-4 min-[560px]:px-5 pb-2 font-semibold" style={{ color: 'var(--red)' }}>
           {error}
         </p>
       ) : null}
@@ -322,16 +323,17 @@ export default function AnnouncementsScreen({
 
   return (
     <>
-      <h1 className="t-large-title pb-2 pt-6">Announcements</h1>
-      <p className="t-footnote pb-2" style={{ color: 'var(--ink-soft)' }}>
+      <h1 className={`${HERO_TITLE} pt-6`}>Announcements</h1>
+      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
         Messages to app users — holiday hours, new slots, health reminders.
       </p>
 
       <SectionHeader title="New announcement" />
-      <SoftCard>
+      <div className="grid grid-cols-1 items-start gap-[17px] min-[900px]:grid-cols-[minmax(0,1.15fr)_minmax(280px,.85fr)]">
+      <div className={`${CARD_PAD}`}>
         <div className="flex flex-col gap-3">
           <div>
-            <label className="t-caption font-semibold" htmlFor="an-title">
+            <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="an-title">
               Title
             </label>
             <input
@@ -345,7 +347,7 @@ export default function AnnouncementsScreen({
             />
           </div>
           <div>
-            <label className="t-caption font-semibold" htmlFor="an-body">
+            <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="an-body">
               Message
             </label>
             <textarea
@@ -359,7 +361,7 @@ export default function AnnouncementsScreen({
           </div>
           <div className="flex flex-col gap-3 sm:flex-row">
             <div className="flex-1">
-              <label className="t-caption font-semibold" htmlFor="an-audience">
+              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="an-audience">
                 Audience
               </label>
               <select
@@ -374,8 +376,8 @@ export default function AnnouncementsScreen({
               </select>
             </div>
             <div className="flex-1">
-              <label className="t-caption font-semibold" htmlFor="an-at">
-                Send at <span style={{ color: 'var(--ink-soft)' }}>(for scheduling)</span>
+              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="an-at">
+                Send at <span style={{ color: 'var(--muted)' }}>(for scheduling)</span>
               </label>
               <input
                 id="an-at"
@@ -388,7 +390,7 @@ export default function AnnouncementsScreen({
             </div>
           </div>
           {error ? (
-            <p role="alert" className="t-footnote font-semibold" style={{ color: 'var(--destructive)' }}>
+            <p role="alert" className="t-footnote font-semibold" style={{ color: 'var(--red)' }}>
               {error}
             </p>
           ) : null}
@@ -419,13 +421,13 @@ export default function AnnouncementsScreen({
           </div>
           {confirmSend ? (
             <div
-              className="rounded-2xl p-4"
-              style={{ background: 'var(--field-bg)' }}
+              className="rounded-[16px] p-4"
+              style={{ background: 'var(--field)', border: '1px solid var(--line)' }}
               role="alertdialog"
               aria-label="Send announcement now?"
             >
               <p className="t-headline">Send this announcement now?</p>
-              <p className="t-footnote pt-1" style={{ color: 'var(--ink-soft)' }}>
+              <p className="t-footnote pt-1" style={{ color: 'var(--muted)' }}>
                 Goes to {ANNOUNCEMENT_AUDIENCE_LABEL[audience]}. Recorded in the
                 system. You have 8 seconds to undo.
               </p>
@@ -436,11 +438,40 @@ export default function AnnouncementsScreen({
             </div>
           ) : null}
         </div>
-      </SoftCard>
+      </div>
+      {/* HTML .announcement-preview / .preview-device — live draft only. */}
+      <div className={`${CARD_PAD}`} aria-label="Customer preview">
+        <h2 className="text-[19px] font-[700] leading-[1.2] tracking-[-.018em] text-[var(--title)]">
+          Customer preview
+        </h2>
+        <p className="mt-1 text-[12px] text-[var(--muted)]">Review the exact message before sharing it.</p>
+        <div
+          className="mt-[15px] rounded-[16px] border border-[var(--line)] p-[15px]"
+          style={{ background: 'linear-gradient(160deg, var(--field), color-mix(in srgb, var(--brand-soft) 60%, var(--field)))' }}
+        >
+          <p className="text-[9px] font-[800] uppercase tracking-[.06em] text-[var(--taupe)]">
+            Customer app banner
+          </p>
+          <p className="mt-2 break-words text-[15px] font-[820] text-[var(--title)]">
+            {title.trim() || 'Your announcement preview will appear here'}
+          </p>
+          <p className="mt-[5px] whitespace-pre-wrap break-words text-[11px] leading-[1.55] text-[var(--muted)]">
+            {body.trim() || 'Enter a title and message.'}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            <Chip label={ANNOUNCEMENT_AUDIENCE_LABEL[audience]} compact />
+            {scheduleAt ? <Chip label={scheduleAt.replace('T', ' ')} compact /> : null}
+          </div>
+        </div>
+        <p className="mt-3 text-[10px] leading-[1.5] text-[var(--muted)]">
+          One update, one next step — lead with the change, then name what customers should do.
+        </p>
+      </div>
+      </div>
 
       <SectionHeader title={items.length > 0 ? `All announcements (${items.length})` : 'All announcements'} />
       {items.length === 0 ? (
-        <p className="t-body pt-1" style={{ color: 'var(--ink-soft)' }}>
+        <p className="t-body pt-1" style={{ color: 'var(--muted)' }}>
           No announcements yet — compose one above.
         </p>
       ) : (
@@ -462,7 +493,7 @@ export default function AnnouncementsScreen({
         <UndoToast message={toast.message} onUndo={undoToast} onDone={() => setToast(null)} />
       ) : null}
 
-      <p className="t-caption pt-4" style={{ color: 'var(--ink-soft)' }}>
+      <p className="t-caption pt-4" style={{ color: 'var(--muted)' }}>
         Announcements are recorded in the system.
       </p>
     </>

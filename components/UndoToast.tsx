@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { useUndo } from './UndoProvider';
 
-// Undo toast: visible feedback after a consequential action, 8s to revert
+// Undo toast (.toast/.toast-undo in the exact HTML): visible feedback after a consequential action, 8s to revert
 // (Phase C: up from 5s). Mounting also registers the undo with the
 // persistent shell control, so expiry of this toast never makes the
 // change final — the shell's "Undo last change" keeps it until used or
@@ -56,24 +56,20 @@ export function UndoToast({
   };
 
   return (
-    <div role="status" className="fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-50 mx-auto w-fit max-w-[calc(100vw-2rem)] lg:bottom-8">
-      <div
-        className="glass-panel cp-fade-in flex items-center gap-3 px-4 py-3"
-      >
-        <span className="t-subheadline min-w-0 font-[700] [overflow-wrap:anywhere]" style={{ color: 'inherit' }}>
-          {message}
-        </span>
-        {onUndo ? (
-          <button
-            type="button"
-            onClick={handleUndo}
-            className="pressable t-subheadline min-h-[44px] min-w-[44px] shrink-0 px-2 font-bold underline"
-            style={{ color: 'var(--brand)' }}
-          >
-            Undo
-          </button>
-        ) : null}
-      </div>
+    <div
+      role="status"
+      className="fixed bottom-[calc(84px+env(safe-area-inset-bottom))] left-1/2 z-[100] flex min-h-[50px] w-max max-w-[min(92vw,540px)] -translate-x-1/2 items-center gap-3 rounded-[11px] border border-[var(--glass-line,var(--line))] bg-[var(--sidebar,var(--panel,var(--surface)))] px-[14px] py-[10px] text-[12px] font-[760] leading-[1.4] text-[var(--sidebar-text,var(--text,var(--ink)))] shadow-[0_12px_30px_rgba(0,0,0,.25)] [backdrop-filter:var(--glass-blur)] min-[621px]:bottom-6"
+    >
+      <span className="min-w-0 [overflow-wrap:anywhere]">{message}</span>
+      {onUndo ? (
+        <button
+          type="button"
+          onClick={handleUndo}
+          className="inline-flex min-h-[44px] shrink-0 items-center border-l border-white/20 py-0.5 pl-3 pr-1 text-[12px] font-[850] text-[#ffd6af] underline underline-offset-[3px] transition-[color,transform] duration-150 hover:text-white active:scale-[.98]"
+        >
+          Undo
+        </button>
+      ) : null}
     </div>
   );
 }

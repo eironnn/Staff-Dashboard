@@ -10,9 +10,10 @@ import type { Branch } from '@/lib/data';
 import { restoreBranch, updateBranch } from '@/lib/actions';
 import { UndoToast } from '@/components/UndoToast';
 import { Icon } from '@/components/ui/icons';
-import { PrimaryButton, SecondaryButton, SectionHeader, SoftCard } from '@/components/ui';
+import { PrimaryButton, SecondaryButton, SectionHeader } from '@/components/ui';
+import { HERO_TITLE, REQUEST_CARD } from '@/components/ui/html';
 
-const fieldBox = { background: 'var(--field-bg)', borderRadius: 14 } as const;
+const fieldBox = { background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 } as const;
 
 function BranchCard({
   b,
@@ -64,18 +65,18 @@ function BranchCard({
   }
 
   return (
-    <SoftCard>
+    <div className={`${REQUEST_CARD}`}>
       <div className="flex items-start gap-3">
         <span
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px]"
-          style={{ background: 'var(--chip-bg)', color: 'var(--terracotta-deep)' }}
+          className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px]"
+          style={{ background: 'var(--grad-tint)', color: 'var(--brand-strong)' }}
           aria-hidden="true"
         >
           <Icon name="pin" size={22} />
         </span>
         <div className="min-w-0 flex-1">
           <p className="t-headline">{b.name}</p>
-          <p className="t-footnote mt-0.5" style={{ color: 'var(--ink-soft)' }}>
+          <p className="t-footnote mt-0.5" style={{ color: 'var(--muted)' }}>
             {b.address}
           </p>
           {!editing ? (
@@ -92,7 +93,7 @@ function BranchCard({
           ) : (
             <div className="mt-3 flex flex-col gap-2">
               <div>
-                <label className="t-footnote" htmlFor={`br-phone-${b.id}`}>
+                <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`br-phone-${b.id}`}>
                   Phone
                 </label>
                 <input
@@ -104,7 +105,7 @@ function BranchCard({
                 />
               </div>
               <div>
-                <label className="t-footnote" htmlFor={`br-hours-${b.id}`}>
+                <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`br-hours-${b.id}`}>
                   Hours
                 </label>
                 <input
@@ -116,7 +117,7 @@ function BranchCard({
                 />
               </div>
               {error ? (
-                <p className="t-body" role="alert" style={{ color: 'var(--destructive)' }}>
+                <p className="t-body" role="alert" style={{ color: 'var(--red)' }}>
                   {error}
                 </p>
               ) : null}
@@ -138,7 +139,7 @@ function BranchCard({
           )}
         </div>
       </div>
-    </SoftCard>
+    </div>
   );
 }
 
@@ -161,14 +162,14 @@ export default function BranchesScreen({
 
   return (
     <>
-      <h1 className="t-large-title pb-2 pt-6">Branches</h1>
-      <p className="t-footnote pb-2" style={{ color: 'var(--ink-soft)' }}>
+      <h1 className={`${HERO_TITLE} pt-6`}>Branches</h1>
+      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
         {branches.length} branch{branches.length === 1 ? '' : 'es'}. Phone and
         hours are editable; changes are logged to the activity log.
       </p>
 
       <SectionHeader title="Locations" icon="pin" />
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid items-start gap-[17px] lg:grid-cols-2">
         {branches.map((b) => (
           <BranchCard
             key={b.id}

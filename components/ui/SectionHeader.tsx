@@ -1,49 +1,55 @@
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 import { Icon, type IconName } from './icons';
+import { ICON_TILE, LINK_BTN, SECTION_SUB, SECTION_TITLE } from './html';
 
-// SectionHeader — title (title2) + optional trailing action (13 semibold,
-// terracottaText + chevron, 48x44 target). 16pt above / 8pt below.
+// SectionHeader — exact-HTML .section-head: 19px display title,
+// 12px muted sub, .link-btn trailing action (12px/800 accent).
 export function SectionHeader({
   title,
+  sub,
   icon,
   actionLabel,
   actionHref,
+  trailing,
   id,
 }: {
   title: string;
+  /** Optional .section-sub line under the title. */
+  sub?: string;
   icon?: IconName | string;
   actionLabel?: string;
   actionHref?: string;
+  /** Optional trailing node (e.g. a count badge) instead of the link. */
+  trailing?: ReactNode;
   /** Anchor id (Phase A settings jump bar); applied to the heading. */
   id?: string;
 }) {
   return (
-    <div className="flex items-center gap-2 pb-2 pt-4">
-      {icon ? (
-        <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[9px]" style={{ background: 'var(--brand-soft)', color: 'var(--brand-strong)' }}>
-          <Icon name={icon} size={18} />
-        </span>
-      ) : null}
-      <h2
-        className={id ? 't-title2 min-w-0 flex-1 scroll-mt-40 lg:scroll-mt-[72px]' : 't-title2 min-w-0 flex-1'}
-        id={id}
-      >
-        {title}
-      </h2>
-      {actionLabel && actionHref ? (
-        <Link
-          href={actionHref}
-          className="pressable inline-flex min-h-[44px] min-w-[48px] shrink-0 items-center justify-end gap-[3px] px-1.5"
-          aria-label={actionLabel}
-        >
-          <span className="t-footnote text-right font-semibold" style={{ color: 'var(--terracotta-text)' }}>
-            {actionLabel}
+    <div className="mb-[15px] mt-[17px] flex items-start justify-between gap-[14px]">
+      <div className="flex min-w-0 items-start gap-[11px]">
+        {icon ? (
+          <span className={ICON_TILE}>
+            <Icon name={icon} size={18} />
           </span>
-          <span style={{ color: 'var(--terracotta-text)' }}>
+        ) : null}
+        <div className="min-w-0">
+          <h2
+            className={`${SECTION_TITLE}${id ? ' scroll-mt-40 lg:scroll-mt-[72px]' : ''}`}
+            id={id}
+          >
+            {title}
+          </h2>
+          {sub ? <p className={SECTION_SUB}>{sub}</p> : null}
+        </div>
+      </div>
+      {trailing ??
+        (actionLabel && actionHref ? (
+          <Link href={actionHref} className={LINK_BTN} aria-label={actionLabel}>
+            <span className="text-right">{actionLabel}</span>
             <Icon name="chevronRight" size={14} strokeWidth={2.2} />
-          </span>
-        </Link>
-      ) : null}
+          </Link>
+        ) : null)}
     </div>
   );
 }

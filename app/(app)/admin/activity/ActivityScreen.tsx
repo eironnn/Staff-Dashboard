@@ -6,8 +6,9 @@ import {
   type AuditCategory,
   type AuditEntry,
 } from '@/lib/data';
-import { DataRow, FilterPill, RowList, SectionHeader, SoftCard } from '@/components/ui';
+import { DataRow, FilterPill, RowList, SectionHeader } from '@/components/ui';
 import { Icon, type IconName } from '@/components/ui/icons';
+import { EMPTY_STATE, HERO_TITLE } from '@/components/ui/html';
 
 // /admin/activity — append-only audit log, newest first.
 // Filter chips + search by actor/target. Read-only.
@@ -63,7 +64,7 @@ function formatManila(iso: string): string {
   return `${da} ${MONTHS[mo - 1]} ${y}, ${hh}:${String(mi).padStart(2, '0')} ${ap}`;
 }
 
-const inputStyle = { background: 'var(--field-bg)', borderRadius: 12 } as const;
+const inputStyle = { background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 } as const;
 
 export default function ActivityScreen({
   initialEntries,
@@ -88,8 +89,8 @@ export default function ActivityScreen({
 
   return (
     <>
-      <h1 className="t-large-title pb-1 pt-6">Activity log</h1>
-      <p className="t-footnote pb-2" style={{ color: 'var(--ink-soft)' }}>
+      <h1 className={`${HERO_TITLE} pt-6`}>Activity log</h1>
+      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
         Who did what, and when. The log is append-only.
       </p>
 
@@ -112,7 +113,7 @@ export default function ActivityScreen({
         <label className="t-footnote pb-1 block" htmlFor="activity-search">
           Search activity
         </label>
-        <div className="flex items-center gap-2 px-3" style={inputStyle}>
+        <div className="flex max-w-[420px] items-center gap-2 px-4" style={{ ...inputStyle, borderRadius: 999 }}>
           <span style={{ color: 'var(--taupe)' }} aria-hidden="true">
             <Icon name="search" size={17} />
           </span>
@@ -144,11 +145,11 @@ export default function ActivityScreen({
         icon="clock"
       />
       {visible.length === 0 ? (
-        <SoftCard>
-          <p className="t-body" style={{ color: 'var(--ink-soft)' }}>
+        <div className={`${EMPTY_STATE}`}>
+          <p className="t-body" style={{ color: 'var(--muted)' }}>
             No activity yet.
           </p>
-        </SoftCard>
+        </div>
       ) : (
         <RowList>
           {visible.map((e) => (

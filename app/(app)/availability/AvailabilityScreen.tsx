@@ -19,7 +19,8 @@ import {
 } from '@/lib/data';
 import { restoreWeeklyHours, updateWeeklyHours } from '@/lib/actions';
 import { UndoToast } from '@/components/UndoToast';
-import { Avatar, Icon, PrimaryButton, SecondaryButton, SectionHeader, SoftCard } from '@/components/ui';
+import { Avatar, Icon, PrimaryButton, SecondaryButton, SectionHeader } from '@/components/ui';
+import { CARD_PAD, HERO_TITLE } from '@/components/ui/html';
 
 function DayEditor({
   d,
@@ -28,28 +29,41 @@ function DayEditor({
   d: DayHours;
   onChange: (next: DayHours) => void;
 }) {
-  const inputStyle = { background: 'var(--field-bg)', borderRadius: 12 } as const;
+  const inputStyle = { background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 } as const;
   return (
-    <div className="flex flex-col gap-2 py-2">
+    <div className={`grid gap-[10px] rounded-[16px] border p-4 ${d.enabled ? 'border-[var(--line)] bg-[var(--raised)]' : 'border-dashed border-[var(--line)] bg-transparent'}`}>
       <div className="flex items-center justify-between gap-2">
-        <span className="t-headline w-12">{WEEKDAY_LABEL[d.day]}</span>
+        <span className="text-[13px] font-[850] text-[var(--title)]">{WEEKDAY_LABEL[d.day]}</span>
         <button
           type="button"
           role="switch"
           aria-checked={d.enabled}
           aria-label={`${WEEKDAY_LABEL[d.day]} available`}
           onClick={() => onChange({ ...d, enabled: !d.enabled, blocks: !d.enabled && d.blocks.length === 0 ? [{ start: '09:00', end: '18:00' }] : d.blocks })}
-          className="pressable relative h-[32px] w-[52px] shrink-0 after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-['']"
-          style={{ borderRadius: 999, background: d.enabled ? 'var(--terracotta-deep)' : 'var(--field-bg)' }}
+          className="pressable relative flex h-[46px] w-[84px] shrink-0 items-center rounded-full border text-[11px] font-[850]"
+          style={{
+            borderColor: d.enabled ? 'var(--green)' : 'var(--line)',
+            background: d.enabled ? 'var(--green)' : 'var(--field)',
+            color: d.enabled ? '#fff' : 'var(--muted)',
+            justifyContent: d.enabled ? 'flex-start' : 'flex-end',
+            padding: '0 13px',
+          }}
         >
+          {d.enabled ? 'On' : 'Off'}
           <span
-            className="absolute top-[4px] h-[24px] w-[24px] rounded-full"
+            className="absolute top-1/2 grid h-[34px] w-[34px] -translate-y-1/2 place-items-center rounded-full border"
             style={{
-              left: d.enabled ? 24 : 4,
-              background: 'var(--card)',
-              transition: 'left 200ms ease-out',
+              left: d.enabled ? 'calc(100% - 39px)' : 5,
+              background: d.enabled ? '#fff' : 'var(--card)',
+              borderColor: d.enabled ? 'transparent' : 'var(--line)',
+              color: d.enabled ? 'var(--green)' : 'var(--taupe)',
+              boxShadow: '0 2px 6px rgba(42,26,14,.16)',
+              transition: 'left 180ms ease-out',
             }}
-          />
+            aria-hidden="true"
+          >
+            <Icon name={d.enabled ? 'check' : 'close'} size={15} />
+          </span>
         </button>
       </div>
       {d.enabled ? (
@@ -64,7 +78,7 @@ function DayEditor({
                   const blocks = d.blocks.map((x, j) => (j === i ? { ...x, start: e.target.value } : x));
                   onChange({ ...d, blocks });
                 }}
-                className="t-body min-h-[48px] min-w-0 flex-1 px-2 outline-none min-[480px]:px-3"
+                className="min-h-[46px] min-w-0 flex-1 px-[10px] text-[13px] font-[720] text-[var(--text)] outline-none"
                 style={{ ...inputStyle, colorScheme: 'light dark' }}
               />
               <span className="t-footnote" aria-hidden>
@@ -78,7 +92,7 @@ function DayEditor({
                   const blocks = d.blocks.map((x, j) => (j === i ? { ...x, end: e.target.value } : x));
                   onChange({ ...d, blocks });
                 }}
-                className="t-body min-h-[48px] min-w-0 flex-1 px-2 outline-none min-[480px]:px-3"
+                className="min-h-[46px] min-w-0 flex-1 px-[10px] text-[13px] font-[720] text-[var(--text)] outline-none"
                 style={{ ...inputStyle, colorScheme: 'light dark' }}
               />
               {d.blocks.length > 1 ? (
@@ -87,7 +101,7 @@ function DayEditor({
                   onClick={() => onChange({ ...d, blocks: d.blocks.filter((_, j) => j !== i) })}
                   aria-label={`Remove ${WEEKDAY_LABEL[d.day]} block ${i + 1}`}
                   className="pressable flex min-h-[44px] min-w-[44px] items-center justify-center"
-                  style={{ color: 'var(--destructive)' }}
+                  style={{ color: 'var(--red)' }}
                 >
                   <Icon name="trash" size={18} />
                 </button>
@@ -98,7 +112,7 @@ function DayEditor({
             type="button"
             onClick={() => onChange({ ...d, blocks: [...d.blocks, { start: '09:00', end: '18:00' }] })}
             className="pressable t-footnote flex min-h-[44px] items-center gap-1 self-start font-semibold"
-            style={{ color: 'var(--terracotta-text)' }}
+            style={{ color: 'var(--brand-strong)' }}
           >
             <Icon name="plus" size={16} /> Add split shift
           </button>
@@ -206,26 +220,28 @@ export default function AvailabilityScreen({
   if (!member) {
     return (
       <>
-        <h1 className="t-large-title pb-2 pt-6">Availability</h1>
-        <SoftCard>
-          <p className="t-body" style={{ color: 'var(--ink-soft)' }}>
+        <h1 className={`${HERO_TITLE} mb-6 pt-6`}>Availability</h1>
+        <div className={`${CARD_PAD}`}>
+          <p className="t-body" style={{ color: 'var(--muted)' }}>
             No active team members. Invite or reactivate someone from Admin →
             Team first.
           </p>
-        </SoftCard>
+        </div>
       </>
     );
   }
 
   return (
     <>
-      <h1 className="t-large-title pb-2 pt-6">Availability</h1>
-      <p className="t-footnote pb-2" style={{ color: 'var(--ink-soft)' }}>
+      <h1 className={`${HERO_TITLE} pt-6`}>Availability</h1>
+      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
         {staff.length > 1
           ? "Set each team member's weekly hours. This drives the booking slots customers see."
           : 'Set your weekly hours. This drives the booking slots customers see.'}
       </p>
 
+      <div className="grid grid-cols-1 items-start gap-[15px] min-[1100px]:grid-cols-[250px_minmax(0,1fr)]">
+        <div>
       <SectionHeader title="Team member" />
       <div className="flex flex-col gap-2" role="radiogroup" aria-label="Select team member">
         {staff.map((s) => {
@@ -237,11 +253,10 @@ export default function AvailabilityScreen({
               role="radio"
               aria-checked={active}
               onClick={() => pick(s.id)}
-              className="pressable flex min-h-[56px] items-center gap-3 px-4 text-left"
+              className="pressable flex min-h-[56px] items-center gap-[10px] rounded-[12px] px-[11px] py-[11px] text-left"
               style={{
-                borderRadius: 18,
-                background: active ? 'var(--chip-bg)' : 'var(--card)',
-                boxShadow: active ? 'inset 4px 0 0 var(--terracotta)' : '0 6px 18px var(--shadow)',
+                background: active ? 'var(--grad-tint)' : 'transparent',
+                boxShadow: active ? 'inset 3px 0 0 var(--brand)' : undefined,
               }}
             >
               <Avatar src={s.photoUrl} name={s.name} initials={s.initials} size={40} decorative />
@@ -255,9 +270,11 @@ export default function AvailabilityScreen({
         })}
       </div>
 
+        </div>
+        <div>
       <SectionHeader title={`${member.name.split(' ')[0]}’s week`} />
-      <SoftCard>
-        <div className="flex flex-col divide-y" style={{ borderColor: 'color-mix(in srgb, var(--taupe) 25%, transparent)' }}>
+      <div className={`${CARD_PAD}`}>
+        <div className="grid gap-[10px]">
           {days.map((d) => (
             <DayEditor
               key={d.day}
@@ -270,12 +287,12 @@ export default function AvailabilityScreen({
           ))}
         </div>
         {error ? (
-          <p className="t-body pt-2" role="alert" style={{ color: 'var(--destructive)' }}>
+          <p className="t-body pt-2" role="alert" style={{ color: 'var(--red)' }}>
             {error}
           </p>
         ) : null}
         {saved ? (
-          <p className="t-body flex items-center gap-2 pt-2" role="status" style={{ color: 'var(--success)' }}>
+          <p className="t-body flex items-center gap-2 pt-2" role="status" style={{ color: 'var(--green)' }}>
             <Icon name="checkCircle" size={18} /> Availability saved.
           </p>
         ) : null}
@@ -290,8 +307,10 @@ export default function AvailabilityScreen({
             />
           ) : null}
         </div>
-      </SoftCard>
+      </div>
       <p className="t-caption pt-3">Current: {availabilitySummaryForDays(savedDays)}</p>
+        </div>
+      </div>
       {toast ? (
         <UndoToast
           message={toast.message}

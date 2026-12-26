@@ -34,15 +34,27 @@ import {
 } from '@/lib/actions';
 import {
   Chip,
-  DataRow,
   PrimaryButton,
-  RowList,
   SecondaryButton,
-  SectionHeader,
-  SoftCard,
   StatStrip,
   PetPhoto,
 } from '@/components/ui';
+import {
+  BADGE,
+  BADGE_TONE,
+  CARD,
+  CARD_PAD,
+  CONTROL,
+  EMPTY_STATE,
+  FIELD,
+  HERO,
+  HERO_SUB,
+  HERO_TITLE,
+  SECTION_HEAD,
+  SECTION_SUB,
+  SECTION_TITLE,
+  SNAPSHOT,
+} from '@/components/ui/html';
 import { UndoToast } from '@/components/UndoToast';
 
 // /checkin — arrivals check-in, live waiting-room board with queue numbers,
@@ -57,13 +69,18 @@ function QueueNumber({ n }: { n: number }) {
   return (
     <span
       aria-hidden="true"
-      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[17px] font-bold"
-      style={{ background: 'var(--chip-bg)', color: 'var(--terracotta-deep)' }}
+      className="text-[21px] font-[820] leading-none tracking-[-.02em] text-[var(--title,var(--ink))]"
     >
-      {n}
+      #{n}
     </span>
   );
 }
+
+const STAGE_TONE: Record<QueueStage, keyof typeof BADGE_TONE> = {
+  waiting: 'amber',
+  inRoom: 'blue',
+  done: 'green',
+};
 
 const NEXT_STAGE_ACTION: Record<'waiting' | 'inRoom', { label: string; stage: QueueStage }> = {
   waiting: { label: 'Call in', stage: 'inRoom' },
@@ -253,209 +270,123 @@ export default function CheckinScreen({
       });
     });
 
-  const inputCls =
-    't-body mt-1 block min-h-[44px] w-full px-3 outline-none';
-  const inputStyle = { background: 'var(--field-bg)', borderRadius: 12 } as const;
-
   return (
     <div>
-      <h1 className="t-large-title pb-2 pt-6">Check-in</h1>
+      <div className={HERO}>
+        <div>
+          <h1 className={HERO_TITLE}>Check-in &amp; waiting</h1>
+          <p className={HERO_SUB}>
+            Check families in, run the waiting-room board, and hold a waitlist for fully booked days.
+          </p>
+        </div>
+        <span className={SNAPSHOT}>Live board</span>
+      </div>
       {error ? (
-        <p role="alert" className="t-footnote pb-2 font-semibold" style={{ color: 'var(--destructive)' }}>
+        <p role="alert" className="mb-4 text-[12px] font-[700] text-[var(--red,var(--destructive))]">
           {error}
         </p>
       ) : null}
 
       <StatStrip
         stats={[
-          { icon: 'clock', value: String(arrivals.length), label: 'Arrivals today' },
-          { icon: 'checkCircle', value: String(waitingCount), label: 'In the clinic' },
-          { icon: 'bell', value: String(waitlist.filter((w) => !w.notified).length), label: 'On waitlist' },
+          { icon: 'clock', value: String(arrivals.length), label: 'Arrivals today', hint: 'Confirmed, not checked in yet' },
+          { icon: 'checkCircle', value: String(waitingCount), label: 'In the clinic', hint: 'Waiting or in a room' },
+          { icon: 'bell', value: String(waitlist.filter((w) => !w.notified).length), label: 'On waitlist', hint: 'Not notified yet' },
         ]}
       />
 
-      <SectionHeader title="Arrivals" icon="clipboard" />
-      {arrivals.length === 0 ? (
-        <SoftCard>
-          <p className="t-body" style={{ color: 'var(--ink-soft)' }}>
-            No more arrivals today — everyone expected is checked in.
-          </p>
-        </SoftCard>
-      ) : (
-        <RowList>
-          {todayAppts.map((a) =>
-            checkedInIds.has(a.id) ? null : (
-              <DataRow
-                key={a.id}
-                leading={<PetPhoto name={petOf(pets, a.petId)?.name ?? 'Pet'} photoUrl={petOf(pets, a.petId)?.photoUrl} decorative />}
-                title={petOf(pets, a.petId)?.name ?? 'Pet'}
-                subtitle={`${apptLine(pets, services, a)} · ${APPT_STATUS_LABEL[a.status]}`}
-                wrapTitle
-                label={`Check in ${petOf(pets, a.petId)?.name ?? 'pet'}, ${apptLine(pets, services, a)}`}
-                trailing={
-                  <PrimaryButton
-                    compact
-                    label="Check in"
-                    disabled={busyId === a.id}
-                    onClick={() => doCheckIn(a)}
-                  />
-                }
-              />
-            ),
-          )}
-        </RowList>
-      )}
-
-      <SectionHeader title="Waiting room" icon="checkCircle" />
-      {entries.length === 0 ? (
-        <SoftCard>
-          <p className="t-body" style={{ color: 'var(--ink-soft)' }}>
-            The waiting room is empty.
-          </p>
-        </SoftCard>
-      ) : (
-        <div className="card divide-y divide-[color-mix(in_srgb,var(--taupe)_45%,transparent)] overflow-hidden">
-          {entries.map((e) => {
-            const a = todayAppts.find((x) => x.id === e.appointmentId);
-            const petName = a ? (petOf(pets, a.petId)?.name ?? 'Pet') : 'Pet';
-            const line = a ? apptLine(pets, services, a) : 'Checked in';
-            const next =
-              e.stage === 'waiting' || e.stage === 'inRoom' ? NEXT_STAGE_ACTION[e.stage] : null;
-            return (
-              <div
-                key={e.id}
-                className="pressable flex min-h-[48px] w-full flex-wrap items-center gap-3 px-4 py-3"
-                aria-label={`${petName}, queue number ${e.queueNumber}, ${QUEUE_STAGE_LABEL[e.stage]}`}
-              >
-                <QueueNumber n={e.queueNumber} />
-                <PetPhoto
-                  name={petName}
-                  photoUrl={a ? petOf(pets, a.petId)?.photoUrl : undefined}
-                  size={36}
-                  radius={12}
-                  decorative
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="t-headline block">{petName}</span>
-                  <span className="t-footnote mt-0.5 block">
-                    {line} · {QUEUE_STAGE_LABEL[e.stage]}
-                  </span>
-                </span>
-                <span className="flex w-full shrink-0 flex-row flex-wrap items-center justify-end gap-2 min-[560px]:w-auto min-[560px]:flex-col min-[560px]:items-end">
-                  {next ? (
-                    <SecondaryButton
-                      compact
-                      label={next.label}
-                      disabled={busyId === e.id}
-                      onClick={() => doAdvance(e)}
-                    />
-                  ) : (
-                    <>
-                      <Chip label={QUEUE_STAGE_LABEL[e.stage]} />
-                      <SecondaryButton
-                        compact
-                        label="Undo completion"
-                        disabled={busyId === e.id}
-                        onClick={() =>
-                          run(`undo-${e.id}`, () => undoQueueAdvance(e.id), (back) => {
-                            if (back.ok) setEntries((prev) => prev.map((x) => (x.id === back.entry.id ? back.entry : x)));
-                            else setError(back.error);
-                          })
-                        }
-                      />
-                    </>
-                  )}
-                  {e.stage === 'inRoom' ? (
-                    <SecondaryButton
-                      compact
-                      label="Back to waiting"
-                      disabled={busyId === e.id}
-                      onClick={() =>
-                        run(`undo-${e.id}`, () => undoQueueAdvance(e.id), (back) => {
-                          if (back.ok) setEntries((prev) => prev.map((x) => (x.id === back.entry.id ? back.entry : x)));
-                          else setError(back.error);
-                        })
-                      }
-                    />
-                  ) : null}
-                </span>
+      <div className="grid grid-cols-1 items-start gap-[11px] min-[901px]:grid-cols-[minmax(0,1.45fr)_minmax(300px,.78fr)] min-[901px]:gap-[17px]">
+        <article className={`${CARD} overflow-hidden`}>
+          <div className="px-5 pt-5">
+            <div className={SECTION_HEAD}>
+              <div>
+                <h2 className={SECTION_TITLE}>Arriving today</h2>
+                <p className={SECTION_SUB}>Confirmed appointments that have not checked in yet.</p>
               </div>
-            );
-          })}
-        </div>
-      )}
-      <p className="t-caption pt-2" style={{ color: 'var(--ink-soft)' }}>
-        Queue numbers are handed out in check-in order. Waiting → In room → Done.
-      </p>
-
-      <SectionHeader title="Waitlist" icon="bell" />
-      <SoftCard>
-        <p className="t-body pb-3" style={{ color: 'var(--ink-soft)' }}>
-          For fully booked days — join the waitlist and we will call if a slot opens.
-        </p>
-        <div className="flex flex-col gap-3">
-          <div>
-            <label className="t-caption font-semibold" htmlFor="wl-pet">
-              Pet&apos;s name
-            </label>
-            <input
-              id="wl-pet"
-              type="text"
-              value={wlPet}
-              onChange={(e) => setWlPet(e.target.value)}
-              className={inputCls}
-              style={inputStyle}
-              autoComplete="off"
-            />
+            </div>
           </div>
-          <div>
-            <label className="t-caption font-semibold" htmlFor="wl-contact">
-              Contact number
-            </label>
-            <input
-              id="wl-contact"
-              type="tel"
-              value={wlContact}
-              onChange={(e) => setWlContact(e.target.value)}
-              className={inputCls}
-              style={inputStyle}
-              autoComplete="tel"
-            />
-          </div>
-          <div>
-            <label className="t-caption font-semibold" htmlFor="wl-note">
-              Note (optional)
-            </label>
-            <input
-              id="wl-note"
-              type="text"
-              value={wlNote}
-              onChange={(e) => setWlNote(e.target.value)}
-              className={inputCls}
-              style={inputStyle}
-              autoComplete="off"
-            />
-          </div>
-          {wlError ? (
-            <p role="alert" className="t-footnote font-semibold" style={{ color: 'var(--destructive)' }}>
-              {wlError}
+          {arrivals.length === 0 ? (
+            <p className="m-0 px-5 pb-5 text-[12px] text-[var(--muted)]">
+              No more arrivals today — everyone expected is checked in.
             </p>
-          ) : null}
-          <PrimaryButton label="Join waitlist" disabled={wlBusy} onClick={doJoinWaitlist} />
-        </div>
-      </SoftCard>
-      {waitlist.length > 0 ? (
-        <div className="pt-3">
-          <RowList>
-            {waitlist.map((w) => (
-              <DataRow
-                key={w.id}
-                icon="bell"
-                title={w.petName}
-                subtitle={`${w.contact}${w.note ? ` · ${w.note}` : ''}`}
-                wrapTitle
-                label={`${w.petName} on the waitlist${w.notified ? ', notified' : ''}`}
-                trailing={
+          ) : (
+            <div>
+              {todayAppts.map((a) =>
+                checkedInIds.has(a.id) ? null : (
+                  <div
+                    key={a.id}
+                    aria-label={`Check in ${petOf(pets, a.petId)?.name ?? 'pet'}, ${apptLine(pets, services, a)}`}
+                    className="grid grid-cols-[53px_34px_minmax(0,1fr)] items-center gap-[14px] border-b border-[var(--line)] p-[14px] last:border-b-0 min-[621px]:grid-cols-[70px_36px_minmax(0,1fr)_auto]"
+                  >
+                    <div className="text-[11px] font-[820] text-[var(--text,var(--ink))]">
+                      {formatTime(a.start)}
+                      <span className="mt-[2px] block text-[9px] font-[650] text-[var(--taupe)]">
+                        {APPT_STATUS_LABEL[a.status]}
+                      </span>
+                    </div>
+                    <PetPhoto
+                      name={petOf(pets, a.petId)?.name ?? 'Pet'}
+                      photoUrl={petOf(pets, a.petId)?.photoUrl}
+                      size={36}
+                      radius={11}
+                      decorative
+                    />
+                    <div className="min-w-0">
+                      <strong className="block truncate text-[12px] font-[800] text-[var(--title,var(--ink))]">
+                        {petOf(pets, a.petId)?.name ?? 'Pet'}
+                      </strong>
+                      <span className="mt-px block text-[11px] font-[720] text-[var(--text,var(--ink))] [overflow-wrap:anywhere]">
+                        {services.find((x) => x.id === a.serviceId)?.name ?? 'Visit'}
+                      </span>
+                      <span className="mt-[3px] block truncate text-[10px] text-[var(--muted)]">
+                        {apptLine(pets, services, a)}
+                      </span>
+                    </div>
+                    <span className="col-start-3 justify-self-start min-[621px]:col-start-auto min-[621px]:justify-self-end">
+                      <PrimaryButton
+                        compact
+                        label="Check in"
+                        disabled={busyId === a.id}
+                        onClick={() => doCheckIn(a)}
+                      />
+                    </span>
+                  </div>
+                ),
+              )}
+            </div>
+          )}
+        </article>
+
+        <article className={CARD_PAD}>
+          <div className={SECTION_HEAD}>
+            <div>
+              <h2 className={SECTION_TITLE}>Waitlist</h2>
+              <p className={SECTION_SUB}>
+                For fully booked days — join the waitlist and we will call if a slot opens.
+              </p>
+            </div>
+            <span className={`${BADGE} ${BADGE_TONE.amber} shrink-0`}>
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+              {waitlist.filter((w) => !w.notified).length} waiting
+            </span>
+          </div>
+          {waitlist.length > 0 ? (
+            <div>
+              {waitlist.map((w) => (
+                <div
+                  key={w.id}
+                  aria-label={`${w.petName} on the waitlist${w.notified ? ', notified' : ''}`}
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[10px] border-b border-[var(--line)] py-[10px] last:border-b-0"
+                >
+                  <div className="min-w-0">
+                    <strong className="block text-[11.5px] font-[800] text-[var(--title,var(--ink))] [overflow-wrap:anywhere]">
+                      {w.petName}
+                    </strong>
+                    <span className="mt-[2px] block text-[10px] text-[var(--muted)] [overflow-wrap:anywhere]">
+                      {w.contact}
+                      {w.note ? ` · ${w.note}` : ''}
+                    </span>
+                  </div>
                   <span className="flex shrink-0 flex-col items-end gap-2">
                     {w.notified ? (
                       <>
@@ -486,15 +417,153 @@ export default function CheckinScreen({
                       onClick={() => doRemoveWaitlist(w)}
                     />
                   </span>
-                }
+                </div>
+              ))}
+              <p className="mb-0 mt-2 text-[11px] text-[var(--taupe)]">Notifying is recorded here.</p>
+            </div>
+          ) : null}
+          <div className="mt-[14px] grid gap-3">
+            <label className={FIELD} htmlFor="wl-pet">
+              Pet&apos;s name
+              <input
+                id="wl-pet"
+                type="text"
+                value={wlPet}
+                onChange={(e) => setWlPet(e.target.value)}
+                className={CONTROL}
+                autoComplete="off"
+                placeholder="e.g. Rocky"
               />
-            ))}
-          </RowList>
-          <p className="t-caption pt-2" style={{ color: 'var(--ink-soft)' }}>
-            Notifying is recorded here.
-          </p>
+            </label>
+            <label className={FIELD} htmlFor="wl-contact">
+              Contact number
+              <input
+                id="wl-contact"
+                type="tel"
+                value={wlContact}
+                onChange={(e) => setWlContact(e.target.value)}
+                className={CONTROL}
+                autoComplete="tel"
+              />
+            </label>
+            <label className={FIELD} htmlFor="wl-note">
+              Note (optional)
+              <input
+                id="wl-note"
+                type="text"
+                value={wlNote}
+                onChange={(e) => setWlNote(e.target.value)}
+                className={CONTROL}
+                autoComplete="off"
+              />
+            </label>
+            {wlError ? (
+              <p role="alert" className="m-0 text-[12px] font-[700] text-[var(--red,var(--destructive))]">
+                {wlError}
+              </p>
+            ) : null}
+            <div>
+              <PrimaryButton label="Join waitlist" disabled={wlBusy} onClick={doJoinWaitlist} />
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <article className={`${CARD_PAD} mt-[17px]`}>
+        <div className={SECTION_HEAD}>
+          <div>
+            <h2 className={SECTION_TITLE}>Waiting room board</h2>
+            <p className={SECTION_SUB}>Everyone checked in, in the order they arrived.</p>
+          </div>
+          <span className={`${BADGE} ${BADGE_TONE.blue} shrink-0`}>
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+            {waitingCount} {waitingCount === 1 ? 'pet' : 'pets'} in the room flow
+          </span>
         </div>
-      ) : null}
+        {entries.length === 0 ? (
+          <div className={EMPTY_STATE}>
+            <strong className="text-[var(--title,var(--ink))]">The waiting room is clear.</strong>
+            <br />
+            Checked-in pets will appear here.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 min-[621px]:grid-cols-2 min-[901px]:grid-cols-3">
+            {entries.map((e) => {
+              const a = todayAppts.find((x) => x.id === e.appointmentId);
+              const petName = a ? (petOf(pets, a.petId)?.name ?? 'Pet') : 'Pet';
+              const line = a ? apptLine(pets, services, a) : 'Checked in';
+              const next =
+                e.stage === 'waiting' || e.stage === 'inRoom' ? NEXT_STAGE_ACTION[e.stage] : null;
+              return (
+                <article
+                  key={e.id}
+                  aria-label={`${petName}, queue number ${e.queueNumber}, ${QUEUE_STAGE_LABEL[e.stage]}`}
+                  className={`${CARD} p-[15px] ${e.stage === 'done' ? 'opacity-60' : ''}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <QueueNumber n={e.queueNumber} />
+                    <span className={`${BADGE} ${BADGE_TONE[STAGE_TONE[e.stage]]}`}>
+                      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+                      {QUEUE_STAGE_LABEL[e.stage]}
+                    </span>
+                  </div>
+                  <div className="mt-2 flex items-center gap-[10px]">
+                    <PetPhoto
+                      name={petName}
+                      photoUrl={a ? petOf(pets, a.petId)?.photoUrl : undefined}
+                      size={36}
+                      radius={11}
+                      decorative
+                    />
+                    <h3 className="m-0 min-w-0 text-[15px] font-[700] leading-[1.25] text-[var(--title,var(--ink))] [overflow-wrap:anywhere]">
+                      {petName}
+                    </h3>
+                  </div>
+                  <p className="mb-0 mt-2 text-[12px] text-[var(--muted)] [overflow-wrap:anywhere]">{line}</p>
+                  <div className="mt-3 flex flex-wrap gap-[7px]">
+                    {next ? (
+                      <SecondaryButton
+                        compact
+                        label={next.label}
+                        disabled={busyId === e.id}
+                        onClick={() => doAdvance(e)}
+                      />
+                    ) : (
+                      <SecondaryButton
+                        compact
+                        label="Undo completion"
+                        disabled={busyId === e.id}
+                        onClick={() =>
+                          run(`undo-${e.id}`, () => undoQueueAdvance(e.id), (back) => {
+                            if (back.ok) setEntries((prev) => prev.map((x) => (x.id === back.entry.id ? back.entry : x)));
+                            else setError(back.error);
+                          })
+                        }
+                      />
+                    )}
+                    {e.stage === 'inRoom' ? (
+                      <SecondaryButton
+                        compact
+                        label="Back to waiting"
+                        disabled={busyId === e.id}
+                        onClick={() =>
+                          run(`undo-${e.id}`, () => undoQueueAdvance(e.id), (back) => {
+                            if (back.ok) setEntries((prev) => prev.map((x) => (x.id === back.entry.id ? back.entry : x)));
+                            else setError(back.error);
+                          })
+                        }
+                      />
+                    ) : null}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+        <p className="mb-0 mt-3 text-[11px] text-[var(--taupe)]">
+          Queue numbers are handed out in check-in order. Waiting → In room → Done.
+        </p>
+      </article>
 
       {toast ? (
         <UndoToast

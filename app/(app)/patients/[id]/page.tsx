@@ -18,11 +18,11 @@ import {
   PetPhoto,
   RowList,
   SectionHeader,
-  SoftCard,
   StatStrip,
 } from '@/components/ui';
 import { PetAllergyFlag } from '@/components/PetAllergyFlag';
 import { MedicalRecords } from '@/components/medical/MedicalRecords';
+import { CARD_PAD, HERO_TITLE } from '@/components/ui/html';
 
 // The profile reads the demo session (vet/admin medical-edit guard) at
 // request time, so it opts out of instant-navigation prerendering.
@@ -56,24 +56,38 @@ export default async function PatientDetailPage({ params }: { params: Promise<{ 
       <Link
         href="/patients"
         className="t-footnote-emph inline-flex min-h-[44px] items-center gap-1 pt-4 lg:hidden"
-        style={{ color: 'var(--terracotta-text)' }}
+        style={{ color: 'var(--brand-strong)' }}
       >
         <Icon name="chevronLeft" size={16} strokeWidth={2.2} />
         Patients
       </Link>
       <FadeIn index={0}>
-        <SoftCard className="mt-3">
+        <div className={`${CARD_PAD} mt-3`}>
           <div className="flex flex-wrap items-center gap-4">
-            <PetPhoto name={pet.name} photoUrl={pet.photoUrl} size={84} radius={22} decorative />
+            <PetPhoto name={pet.name} photoUrl={pet.photoUrl} size={112} radius={16} decorative />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="t-title1 min-w-0 flex-1 break-words">{pet.name}</h1>
+                <h1 className={`${HERO_TITLE} min-w-0 flex-1 break-words`}>{pet.name}</h1>
                 <Chip label={pet.petCode} />
               </div>
-              <p className="t-footnote mt-2">
-                {pet.breed} · {pet.sex}, {ageLabel(pet.birthDate)} · {pet.weightKg} kg
+              <p className="mt-[9px] text-[13px] text-[var(--muted)]">
+                {pet.breed} · {pet.sex}, {ageLabel(pet.birthDate)}
               </p>
-              <p className="t-caption mt-1">Microchip {pet.microchip}</p>
+              <div className="mt-3 grid grid-cols-2 gap-[10px] min-[621px]:grid-cols-3">
+                {[
+                  ['Breed', pet.breed],
+                  ['Age', ageLabel(pet.birthDate)],
+                  ['Sex', pet.sex],
+                  ['Weight', `${pet.weightKg} kg`],
+                  ['Microchip', pet.microchip],
+                  ['Patient code', pet.petCode],
+                ].map(([label, value]) => (
+                  <div key={label} className="rounded-[10px] border border-[var(--line)] bg-[var(--raised)] p-[13px]">
+                    <span className="block text-[10px] text-[var(--muted)]">{label}</span>
+                    <strong className="mt-[2px] block break-words text-[12px] text-[var(--title)]">{value}</strong>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-1.5" aria-label="Health flags">
@@ -81,10 +95,11 @@ export default async function PatientDetailPage({ params }: { params: Promise<{ 
             {pet.chronicConditions.map((c) => (
               <span
                 key={c}
-                className="inline-flex max-w-full items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px] font-semibold"
+                className="inline-flex max-w-full items-center gap-[5px] rounded-full px-[9px] py-[6px] text-[10px] font-[850] [overflow-wrap:anywhere]"
                 style={{
-                  color: 'var(--terracotta-text)',
-                  border: '1.5px solid var(--terracotta-text)',
+                  color: 'var(--amber)',
+                  background: 'var(--amber-bg)',
+                  border: '1px solid color-mix(in srgb, var(--amber) 45%, var(--line))',
                 }}
               >
                 <Icon name="info" size={11} strokeWidth={2.4} />
@@ -98,7 +113,7 @@ export default async function PatientDetailPage({ params }: { params: Promise<{ 
               <p className="t-footnote">No known allergies or chronic conditions.</p>
             ) : null}
           </div>
-        </SoftCard>
+        </div>
       </FadeIn>
 
       <SectionHeader title="Vitals" />

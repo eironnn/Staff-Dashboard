@@ -2,9 +2,9 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 
-// FadeIn — ported from motion.dart. One-shot fade (nothing translates),
-// base 240ms on the house curve (easeOutQuart), stagger = min(index * 38ms,
-// 170ms). Reduced motion renders the final state immediately (CSS).
+// FadeIn — one-shot fade (nothing translates), base 240ms on the house
+// curve, stagger = min(index * 38ms, 170ms). Self-contained transition
+// so it does not depend on a globals helper class.
 export function FadeIn({
   children,
   index = 0,
@@ -19,5 +19,11 @@ export function FadeIn({
     const t = window.setTimeout(() => setOn(true), Math.min(index * 38, 170));
     return () => window.clearTimeout(t);
   }, [index]);
-  return <div className={`cp-fade-in ${on ? '' : 'opacity-0'} ${className}`.trim()}>{children}</div>;
+  return (
+    <div
+      className={`transition-opacity duration-[240ms] ease-out motion-reduce:transition-none ${on ? 'opacity-100' : 'opacity-0'} ${className}`.trim()}
+    >
+      {children}
+    </div>
+  );
 }

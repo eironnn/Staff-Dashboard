@@ -30,6 +30,7 @@ import {
   SectionHeader,
   SoftCard,
 } from '@/components/ui';
+import { BADGE, BADGE_TONE, CONTROL, FIELD } from '@/components/ui/html';
 import { UndoToast } from '@/components/UndoToast';
 
 const EMPTY_FORM: VisitNoteInput = {
@@ -43,15 +44,14 @@ const EMPTY_FORM: VisitNoteInput = {
   consentSigned: false,
 };
 
-const fieldBox = { background: 'var(--field-bg)', borderRadius: 14 } as const;
-const inputCls =
-  't-body w-full bg-transparent py-3 outline-none placeholder:text-[var(--taupe)]';
+// Exact-HTML .field/.control form language.
+const inputCls = CONTROL;
 
 // ---------------------------------------------------------------- weight chart
 
 function WeightChart({ entries }: { entries: WeightEntry[] }) {
   if (entries.length === 0) {
-    return <p className="t-footnote">No weight entries yet.</p>;
+    return <p className="m-0 text-[12px] text-[var(--muted)]">No weight entries yet.</p>;
   }
   const W = 340;
   const H = 150;
@@ -108,17 +108,17 @@ function WeightChart({ entries }: { entries: WeightEntry[] }) {
             {formatDate(entries[i].date)}
           </text>
         ))}
-        <polyline points={pts} fill="none" stroke="var(--terracotta)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+        <polyline points={pts} fill="none" stroke="var(--brand)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
         {entries.map((e, i) => (
           <g key={e.date}>
-            <circle cx={x(i)} cy={y(e.kg)} r="4" fill="var(--terracotta-deep)" />
-            <text x={x(i)} y={y(e.kg) - 9} textAnchor="middle" fontSize="10" fontWeight="600" fill="var(--ink-soft)">
+            <circle cx={x(i)} cy={y(e.kg)} r="4" fill="var(--brand-strong)" />
+            <text x={x(i)} y={y(e.kg) - 9} textAnchor="middle" fontSize="10" fontWeight="600" fill="var(--muted)">
               {e.kg.toFixed(1)}
             </text>
           </g>
         ))}
       </svg>
-      <p className="t-footnote pt-1" style={{ color: 'var(--ink-soft)' }}>
+      <p className="mb-0 pt-1 text-[12px] text-[var(--muted)]">
         {last.kg.toFixed(1)} kg on {formatDate(last.date)} — {deltaText} since {formatDate(first.date)}.
       </p>
     </div>
@@ -152,83 +152,67 @@ function VisitNoteForm({
     }));
 
   const textRow = (k: 'subjective' | 'objective' | 'assessment' | 'plan', label: string) => (
-    <div>
-      <label className="t-footnote pb-1 block" htmlFor={`vn-${k}`}>
-        {label}
-      </label>
-      <div className="px-4" style={fieldBox}>
-        <textarea
-          id={`vn-${k}`}
-          value={f[k]}
-          onChange={set(k)}
-          rows={2}
-          className={`${inputCls} resize-y`}
-        />
-      </div>
-    </div>
+    <label className={FIELD} htmlFor={`vn-${k}`}>
+      {label}
+      <textarea
+        id={`vn-${k}`}
+        value={f[k]}
+        onChange={set(k)}
+        rows={2}
+        className={`${inputCls} min-h-[70px] resize-y`}
+      />
+    </label>
   );
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap gap-3">
-        <div className="min-w-[160px] flex-1">
-          <label className="t-footnote pb-1 block" htmlFor="vn-date">
-            Visit date
-          </label>
-          <div className="px-4" style={fieldBox}>
-            <input id="vn-date" type="date" value={f.date} onChange={set('date')} className={inputCls} />
-          </div>
-        </div>
-        <div className="min-w-[160px] flex-1">
-          <label className="t-footnote pb-1 block" htmlFor="vn-vet">
-            Staff member
-          </label>
-          <div className="px-4" style={fieldBox}>
-            <input
-              id="vn-vet"
-              type="text"
-              value={f.vet}
-              onChange={set('vet')}
-              placeholder="e.g. Dr. Rafael Alvarez"
-              aria-label="Staff member who recorded the visit"
-              className={inputCls}
-            />
-          </div>
-        </div>
+        <label className={`${FIELD} min-w-[160px] flex-1`} htmlFor="vn-date">
+          Visit date
+          <input id="vn-date" type="date" value={f.date} onChange={set('date')} className={inputCls} />
+        </label>
+        <label className={`${FIELD} min-w-[160px] flex-1`} htmlFor="vn-vet">
+          Staff member
+          <input
+            id="vn-vet"
+            type="text"
+            value={f.vet}
+            onChange={set('vet')}
+            placeholder="e.g. Dr. Rafael Alvarez"
+            aria-label="Staff member who recorded the visit"
+            className={inputCls}
+          />
+        </label>
       </div>
       {textRow('subjective', 'Subjective — owner report')}
       {textRow('objective', 'Objective — exam findings')}
       {textRow('assessment', 'Assessment')}
       {textRow('plan', 'Plan')}
-      <div>
-        <label className="t-footnote pb-1 block" htmlFor="vn-discharge">
-          Discharge instructions
-        </label>
-        <div className="px-4" style={fieldBox}>
-          <textarea
-            id="vn-discharge"
-            value={f.dischargeInstructions}
-            onChange={set('dischargeInstructions')}
-            rows={2}
-            className={`${inputCls} resize-y`}
-          />
-        </div>
-      </div>
-      <label className="t-body flex min-h-[44px] cursor-pointer items-center gap-3">
+      <label className={FIELD} htmlFor="vn-discharge">
+        Discharge instructions
+        <textarea
+          id="vn-discharge"
+          value={f.dischargeInstructions}
+          onChange={set('dischargeInstructions')}
+          rows={2}
+          className={`${inputCls} min-h-[70px] resize-y`}
+        />
+      </label>
+      <label className="flex min-h-[44px] cursor-pointer items-center gap-3 text-[13px] text-[var(--text,var(--ink))]">
         <input
           type="checkbox"
           checked={f.consentSigned}
           onChange={set('consentSigned')}
-          className="h-5 w-5 accent-[var(--terracotta-deep)]"
+          className="h-5 w-5 accent-[var(--brand)]"
         />
         Consent form signed
       </label>
       {error ? (
-        <p className="t-body" role="alert" style={{ color: 'var(--destructive)' }}>
+        <p className="m-0 text-[12px] font-[700] text-[var(--red,var(--destructive))]" role="alert">
           {error}
         </p>
       ) : null}
-      <div className="flex gap-2">
+      <div className="mt-3 flex flex-wrap gap-[7px]">
         <PrimaryButton label={submitLabel} compact onClick={() => onSubmit(f)} disabled={busy} />
         <SecondaryButton label="Cancel" compact onClick={onCancel} disabled={busy} />
       </div>
@@ -244,13 +228,12 @@ function SoapRow({ letter, label, text }: { letter: string; label: string; text:
     <div className="flex gap-2 pt-1.5">
       <span
         aria-hidden="true"
-        className="t-footnote-emph flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
-        style={{ background: 'var(--chip-bg)', color: 'var(--chip-text)' }}
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[image:var(--grad-tint,linear-gradient(135deg,var(--brand-soft),var(--brand-soft)))] text-[11px] font-[850] text-[var(--brand-strong)]"
       >
         {letter}
       </span>
-      <p className="t-body min-w-0 break-words [overflow-wrap:anywhere]">
-        <span className="t-footnote-emph sr-only">{label}: </span>
+      <p className="m-0 min-w-0 text-[12px] leading-[1.5] text-[var(--text,var(--ink))] [overflow-wrap:anywhere]">
+        <span className="sr-only">{label}: </span>
         {text}
       </p>
     </div>
@@ -260,8 +243,8 @@ function SoapRow({ letter, label, text }: { letter: string; label: string; text:
 function ConsentLine({ signed }: { signed: boolean }) {
   return (
     <p
-      className="t-footnote-emph flex items-center gap-1.5 pt-2"
-      style={{ color: signed ? 'var(--success)' : 'var(--warning)' }}
+      className="mb-0 flex items-center gap-1.5 pt-2 text-[11px] font-[800]"
+      style={{ color: signed ? 'var(--green, var(--success))' : 'var(--amber)' }}
     >
       <Icon name={signed ? 'checkCircle' : 'alert'} size={16} strokeWidth={2.2} />
       Consent form — {signed ? 'Signed' : 'Awaiting signature'}
@@ -396,19 +379,19 @@ export function MedicalRecords({
   return (
     <>
       <SectionHeader title="Medical records" icon="clipboard" />
-      <p className="t-caption pb-2" style={{ color: 'var(--ink-soft)' }}>
+      <p className="mb-0 pb-2 text-[11px] text-[var(--taupe)]">
         Clinical records below.
       </p>
 
-      <h3 className="t-title3 pb-2 pt-1">Visit history</h3>
+      <h3 className="m-0 pb-2 pt-1 text-[15px] font-[700] leading-[1.25] text-[var(--title,var(--ink))]">Visit history</h3>
       {visitList.length === 0 ? (
-        <p className="t-footnote pb-2">No visit notes yet.</p>
+        <p className="m-0 pb-2 text-[12px] text-[var(--muted)]">No visit notes yet.</p>
       ) : (
-        <div className="flex flex-col gap-3">
+        <div className="grid gap-2">
           {visitList.map((v) => (
             <SoftCard key={v.id}>
               <div className="flex flex-wrap items-center gap-2">
-                <h4 className="t-headline flex-1">
+                <h4 className="m-0 flex-1 text-[13px] font-[800] text-[var(--title,var(--ink))] [overflow-wrap:anywhere]">
                   {formatDate(v.date)} · {v.vet}
                 </h4>
                 {canEdit ? (
@@ -428,8 +411,8 @@ export function MedicalRecords({
               <SoapRow letter="A" label="Assessment" text={v.assessment} />
               <SoapRow letter="P" label="Plan" text={v.plan} />
               {v.dischargeInstructions ? (
-                <p className="t-body pt-2" style={{ color: 'var(--ink-soft)' }}>
-                  <span className="t-footnote-emph">Discharge: </span>
+                <p className="mb-0 pt-2 text-[12px] text-[var(--muted)] [overflow-wrap:anywhere]">
+                  <span className="font-[800] text-[var(--title,var(--ink))]">Discharge: </span>
                   {v.dischargeInstructions}
                 </p>
               ) : null}
@@ -476,14 +459,14 @@ export function MedicalRecords({
           )}
         </div>
       ) : (
-        <p className="t-caption pt-2" style={{ color: 'var(--ink-soft)' }}>
+        <p className="mb-0 pt-2 text-[11px] text-[var(--taupe)]">
           Medical-note edits are limited to the vet and admin roles.
         </p>
       )}
 
       <SectionHeader title="Vaccinations" icon="syringe" />
       {vaccinations.length === 0 ? (
-        <p className="t-footnote">No vaccination records.</p>
+        <p className="m-0 text-[12px] text-[var(--muted)]">No vaccination records.</p>
       ) : (
         <RowList>
           {vaccinations.map((v) => {
@@ -499,25 +482,13 @@ export function MedicalRecords({
                 trailing={
                   <span className="flex shrink-0 flex-col items-end gap-1.5">
                     {overdue ? (
-                      <span
-                        className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px] font-semibold"
-                        style={{
-                          color: 'var(--destructive)',
-                          border: '1.5px solid var(--destructive)',
-                        }}
-                      >
+                      <span className={`${BADGE} ${BADGE_TONE.red} shrink-0`}>
                         <Icon name="alert" size={11} strokeWidth={2.4} />
                         Overdue
                       </span>
                     ) : null}
                     {isReminded ? (
-                      <span
-                        className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px] font-semibold"
-                        style={{
-                          color: 'var(--success)',
-                          border: '1.5px solid var(--success)',
-                        }}
-                      >
+                      <span className={`${BADGE} ${BADGE_TONE.green} shrink-0`}>
                         <Icon name="check" size={11} strokeWidth={2.4} />
                         Reminder sent
                       </span>
@@ -526,7 +497,7 @@ export function MedicalRecords({
                 }
               />
               {!isReminded ? (
-                <div className="px-4 pb-3 pl-12">
+                <div className="px-[14px] pb-3 pl-[62px]">
                   <SecondaryButton
                     label="Send reminder"
                     icon="bell"
@@ -543,7 +514,7 @@ export function MedicalRecords({
 
       <SectionHeader title="Lab results" icon="doc" />
       {labResults.length === 0 ? (
-        <p className="t-footnote">No lab results.</p>
+        <p className="m-0 text-[12px] text-[var(--muted)]">No lab results.</p>
       ) : (
         <RowList>
           {labResults.map((l: LabResult) => (
@@ -555,8 +526,7 @@ export function MedicalRecords({
               label={`${l.name} lab result for ${petName}: ${l.flag}`}
               trailing={
                 <span
-                  className="t-footnote-emph shrink-0"
-                  style={{ color: l.flag === 'abnormal' ? 'var(--destructive)' : 'var(--success)' }}
+                  className={`${BADGE} ${l.flag === 'abnormal' ? BADGE_TONE.red : BADGE_TONE.green} shrink-0`}
                 >
                   {l.flag === 'abnormal' ? 'Abnormal' : 'Normal'}
                 </span>
@@ -568,7 +538,7 @@ export function MedicalRecords({
 
       <SectionHeader title="Prescriptions" icon="pill" />
       {prescriptions.length === 0 ? (
-        <p className="t-footnote">No prescriptions.</p>
+        <p className="m-0 text-[12px] text-[var(--muted)]">No prescriptions.</p>
       ) : (
         <RowList>
           {prescriptions.map((p: Prescription) => (

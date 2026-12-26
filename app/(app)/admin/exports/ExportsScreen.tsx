@@ -6,7 +6,8 @@
 import { useState } from 'react';
 import type { CsvExport } from '@/lib/actions';
 import { Icon, type IconName } from '@/components/ui/icons';
-import { SecondaryButton, SectionHeader, SoftCard } from '@/components/ui';
+import { SecondaryButton, SectionHeader } from '@/components/ui';
+import { HERO_TITLE, REQUEST_CARD } from '@/components/ui/html';
 
 function downloadCsv(filename: string, csv: string) {
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
@@ -84,26 +85,26 @@ export default function ExportsScreen({
 
   return (
     <>
-      <h1 className="t-large-title pb-2 pt-6">Data exports</h1>
-      <p className="t-footnote pb-2" style={{ color: 'var(--ink-soft)' }}>
+      <h1 className={`${HERO_TITLE} pt-6`}>Data exports</h1>
+      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
         Download clinic data as CSV. Admin only — the file is generated in
         your browser session and sent nowhere else.
       </p>
 
       <SectionHeader title="Download" icon="download" />
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid items-start gap-[17px] sm:grid-cols-2">
         {EXPORTS.map((def) => (
-          <SoftCard key={def.key} className="flex flex-col items-start gap-3">
+          <div key={def.key} className={`${REQUEST_CARD} flex flex-col items-start gap-3`}>
             <span
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px]"
-              style={{ background: 'var(--chip-bg)', color: 'var(--terracotta-deep)' }}
+              className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px]"
+              style={{ background: 'var(--grad-tint)', color: 'var(--brand-strong)' }}
               aria-hidden="true"
             >
               <Icon name={def.icon} size={22} />
             </span>
             <div>
               <p className="t-headline">{def.title}</p>
-              <p className="t-footnote mt-0.5" style={{ color: 'var(--ink-soft)' }}>
+              <p className="t-footnote mt-0.5" style={{ color: 'var(--muted)' }}>
                 {def.desc}
               </p>
             </div>
@@ -114,17 +115,17 @@ export default function ExportsScreen({
               disabled={busyKey !== null}
               onClick={() => run(def)}
             />
-          </SoftCard>
+          </div>
         ))}
       </div>
 
       {error ? (
-        <p className="t-body mt-3" role="alert" style={{ color: 'var(--destructive)' }}>
+        <p className="t-body mt-3" role="alert" style={{ color: 'var(--red)' }}>
           {error}
         </p>
       ) : null}
       {notice ? (
-        <p className="t-body mt-3 break-all" role="status" style={{ color: 'var(--success)' }}>
+        <p className="t-body mt-3 break-all" role="status" style={{ color: 'var(--green)' }}>
           {notice}
         </p>
       ) : null}

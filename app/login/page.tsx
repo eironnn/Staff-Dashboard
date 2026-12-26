@@ -1,27 +1,37 @@
 import { LoginForm } from './login-form';
 
-// /login — real credential sign-in (Module 7). First-design auth shell:
-// slate intro panel + cream sign-in panel. The signIn server action
-// exchanges email+password with the CarePaws API and sets httpOnly
-// access/refresh cookies; unauthenticated app routes redirect here.
+// /login — real credential sign-in (Module 7) in the HTML .login-screen
+// shell: gradient intro panel + glass login card. The HTML demo account
+// chooser is NOT restored; the signIn server action exchanges
+// email+password with the CarePaws API and sets httpOnly access/refresh
+// cookies; unauthenticated app routes redirect here.
 export default function LoginPage() {
   return (
-    <main className="auth-screen">
-      <div className="auth-shell">
-        <section className="auth-intro" aria-hidden="true">
-          <div>
-            <div className="auth-lock">C</div>
-            <h1>CarePaws Staff</h1>
-            <p>Clinic schedule, patient records, triage queue, inbox and orders for Pet Care Veterinary Clinic.</p>
-          </div>
-          <p>Staff and doctor accounts only.</p>
-        </section>
-        <section className="auth-panel">
-          <h2>Sign in</h2>
-          <p>Sign in to continue</p>
+    <main className="login-screen" aria-labelledby="loginTitle">
+      <section className="login-intro" aria-hidden="true">
+        <div className="login-clinic">CarePaws Veterinary Clinic</div>
+        <div className="login-copy">
+          <h1>Care starts with a clear day.</h1>
+          <p>
+            Sign in to review appointments, triage, customer messages, orders,
+            and clinic operations from one focused workspace.
+          </p>
+        </div>
+        <div className="login-foot">Staff access · CarePaws Veterinary Clinic</div>
+      </section>
+      <section className="login-panel">
+        <div className="login-card">
+          <h2 id="loginTitle">Sign in</h2>
+          <p className="section-sub">
+            Each account opens the tools assigned to that clinic role.
+          </p>
           <LoginForm />
-        </section>
-      </div>
+          <p className="login-hint">
+            Sign in with your staff account. Your workspace shows only the
+            tools assigned to your role.
+          </p>
+        </div>
+      </section>
     </main>
   );
 }

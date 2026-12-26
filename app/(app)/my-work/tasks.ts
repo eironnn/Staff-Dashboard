@@ -32,9 +32,9 @@ export interface Task {
   statusColor: string;
 }
 
-const NEEDS_ACTION = { label: 'Action needed', color: 'var(--terracotta-deep)' };
+const NEEDS_ACTION = { label: 'Action needed', color: 'var(--brand-strong)' };
 const WAITING = { label: 'Waiting', color: 'var(--taupe)' };
-const SCHEDULED = { label: 'Scheduled', color: 'var(--espresso)' };
+const SCHEDULED = { label: 'Scheduled', color: 'var(--blue, var(--brand-strong))' };
 
 function bookingTasks(role: AccessRole): Task[] {
   if (!can(role, 'bookings')) return [];

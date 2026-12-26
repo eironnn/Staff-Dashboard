@@ -32,14 +32,14 @@ import {
   RowList,
   SecondaryButton,
   SectionHeader,
-  SoftCard,
 } from '@/components/ui';
 import { UndoToast } from '@/components/UndoToast';
+import { CARD_PAD, HERO_TITLE } from '@/components/ui/html';
 
 const APPEARANCES = [
-  { id: 'light', label: 'Light' },
-  { id: 'dark', label: 'Dark' },
-  { id: 'system', label: 'System' },
+  { id: 'light', label: 'Light', icon: 'sun', hint: 'Warm cream surfaces with espresso text.' },
+  { id: 'dark', label: 'Dark', icon: 'moon', hint: 'Deep espresso surfaces with warm cream text.' },
+  { id: 'system', label: 'System', icon: 'monitor', hint: "Follow this device's appearance setting." },
 ] as const;
 
 interface Toast {
@@ -63,25 +63,31 @@ function Toggle({
       aria-checked={on}
       aria-label={label}
       onClick={onFlip}
-      className="pressable relative h-[44px] w-[72px] shrink-0"
-      style={{
-        borderRadius: 999,
-        background: on ? 'var(--terracotta-deep)' : 'var(--field-bg)',
-      }}
+      className="pressable relative h-[44px] w-[52px] shrink-0"
     >
       <span
-        className="absolute top-[6px] h-[32px] w-[32px] rounded-full"
+        aria-hidden="true"
+        className="absolute left-[4px] right-[4px] top-1/2 h-[25px] -translate-y-1/2 rounded-full border"
         style={{
-          left: on ? 34 : 6,
-          background: 'var(--card)',
-          transition: 'left 200ms ease-out',
+          background: on ? 'var(--brand)' : 'var(--field)',
+          borderColor: on ? 'var(--brand)' : 'var(--line)',
+          transition: 'background 160ms ease-out',
+        }}
+      />
+      <span
+        aria-hidden="true"
+        className="absolute top-1/2 h-[17px] w-[17px] -translate-y-1/2 rounded-full"
+        style={{
+          left: on ? 28 : 7,
+          background: on ? 'var(--on-brand)' : 'var(--taupe)',
+          transition: 'left 160ms ease-out',
         }}
       />
     </button>
   );
 }
 
-const inputStyle = { background: 'var(--field-bg)', borderRadius: 12 } as const;
+const inputStyle = { background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 } as const;
 
 export default function SettingsScreen({
   role,
@@ -253,7 +259,7 @@ export default function SettingsScreen({
 
   return (
     <>
-      <h1 className="t-large-title pb-2 pt-6">Settings</h1>
+      <h1 className={`${HERO_TITLE} mb-6 pt-6`}>Settings</h1>
 
       <nav
         aria-label="Jump to a settings section"
@@ -269,8 +275,8 @@ export default function SettingsScreen({
           <a
             key={id}
             href={`#${id}`}
-            className="pressable inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-full px-3 py-2 text-[13px] font-semibold"
-            style={{ background: 'var(--card)', color: 'var(--terracotta-deep)' }}
+            className="pressable inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-[9px] px-[14px] py-[10px] text-[12px] font-[780]"
+            style={{ background: 'var(--field)', border: '1px solid var(--line)', color: 'var(--muted)' }}
           >
             {label}
           </a>
@@ -278,8 +284,8 @@ export default function SettingsScreen({
       </nav>
 
       <SectionHeader title="Appearance" icon="sun" id="appearance" />
-      <SoftCard>
-        <div className="flex gap-2" role="radiogroup" aria-label="Appearance">
+      <div className={`${CARD_PAD}`}>
+        <div className="grid grid-cols-1 gap-[9px] min-[621px]:grid-cols-3" role="radiogroup" aria-label="Appearance">
           {APPEARANCES.map((a) => {
             const active = appearance === a.id;
             return (
@@ -289,27 +295,34 @@ export default function SettingsScreen({
                 role="radio"
                 aria-checked={active}
                 onClick={() => setAppearance(a.id)}
-                className="pressable t-subheadline min-h-[48px] min-w-0 flex-1 px-2 font-semibold min-[480px]:px-3"
+                className="pressable flex min-h-[84px] min-w-0 flex-col items-start justify-between gap-3 rounded-[14px] border bg-[var(--raised)] p-[14px] text-left min-[621px]:min-h-[112px]"
                 style={{
-                  borderRadius: 14,
-                  background: active
-                    ? 'var(--terracotta-deep)'
-                    : 'var(--field-bg)',
-                  color: active ? 'var(--card)' : 'var(--terracotta-text)',
+                  borderColor: active ? 'var(--brand)' : 'var(--line)',
+                  boxShadow: active
+                    ? '0 0 0 2px color-mix(in srgb, var(--brand) 16%, transparent)'
+                    : undefined,
                 }}
               >
-                {a.label}
+                <span style={{ color: 'var(--brand)' }} aria-hidden="true">
+                  <Icon name={a.icon} size={20} />
+                </span>
+                <span>
+                  <strong className="block text-[12px] text-[var(--title)]">{a.label}</strong>
+                  <span className="mt-[3px] block text-[10px] leading-[1.45] text-[var(--muted)]">
+                    {a.hint}
+                  </span>
+                </span>
               </button>
             );
           })}
         </div>
-        <p className="t-footnote pt-2" style={{ color: 'var(--ink-soft)' }}>
+        <p className="t-footnote pt-2" style={{ color: 'var(--muted)' }}>
           System follows your device&apos;s light/dark setting.
         </p>
-      </SoftCard>
+      </div>
 
       <SectionHeader title="Profile & contact" icon="person" id="profile" />
-      <SoftCard>
+      <div className={`${CARD_PAD}`}>
         <div className="flex flex-col gap-2">
           {(
             [
@@ -320,7 +333,7 @@ export default function SettingsScreen({
           ).map(([key, label, type, autoComplete]) => (
             <div key={key} className="flex flex-col gap-1 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-2">
               <label
-                className="t-footnote min-[560px]:w-24 min-[560px]:shrink-0"
+                className="text-[11px] font-[720] text-[var(--muted)] min-[560px]:w-24 min-[560px]:shrink-0"
                 htmlFor={`profile-${key}`}
               >
                 {label}
@@ -343,17 +356,20 @@ export default function SettingsScreen({
             <PrimaryButton label="Save profile" compact onClick={saveProfile} />
           </div>
         </div>
-        <p className="t-footnote pt-2" style={{ color: 'var(--ink-soft)' }}>
+        <p className="t-footnote pt-2" style={{ color: 'var(--muted)' }}>
           Profile attached to your workspace.
         </p>
-      </SoftCard>
+      </div>
 
       <SectionHeader title="Notifications" icon="bell" id="notifications" />
-      <SoftCard>
-        <div className="flex flex-col gap-3">
+      <div className={`${CARD_PAD}`}>
+        <div className="grid">
           {notificationPrefKinds(role).map(({ kind, label }) => (
-            <div key={kind} className="flex items-center justify-between gap-2">
-              <span className="t-body">{label}</span>
+            <div
+              key={kind}
+              className="flex min-h-[64px] items-center justify-between gap-[18px] border-b border-[var(--line)] py-3 last:border-b-0 last:pb-0"
+            >
+              <span className="text-[12px] font-[700] text-[var(--title)]">{label}</span>
               <Toggle
                 on={prefs[kind]}
                 onFlip={() => flipPref(kind)}
@@ -369,14 +385,14 @@ export default function SettingsScreen({
             onClick={resetPrefs}
           />
         </div>
-        <p className="t-footnote pt-2" style={{ color: 'var(--ink-soft)' }}>
+        <p className="t-footnote pt-2" style={{ color: 'var(--muted)' }}>
           Scoped to your role — types you switch off are hidden in the
           notification center.
         </p>
-      </SoftCard>
+      </div>
 
       <SectionHeader title="Account & security" icon="lock" id="security" />
-      <SoftCard>
+      <div className={`${CARD_PAD}`}>
         <RowList>
           <DataRow
             icon="person"
@@ -388,7 +404,7 @@ export default function SettingsScreen({
           />
         </RowList>
         <div className="flex flex-col gap-2 pt-3">
-          <label className="t-footnote" htmlFor="pw-current">
+          <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="pw-current">
             Current password
           </label>
           <input
@@ -400,7 +416,7 @@ export default function SettingsScreen({
             className="t-body min-h-[48px] px-3 outline-none"
             style={inputStyle}
           />
-          <label className="t-footnote" htmlFor="pw-new">
+          <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="pw-new">
             New password
           </label>
           <input
@@ -412,7 +428,7 @@ export default function SettingsScreen({
             className="t-body min-h-[48px] px-3 outline-none"
             style={inputStyle}
           />
-          <label className="t-footnote" htmlFor="pw-confirm">
+          <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="pw-confirm">
             Confirm new password
           </label>
           <input
@@ -425,12 +441,12 @@ export default function SettingsScreen({
             style={inputStyle}
           />
           {pwError ? (
-            <p className="t-footnote" role="alert" style={{ color: 'var(--destructive)' }}>
+            <p className="t-footnote" role="alert" style={{ color: 'var(--red)' }}>
               {pwError}
             </p>
           ) : null}
           {pwMsg ? (
-            <p className="t-footnote" role="status" style={{ color: 'var(--ink-soft)' }}>
+            <p className="t-footnote" role="status" style={{ color: 'var(--muted)' }}>
               {pwMsg}
             </p>
           ) : null}
@@ -442,7 +458,7 @@ export default function SettingsScreen({
             />
           </div>
         </div>
-        <p className="t-footnote pt-2" style={{ color: 'var(--ink-soft)' }}>
+        <p className="t-footnote pt-2" style={{ color: 'var(--muted)' }}>
           Changing your password signs out your other sessions.
         </p>
         <div className="pt-3">
@@ -453,12 +469,12 @@ export default function SettingsScreen({
             onClick={() => void signOut()}
           />
         </div>
-      </SoftCard>
+      </div>
 
       {isAdmin ? (
         <>
           <SectionHeader title="Clinic profile" icon="pin" />
-          <SoftCard>
+          <div className={`${CARD_PAD}`}>
             <div className="flex flex-col gap-2">
               {(
                 [
@@ -470,7 +486,7 @@ export default function SettingsScreen({
               ).map(([key, label]) => (
                 <div key={key} className="flex flex-col gap-1 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-2">
                   <label
-                    className="t-footnote min-[560px]:w-24 min-[560px]:shrink-0"
+                    className="text-[11px] font-[720] text-[var(--muted)] min-[560px]:w-24 min-[560px]:shrink-0"
                     htmlFor={`clinic-${key}`}
                   >
                     {label}
@@ -496,13 +512,13 @@ export default function SettingsScreen({
                 />
               </div>
             </div>
-          </SoftCard>
+          </div>
 
           <SectionHeader title="Booking preferences" icon="calendar" />
-          <SoftCard>
+          <div className={`${CARD_PAD}`}>
             <div className="flex flex-col gap-2">
               <div className="flex items-center gap-2">
-                <label className="t-footnote min-[560px]:w-24 min-[560px]:shrink-0" htmlFor="slot">
+                <label className="text-[11px] font-[720] text-[var(--muted)] min-[560px]:w-24 min-[560px]:shrink-0" htmlFor="slot">
                   Slot length
                 </label>
                 <select
@@ -526,7 +542,7 @@ export default function SettingsScreen({
                 </select>
               </div>
               <div className="flex items-center gap-2">
-                <label className="t-footnote min-[560px]:w-24 min-[560px]:shrink-0" htmlFor="lead">
+                <label className="text-[11px] font-[720] text-[var(--muted)] min-[560px]:w-24 min-[560px]:shrink-0" htmlFor="lead">
                   Reminders
                 </label>
                 <select
@@ -557,7 +573,7 @@ export default function SettingsScreen({
                 />
               </div>
             </div>
-          </SoftCard>
+          </div>
 
           <SectionHeader
             title="Team"
@@ -584,32 +600,32 @@ export default function SettingsScreen({
             actionLabel="Role editor"
             actionHref="/admin/roles"
           />
-          <SoftCard>
+          <div className={`${CARD_PAD}`}>
             <p className="t-body">
               Admin: {userName} — this role cannot be transferred.
             </p>
-            <p className="t-footnote pt-1" style={{ color: 'var(--ink-soft)' }}>
+            <p className="t-footnote pt-1" style={{ color: 'var(--muted)' }}>
               There is exactly one admin account. The admin role can never be
               granted, demoted, or deactivated. Use the role editor to change
               what Doctor and Staff &amp; Groomer can do.
             </p>
-          </SoftCard>
+          </div>
         </>
       ) : null}
 
       <SectionHeader title="About" icon="info" />
-      <SoftCard>
+      <div className={`${CARD_PAD}`}>
         <p className="t-body">CarePaws Staff Dashboard</p>
-        <p className="t-footnote pt-1" style={{ color: 'var(--ink-soft)' }}>
+        <p className="t-footnote pt-1" style={{ color: 'var(--muted)' }}>
           Version 1.0.0
         </p>
-      </SoftCard>
+      </div>
 
       {error ? (
         <p
           className="t-body pt-2"
           role="alert"
-          style={{ color: 'var(--destructive)' }}
+          style={{ color: 'var(--red)' }}
         >
           {error}
         </p>
@@ -618,7 +634,7 @@ export default function SettingsScreen({
         <p
           className="t-body flex items-center gap-2 pt-2"
           role="status"
-          style={{ color: 'var(--success)' }}
+          style={{ color: 'var(--green)' }}
         >
           <Icon name="checkCircle" size={18} />
           {saved}

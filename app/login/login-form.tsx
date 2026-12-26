@@ -37,23 +37,14 @@ export function LoginForm() {
     }
   }
 
-  const inputStyle: React.CSSProperties = {
-    background: 'var(--surface)',
-    border: '1px solid var(--line)',
-    borderRadius: 11,
-    color: 'var(--ink)',
-  };
-
   return (
     <form
       onSubmit={(e) => void submit(e)}
-      className="flex flex-col gap-4"
+      className="login-form"
       aria-label="Sign in"
     >
-      <div className="flex flex-col gap-1.5">
-        <label className="text-[12px] font-[750]" htmlFor="login-email">
-          Email
-        </label>
+      <label className="field" htmlFor="login-email">
+        Email
         <input
           id="login-email"
           type="email"
@@ -62,14 +53,11 @@ export function LoginForm() {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="you@carepaws.test"
-          className="search-input t-body min-h-[44px] w-full px-3"
-          style={inputStyle}
+          className="control"
         />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <label className="text-[12px] font-[750]" htmlFor="login-password">
-          Password
-        </label>
+      </label>
+      <label className="field" htmlFor="login-password">
+        Password
         <input
           id="login-password"
           type="password"
@@ -77,23 +65,18 @@ export function LoginForm() {
           required
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          className="search-input t-body min-h-[44px] w-full px-3"
-          style={inputStyle}
+          className="control"
         />
-      </div>
+      </label>
       {error ? (
-        <p
-          className="t-body text-center"
-          role="alert"
-          style={{ color: 'var(--destructive)' }}
-        >
+        <p className="login-error" role="alert">
           {error}
         </p>
       ) : null}
       <button
         type="submit"
         disabled={busy}
-        className="btn btn-primary pressable w-full"
+        className="primary pressable"
         aria-label="Sign in"
       >
         {busy ? 'Signing in…' : 'Sign in'}

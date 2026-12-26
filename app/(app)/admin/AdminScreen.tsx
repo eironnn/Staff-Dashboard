@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { SectionHeader, SoftCard, StatStrip } from '@/components/ui';
+import { SectionHeader, StatStrip } from '@/components/ui';
 import { Icon, type IconName } from '@/components/ui/icons';
 import {
   type Announcement,
@@ -10,6 +10,7 @@ import {
   type LeaveRequest,
   type TeamMember,
 } from '@/lib/data';
+import { HERO_TITLE } from '@/components/ui/html';
 
 // Admin home (Phase G): overview cards linking to each admin section with
 // live counts. The counts derive from data mutated on other pages (team
@@ -112,9 +113,9 @@ export default function AdminScreen({
   };
 
   return (
-    <div className="pt-6">
-      <h1 className="t-large-title pb-1">Admin</h1>
-      <p className="t-footnote pb-3" style={{ color: 'var(--ink-soft)' }}>
+    <div>
+      <h1 className={`${HERO_TITLE} pt-6`}>Admin</h1>
+      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
         Manage the website — team, permissions, and activity. Signed in as
         Joanne, the single admin.
       </p>
@@ -141,7 +142,7 @@ export default function AdminScreen({
       />
 
       <SectionHeader title="Workspace" />
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-[9px] sm:grid-cols-2">
         {SECTIONS.map((s) => (
           <Link
             key={s.href}
@@ -149,31 +150,18 @@ export default function AdminScreen({
             aria-label={s.title}
             className="pressable block"
           >
-            <SoftCard className="h-full">
+            <div className="h-full min-h-[92px] rounded-[14px] border border-[var(--line)] bg-[var(--raised)] p-[14px]">
               <div className="flex items-center gap-3">
-                <span
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px]"
-                  style={{
-                    background: 'var(--chip-bg)',
-                    color: 'var(--terracotta-deep)',
-                  }}
-                  aria-hidden="true"
-                >
-                  <Icon name={s.icon} size={22} />
+                <span className="shrink-0" style={{ color: 'var(--brand)' }} aria-hidden="true">
+                  <Icon name={s.icon} size={18} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="t-headline block">{s.title}</span>
-                  <span
-                    className="t-footnote mt-0.5 block"
-                    style={{ color: 'var(--ink-soft)' }}
-                  >
+                  <span className="mt-1 block text-[12px] font-[800] text-[var(--title)]">{s.title}</span>
+                  <span className="mt-[3px] block text-[10px] leading-[1.45] text-[var(--muted)]">
                     {s.desc}
                   </span>
                   {counts[s.href] ? (
-                    <span
-                      className="t-caption mt-1 block font-semibold"
-                      style={{ color: 'var(--terracotta-text)' }}
-                    >
+                    <span className="mt-1 block text-[10px] font-[800] text-[var(--brand-strong)]">
                       {counts[s.href]}
                     </span>
                   ) : null}
@@ -182,7 +170,7 @@ export default function AdminScreen({
                   <Icon name="chevronRight" size={18} strokeWidth={2.2} />
                 </span>
               </div>
-            </SoftCard>
+            </div>
           </Link>
         ))}
       </div>

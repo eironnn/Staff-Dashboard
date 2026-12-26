@@ -4,6 +4,7 @@ import { useState } from 'react';
 import {
   APPT_STATUS_LABEL,
   formatDateTime,
+  peso,
   getPet,
   getService,
   getStaffMember,
@@ -13,14 +14,27 @@ import { confirmBooking, declineBooking, rescheduleBooking, undoBookingDecision,
 import {
   ApptStatusBadge,
   Chip,
-  DataRow,
   FadeIn,
   PrimaryButton,
-  RowList,
   SecondaryButton,
-  SectionHeader,
   PetPhoto,
 } from '@/components/ui';
+import {
+  BADGE,
+  BADGE_TONE,
+  CARD_PAD,
+  CONTROL,
+  EMPTY_STATE,
+  FIELD,
+  HERO,
+  HERO_SUB,
+  HERO_TITLE,
+  REQUEST_CARD,
+  SECTION_HEAD,
+  SECTION_SUB,
+  SECTION_TITLE,
+  SNAPSHOT,
+} from '@/components/ui/html';
 import { UndoToast } from '@/components/UndoToast';
 import { PetAllergyFlag } from '@/components/PetAllergyFlag';
 
@@ -66,135 +80,139 @@ function BookingRow({
     }
   }
 
-  const fieldStyle = { background: 'var(--field-bg)', borderRadius: 14 } as const;
-
   return (
-    <div className="py-1">
-      <DataRow
-        leading={<PetPhoto name={pet?.name ?? svc.name} photoUrl={pet?.photoUrl} decorative />}
-        title={pet ? pet.name : svc.name}
-        wrapTitle
-        subtitle={`${svc.name} · ${formatDateTime(a.start)} · ${svc.durationMinutes} min · ${stf.name}`}
-        label={`Booking request: ${pet?.name} ${svc.name}`}
-        trailing={
-          <span className="flex shrink-0 flex-col items-end gap-1 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-2">
-            {pet ? <Chip label={pet.petCode} compact /> : null}
-            <ApptStatusBadge status={a.status} />
-          </span>
-        }
-      />
-      <div className="px-4 min-[560px]:px-12 pb-1">
-        <div className="pb-1">
-          <PetAllergyFlag petId={a.petId} />
+    <article className={REQUEST_CARD} aria-label={`Booking request: ${pet?.name} ${svc.name}`}>
+      <div className="grid grid-cols-1 items-center gap-[18px] min-[861px]:grid-cols-[minmax(170px,.7fr)_minmax(0,1.4fr)_auto]">
+        <div className="flex min-w-0 items-start gap-[10px]">
+          <PetPhoto name={pet?.name ?? svc.name} photoUrl={pet?.photoUrl} size={36} radius={11} decorative />
+          <div className="min-w-0">
+            <h3 className="m-0 text-[15px] font-[700] leading-[1.25] text-[var(--title,var(--ink))] [overflow-wrap:anywhere]">
+              {pet ? pet.name : svc.name} · {svc.name}
+            </h3>
+            <p className="mb-0 mt-[7px] text-[11px] text-[var(--muted)]">
+              Requested {formatDateTime(a.start)} · {svc.durationMinutes} min · {stf.name}
+            </p>
+            <span className="mt-2 flex flex-wrap items-center gap-1.5">
+              {pet ? <Chip label={pet.petCode} compact /> : null}
+              <ApptStatusBadge status={a.status} />
+              {a.sickPet ? (
+                <span className={`${BADGE} ${BADGE_TONE.red}`}>Sick-pet request — needs staff confirmation</span>
+              ) : null}
+              <PetAllergyFlag petId={a.petId} />
+            </span>
+          </div>
         </div>
-        {a.sickPet ? (
-          <p className="t-body pb-1" style={{ color: 'var(--destructive)' }}>
-            Sick-pet request — needs staff confirmation
+        <div className="rounded-[11px] bg-[var(--field,var(--field-bg))] px-3 py-[10px]">
+          <strong className="text-[12px] text-[var(--title,var(--ink))]">
+            {a.triageSummary ? 'Triage summary' : 'Service note'}
+          </strong>
+          <p className="mb-0 mt-[7px] text-[11px] text-[var(--muted)] [overflow-wrap:anywhere]">
+            {a.triageSummary ?? `${svc.name} with ${stf.name} · ${peso(a.price)}`}
           </p>
-        ) : null}
-        {a.triageSummary ? (
-          <p className="t-body pb-2" style={{ color: 'var(--ink-soft)' }}>
-            Triage: {a.triageSummary}
-          </p>
-        ) : null}
-        {error ? (
-          <p className="t-body pb-2" role="alert" style={{ color: 'var(--destructive)' }}>
-            {error}
-          </p>
-        ) : null}
-        {!canDecide ? (
-          <p className="t-body pb-1" style={{ color: 'var(--ink-soft)' }}>
-            Clinical booking — the doctor or admin decides this one.
-          </p>
-        ) : declining ? (
-          <div className="flex flex-col gap-2">
-            <div className="flex min-h-[48px] items-center px-4" style={fieldStyle}>
-              <input
-                type="text"
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder="Reason for declining (optional)"
-                aria-label="Reason for declining this booking"
-                className="t-body w-full bg-transparent py-3 outline-none placeholder:text-[var(--taupe)]"
-              />
-            </div>
-            <div className="flex flex-wrap gap-2">
+        </div>
+        <div className="flex flex-wrap gap-[7px] min-[861px]:justify-end">
+          {!canDecide ? (
+            <p className="m-0 text-[11px] text-[var(--muted)]">
+              Clinical booking — the doctor or admin decides this one.
+            </p>
+          ) : declining || scheduling ? null : (
+            <>
               <PrimaryButton
-                destructive
-                label="Decline booking"
+                label="Confirm"
                 compact
                 disabled={busy}
                 onClick={() =>
-                  run(() => declineBooking(a.id, reason.trim() || undefined), () => {
-                    onChanged(a.id, {
-                      status: 'cancelled',
-                      cancelNote: reason.trim() || undefined,
-                    });
-                    setDeclining(false);
-                    notify(`Booking for ${pet?.name ?? 'pet'} declined.`, async () => {
+                  run(() => confirmBooking(a.id), () => {
+                    onChanged(a.id, { status: 'confirmed' });
+                    notify(`Booking for ${pet?.name ?? 'pet'} confirmed.`, async () => {
                       await undoBookingDecision(a.id);
                       onChanged(a.id, { status: 'requestPending', cancelNote: undefined });
                     });
                   })
                 }
               />
-              <SecondaryButton label="Cancel" compact disabled={busy} onClick={() => setDeclining(false)} />
-            </div>
-          </div>
-        ) : scheduling ? (
-          <div className="flex flex-col gap-2">
-            <div className="flex min-h-[48px] items-center px-4" style={fieldStyle}>
-              <input
-                type="datetime-local"
-                value={newStart}
-                onChange={(e) => setNewStart(e.target.value)}
-                aria-label="New date and time"
-                className="t-body w-full bg-transparent py-3 outline-none"
-                style={{ colorScheme: 'light dark' }}
-              />
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <PrimaryButton
-                label="Save new time"
-                compact
-                disabled={busy || !newStart}
-                onClick={() =>
-                  run(() => rescheduleBooking(a.id, `${newStart}:00`), () => {
-                    const prevStart = a.start;
-                    onChanged(a.id, { start: `${newStart}:00` });
-                    setScheduling(false);
-                    notify(`Booking for ${pet?.name ?? 'pet'} moved.`, async () => {
-                      await undoRescheduleBooking(a.id, prevStart);
-                      onChanged(a.id, { start: prevStart });
-                    });
-                  })
-                }
-              />
-              <SecondaryButton label="Cancel" compact disabled={busy} onClick={() => setScheduling(false)} />
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-wrap gap-2">
+              <SecondaryButton label="Reschedule" compact disabled={busy} onClick={() => setScheduling(true)} />
+              <SecondaryButton label="Decline" compact disabled={busy} onClick={() => setDeclining(true)} />
+            </>
+          )}
+        </div>
+      </div>
+      {error ? (
+        <p className="mb-0 mt-3 text-[12px] font-[700] text-[var(--red,var(--destructive))]" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {canDecide && declining ? (
+        <div className="mt-3 flex flex-col gap-2 border-t border-[var(--line)] pt-3 min-[621px]:flex-row min-[621px]:items-end">
+          <label className={`${FIELD} flex-1`}>
+            Reason for declining
+            <textarea
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Add a clear reason for the family (optional)"
+              aria-label="Reason for declining this booking"
+              className={`${CONTROL} min-h-[70px] resize-y`}
+            />
+          </label>
+          <div className="flex flex-wrap gap-[7px]">
             <PrimaryButton
-              label="Confirm"
+              destructive
+              label="Decline booking"
               compact
               disabled={busy}
               onClick={() =>
-                run(() => confirmBooking(a.id), () => {
-                  onChanged(a.id, { status: 'confirmed' });
-                  notify(`Booking for ${pet?.name ?? 'pet'} confirmed.`, async () => {
+                run(() => declineBooking(a.id, reason.trim() || undefined), () => {
+                  onChanged(a.id, {
+                    status: 'cancelled',
+                    cancelNote: reason.trim() || undefined,
+                  });
+                  setDeclining(false);
+                  notify(`Booking for ${pet?.name ?? 'pet'} declined.`, async () => {
                     await undoBookingDecision(a.id);
                     onChanged(a.id, { status: 'requestPending', cancelNote: undefined });
                   });
                 })
               }
             />
-            <SecondaryButton label="Reschedule" compact disabled={busy} onClick={() => setScheduling(true)} />
-            <SecondaryButton label="Decline" compact disabled={busy} onClick={() => setDeclining(true)} />
+            <SecondaryButton label="Cancel" compact disabled={busy} onClick={() => setDeclining(false)} />
           </div>
-        )}
-      </div>
-    </div>
+        </div>
+      ) : null}
+      {canDecide && scheduling ? (
+        <div className="mt-3 flex flex-col gap-2 border-t border-[var(--line)] pt-3 min-[621px]:flex-row min-[621px]:items-end">
+          <label className={`${FIELD} flex-1`}>
+            New appointment time
+            <input
+              type="datetime-local"
+              value={newStart}
+              onChange={(e) => setNewStart(e.target.value)}
+              aria-label="New date and time"
+              className={CONTROL}
+              style={{ colorScheme: 'light dark' }}
+            />
+          </label>
+          <div className="flex flex-wrap gap-[7px]">
+            <PrimaryButton
+              label="Save new time"
+              compact
+              disabled={busy || !newStart}
+              onClick={() =>
+                run(() => rescheduleBooking(a.id, `${newStart}:00`), () => {
+                  const prevStart = a.start;
+                  onChanged(a.id, { start: `${newStart}:00` });
+                  setScheduling(false);
+                  notify(`Booking for ${pet?.name ?? 'pet'} moved.`, async () => {
+                    await undoRescheduleBooking(a.id, prevStart);
+                    onChanged(a.id, { start: prevStart });
+                  });
+                })
+              }
+            />
+            <SecondaryButton label="Cancel" compact disabled={busy} onClick={() => setScheduling(false)} />
+          </div>
+        </div>
+      ) : null}
+    </article>
   );
 }
 
@@ -259,18 +277,26 @@ export default function BookingsScreen({
 
   return (
     <>
-      <h1 className="t-large-title pb-2 pt-6">Booking requests</h1>
-      <p className="t-footnote pb-2" style={{ color: 'var(--ink-soft)' }}>
-        Requests from the customer app. Confirming moves a booking into the schedule.
-      </p>
-      <SectionHeader title={requests.length > 0 ? `${requests.length} waiting` : 'Queue'} />
+      <div className={HERO}>
+        <div>
+          <h1 className={HERO_TITLE}>Booking requests</h1>
+          <p className={HERO_SUB}>
+            Requests from the customer app. Confirming moves a booking into the schedule.
+          </p>
+        </div>
+        <span className={SNAPSHOT}>
+          {requests.length > 0 ? `${requests.length} waiting` : 'Queue clear'}
+        </span>
+      </div>
       {requests.length === 0 ? (
-        <p className="t-body pt-2" style={{ color: 'var(--ink-soft)' }}>
-          No booking requests waiting — the queue is clear.
-        </p>
+        <div className={EMPTY_STATE}>
+          <strong className="text-[var(--title,var(--ink))]">All booking requests are reviewed.</strong>
+          <br />
+          New appointment requests from the customer app will appear here.
+        </div>
       ) : (
         <FadeIn index={0}>
-          <RowList>
+          <div className="grid gap-[10px]">
             {requests.map((a) => (
               <BookingRow
                 key={a.id}
@@ -289,32 +315,44 @@ export default function BookingsScreen({
                 notify={(message, undo) => setToast({ message, undo })}
               />
             ))}
-          </RowList>
+          </div>
         </FadeIn>
       )}
       {decided.length > 0 ? (
-        <>
-          <SectionHeader title="Recently decided" />
-          <RowList>
-            {decided.map((d) => (
-              <DataRow
-                key={d.id}
-                title={d.name}
-                subtitle={d.status === 'confirmed' ? 'Confirmed — now in Appointments' : 'Declined'}
-                wrapTitle
-                label={`${d.name}, ${d.status}, bring back`}
-                trailing={
+        <FadeIn index={1}>
+          <article className={`${CARD_PAD} mt-[17px]`}>
+            <div className={SECTION_HEAD}>
+              <div>
+                <h2 className={SECTION_TITLE}>Recently decided</h2>
+                <p className={SECTION_SUB}>Bring a decision back if it was made by mistake.</p>
+              </div>
+            </div>
+            <div>
+              {decided.map((d) => (
+                <div
+                  key={d.id}
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[10px] border-b border-[var(--line)] py-[10px] last:border-b-0"
+                  aria-label={`${d.name}, ${d.status}, bring back`}
+                >
+                  <div className="min-w-0">
+                    <strong className="block text-[11.5px] font-[800] text-[var(--title,var(--ink))] [overflow-wrap:anywhere]">
+                      {d.name}
+                    </strong>
+                    <span className="mt-[2px] block text-[10px] text-[var(--muted)]">
+                      {d.status === 'confirmed' ? 'Confirmed — now in Appointments' : 'Declined'}
+                    </span>
+                  </div>
                   <SecondaryButton compact label="Bring back" onClick={() => void bringBack(d)} />
-                }
-              />
-            ))}
-          </RowList>
-        </>
+                </div>
+              ))}
+            </div>
+          </article>
+        </FadeIn>
       ) : null}
       {toast ? (
         <UndoToast message={toast.message} onUndo={undo} onDone={() => setToast(null)} />
       ) : null}
-      <p className="t-caption pt-4">{APPT_STATUS_LABEL.requestPending} requests appear here until decided.</p>
+      <p className="mb-0 mt-4 text-[11px] text-[var(--taupe)]">{APPT_STATUS_LABEL.requestPending} requests appear here until decided.</p>
     </>
   );
 }

@@ -1,6 +1,7 @@
 import { pageGate } from '@/lib/page-gate';
 import { AUTHOR_LABEL, formatTime, getThreads } from '@/lib/data';
 import { Chip, DataRow, FadeIn, RowList, SectionHeader } from '@/components/ui';
+import { HERO_TITLE } from '@/components/ui/html';
 
 // Threads gain last messages from replies sent on /inbox/[id], so this
 // segment reads the list per request instead of a build-time snapshot.
@@ -13,7 +14,12 @@ export default async function InboxPage() {
 
   return (
     <>
-      <h1 className="t-large-title pb-2 pt-6">Inbox</h1>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-5 pt-6">
+        <h1 className={HERO_TITLE}>Inbox</h1>
+        <p className="text-[11px] font-[720] text-[var(--taupe)]">
+          {threads.filter((t) => t.unread).length} new
+        </p>
+      </div>
       <SectionHeader title="Clinic message threads" />
       <FadeIn index={0}>
         <RowList>

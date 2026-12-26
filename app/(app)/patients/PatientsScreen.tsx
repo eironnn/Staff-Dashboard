@@ -7,6 +7,7 @@
 import { useState } from 'react';
 import { ageLabel, type Pet } from '@/lib/data';
 import { Chip, DataRow, FadeIn, Icon, PetPhoto, RowList } from '@/components/ui';
+import { HERO_TITLE } from '@/components/ui/html';
 
 export default function PatientsScreen({ pets: allPets }: { pets: Pet[] }) {
   const [q, setQ] = useState('');
@@ -17,10 +18,10 @@ export default function PatientsScreen({ pets: allPets }: { pets: Pet[] }) {
 
   return (
     <>
-      <h1 className="t-large-title pb-2 pt-6">Patients</h1>
+      <h1 className={`${HERO_TITLE} mb-6 pt-6`}>Patients</h1>
       <div
-        className="mt-2 flex min-h-[48px] items-center gap-2 px-4"
-        style={{ background: 'var(--field-bg)', borderRadius: 14 }}
+        className="flex min-h-[48px] max-w-[420px] items-center gap-2 px-4"
+        style={{ background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 999, boxShadow: '0 1px 2px rgba(42,26,14,.04)' }}
       >
         <span style={{ color: 'var(--taupe)' }} aria-hidden="true">
           <Icon name="search" size={20} />
@@ -53,7 +54,7 @@ export default function PatientsScreen({ pets: allPets }: { pets: Pet[] }) {
         </div>
       </FadeIn>
       {pets.length === 0 ? (
-        <p className="t-footnote break-words pt-6 text-center [overflow-wrap:anywhere]">No patients match “{q.trim()}”.</p>
+        <p className="mt-4 break-words rounded-[16px] border border-dashed border-[var(--taupe)] p-8 text-center text-[12px] text-[var(--muted)] [overflow-wrap:anywhere]">No patients match “{q.trim()}”.</p>
       ) : null}
     </>
   );

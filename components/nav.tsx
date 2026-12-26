@@ -23,9 +23,9 @@ function isActive(pathname: string, href: string) {
 
 /** Role color for the chip (text+color: the label carries the meaning). */
 const ROLE_COLOR: Record<AccessRole, string> = {
-  admin: 'var(--slate)',
-  vet: 'var(--slate)',
-  staffGroomer: 'var(--slate)',
+  admin: 'var(--title)',
+  vet: 'var(--title)',
+  staffGroomer: 'var(--title)',
 };
 
 const ROLE_ICON = {
@@ -49,40 +49,43 @@ function RoleChip({ user, compact = false }: { user: DemoUser; compact?: boolean
   );
 }
 
-function NavLink({ item, pathname, vertical = false }: { item: NavItem; pathname: string; vertical?: boolean }) {
+function NavLink({
+  item,
+  pathname,
+  vertical = false,
+  count,
+}: {
+  item: NavItem;
+  pathname: string;
+  vertical?: boolean;
+  count?: number;
+}) {
   const active = isActive(pathname, item.href);
   if (vertical) {
     return (
       <Link
-        key={item.href}
         href={item.href}
         aria-current={active ? 'page' : undefined}
-        className="pressable flex min-h-[46px] shrink-0 items-center gap-3 rounded-[11px] px-3"
-        style={
-          active
-            ? { background: 'var(--brand)', color: 'var(--slate)', boxShadow: '0 8px 22px color-mix(in srgb, var(--brand) 23%, transparent)' }
-            : { color: 'color-mix(in srgb, var(--cream-fixed) 72%, transparent)' }
-        }
+        className={`cp-nav-btn pressable${active ? ' active' : ''}`}
       >
-        <Icon name={item.icon} size={22} />
-        <span className="text-[15px] font-[650]">{item.label}</span>
+        <Icon name={item.icon} size={20} />
+        <span className="min-w-0 truncate">{item.label}</span>
+        {count !== undefined && count > 0 ? (
+          <span className="cp-nav-count" aria-label={`${count} unread`}>
+            {count > 99 ? '99+' : count}
+          </span>
+        ) : null}
       </Link>
     );
   }
   return (
     <Link
-      key={item.href}
       href={item.href}
       aria-current={active ? 'page' : undefined}
-      className="pressable my-1.5 flex min-h-[52px] min-w-[64px] shrink-0 flex-col items-center justify-center gap-1 rounded-[11px] px-1"
-      style={
-        active
-          ? { background: 'var(--brand)', color: 'var(--slate)' }
-          : { color: 'color-mix(in srgb, var(--cream-fixed) 72%, transparent)' }
-      }
+      className={`cp-mobile-btn pressable${active ? ' active' : ''}`}
     >
-      <Icon name={item.icon} size={22} />
-      <span className="whitespace-nowrap text-[10px] font-semibold leading-none">{item.label}</span>
+      <Icon name={item.icon} size={19} />
+      <span>{item.label}</span>
     </Link>
   );
 }
@@ -97,10 +100,9 @@ function BellLink({ unreadCount }: { unreadCount: number }) {
           ? `Notifications, ${unreadCount} unread`
           : 'Notifications'
       }
-      className="pressable relative flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[10px]"
-      style={{ color: 'inherit' }}
+      className="cp-icon-btn pressable"
     >
-      <Icon name="bell" size={22} />
+      <Icon name="bell" size={20} />
       {unreadCount > 0 ? (
         <span
           aria-hidden="true"
@@ -117,7 +119,8 @@ function BellLink({ unreadCount }: { unreadCount: number }) {
  * Shows the latest toast-registered change and stays until it is used or
  * superseded. Desktop renders it always (disabled when there is nothing
  * to undo); mobile renders it only while a change is pending, to keep the
- * sticky header compact. */
+ * sticky header compact. Styled as the HTML topbar's .secondary
+ * .global-undo button. */
 export function UndoLastChangeButton({ compact = false }: { compact?: boolean }) {
   const { last, runLast } = useUndo();
   const [busy, setBusy] = useState(false);
@@ -142,14 +145,10 @@ export function UndoLastChangeButton({ compact = false }: { compact?: boolean })
         }}
         aria-label={last ? `Undo last change: ${last.label}` : 'Undo last change, nothing to undo'}
         title={last ? last.label : 'Nothing to undo yet'}
-        className="pressable flex min-h-[44px] shrink-0 items-center gap-2 rounded-[14px] px-3 text-left"
-        style={{
-          color: compact ? (last ? 'var(--brand-strong)' : 'var(--muted)') : last ? 'var(--brand)' : 'color-mix(in srgb, var(--cream-fixed) 72%, transparent)',
-          opacity: last ? 1 : 0.6,
-        }}
+        className="secondary pressable min-w-0 shrink-0"
       >
-        <Icon name="refresh" size={20} />
-        <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">
+        <Icon name="refresh" size={15} />
+        <span className="min-w-0 truncate">
           {last ? `Undo: ${last.label}` : 'Undo last change'}
         </span>
       </button>
@@ -162,7 +161,9 @@ export function UndoLastChangeButton({ compact = false }: { compact?: boolean })
   );
 }
 
-function SignOutButton() {  const [busy, setBusy] = useState(false);
+/** HTML .staff-mini sign-out: icon button at the sidebar foot. */
+function SignOutButton() {
+  const [busy, setBusy] = useState(false);
   return (
     <button
       type="button"
@@ -172,11 +173,10 @@ function SignOutButton() {  const [busy, setBusy] = useState(false);
         void signOut();
       }}
       aria-label="Sign out"
-      className="pressable flex min-h-[46px] shrink-0 items-center gap-3 rounded-[11px] px-3"
-      style={{ color: 'color-mix(in srgb, var(--cream-fixed) 72%, transparent)' }}
+      title="Sign out"
+      className="cp-signout pressable"
     >
-      <Icon name="logout" size={22} />
-      <span className="text-[15px] font-semibold">Sign out</span>
+      <Icon name="logout" size={17} />
     </button>
   );
 }
@@ -189,7 +189,7 @@ const NAV_SECTIONS = [
   { key: 'plan', heading: 'Plan & review' },
 ] as const;
 
-export function SideNav({ user, unreadCount, searchEntries, navItems }: { user: DemoUser; unreadCount: number; searchEntries: SearchEntry[]; navItems: NavItem[] }) {
+export function SideNav({ user, unreadCount, navItems }: { user: DemoUser; unreadCount: number; navItems: NavItem[] }) {
   const pathname = usePathname();
   // Computed server-side in the shell layout: can() reads the roles-editor
   // overrides from the server store; the client bundle's seed copy would
@@ -197,64 +197,80 @@ export function SideNav({ user, unreadCount, searchEntries, navItems }: { user: 
   const items = navItems;
   const main = items.filter((it) => !it.section);
   const adminItems = items.filter((it) => it.section === 'admin');
+  const countFor = (it: NavItem) =>
+    it.href === '/notifications' ? unreadCount : undefined;
   return (
-    <nav aria-label="Dashboard" className="hidden w-64 shrink-0 lg:block">
-      <div className="glass-wash sticky top-0 flex h-dvh flex-col gap-1 overflow-y-auto px-3.5 py-6">
-        <div className="flex items-center justify-between px-3 pb-4">
-          <span className="min-w-0"><span className="block truncate text-[15px] font-[750] tracking-[-.01em]" style={{ color: 'var(--cream-fixed)' }}>CarePaws Staff</span><span className="block text-[12px]" style={{ color: 'color-mix(in srgb, var(--cream-fixed) 68%, transparent)' }}>Pet Care Veterinary Clinic</span></span>
-          <BellLink unreadCount={unreadCount} />
+    <nav aria-label="Dashboard" className="hidden lg:block">
+      <div className="cp-sidebar">
+        <div className="cp-clinic">
+          <strong>CarePaws Staff</strong>
+          <span>Pet Care Veterinary Clinic</span>
         </div>
-        <div className="flex items-center gap-2.5 px-3 pb-3">
-          <Avatar src={user.photoUrl} name={user.name} size={38} decorative />
-          <span className="min-w-0 flex-1">
-            <RoleChip user={user} compact />
-          </span>
-        </div>
-        {/* Phase B: global search, desktop shell — below the user chip.
-            key={pathname} remounts on navigation, closing the dropdown. */}
-        <div className="px-3 pb-2">
-          <SearchBar key={pathname} entries={searchEntries} instanceId="desktop" />
-        </div>
-        {NAV_SECTIONS.map(({ key, heading }) => {
-          const sectionItems = items.filter((it) => it.section === key);
-          if (sectionItems.length === 0) return null;
-          return (
-            <div key={key}>
-              <p className="px-3 pb-1 pt-4 text-[11px] font-[750] uppercase tracking-[.06em]" style={{ color: 'color-mix(in srgb, var(--cream-fixed) 55%, transparent)' }}>{heading}</p>
-              {sectionItems.map((it) => (
-                <NavLink key={it.href} item={it} pathname={pathname} vertical />
+        <div className="cp-side-nav">
+          {NAV_SECTIONS.map(({ key, heading }) => {
+            const sectionItems = items.filter((it) => it.section === key);
+            if (sectionItems.length === 0) return null;
+            return (
+              <div key={key} className="cp-nav-group">
+                <p className="cp-nav-label">{heading}</p>
+                {sectionItems.map((it) => (
+                  <NavLink key={it.href} item={it} pathname={pathname} vertical count={countFor(it)} />
+                ))}
+              </div>
+            );
+          })}
+          {main.length > 0 ? (
+            <div className="cp-nav-group">
+              {main.map((it) => (
+                <NavLink key={it.href} item={it} pathname={pathname} vertical count={countFor(it)} />
               ))}
             </div>
-          );
-        })}
-        {main.map((it) => (
-          <NavLink key={it.href} item={it} pathname={pathname} vertical />
-        ))}
-        {adminItems.length > 0 ? (
-          <>
-            <p className="px-3 pb-1 pt-4 text-[11px] font-[750] uppercase tracking-[.06em]" style={{ color: 'color-mix(in srgb, var(--cream-fixed) 55%, transparent)' }}>Admin</p>
-            {adminItems.map((it) => (
-              <NavLink key={it.href} item={it} pathname={pathname} vertical />
-            ))}
-          </>
-        ) : null}
-        <div className="mt-auto flex flex-col gap-1 px-0 pt-4">
-          <UndoLastChangeButton />
+          ) : null}
+          {adminItems.length > 0 ? (
+            <div className="cp-nav-group">
+              <p className="cp-nav-label">Admin</p>
+              {adminItems.map((it) => (
+                <NavLink key={it.href} item={it} pathname={pathname} vertical count={countFor(it)} />
+              ))}
+            </div>
+          ) : null}
+        </div>
+        <div className="cp-staff-mini">
+          <Avatar src={user.photoUrl} name={user.name} size={38} decorative />
+          <span className="min-w-0">
+            <strong>{user.name}</strong>
+            <span>{ACCESS_ROLE_LABEL[user.role]} · signed in</span>
+          </span>
           <SignOutButton />
-          <div className="flex items-center justify-between px-3 pt-2">
-            <span className="text-[12px]" style={{ color: 'color-mix(in srgb, var(--cream-fixed) 72%, transparent)' }}>Appearance</span>
-            <ThemeToggle />
-          </div>
         </div>
       </div>
     </nav>
   );
 }
 
+/** Desktop topbar inside <main> — HTML .topbar: search (max 340px),
+ *  undo, then bell + theme toggle in .top-meta.
+ *  key={pathname} remounts search on navigation, closing the dropdown. */
+export function DesktopTopBar({ unreadCount, searchEntries }: { unreadCount: number; searchEntries: SearchEntry[] }) {
+  const pathname = usePathname();
+  return (
+    <header className="cp-topbar hidden lg:flex">
+      <div className="cp-search-wrap">
+        <SearchBar key={pathname} entries={searchEntries} instanceId="desktop" />
+      </div>
+      <UndoLastChangeButton />
+      <div className="cp-top-meta">
+        <BellLink unreadCount={unreadCount} />
+        <ThemeToggle />
+      </div>
+    </header>
+  );
+}
+
 export function TopBar({ user, unreadCount, searchEntries }: { user: DemoUser; unreadCount: number; searchEntries: SearchEntry[] }) {
   const pathname = usePathname();
   // Phase L: no ThemeToggle here — theme control lives in Settings →
-  // Appearance only (locked decision). No signed-in chip either.
+  // Appearance only (locked decision).
   // Phase B: second row holds global search on mobile so the brand /
   // chip / bell row is untouched. key={pathname} remounts on navigation,
   // closing the dropdown.
@@ -280,11 +296,8 @@ export function TopBar({ user, unreadCount, searchEntries }: { user: DemoUser; u
 export function BottomNav({ navItems }: { navItems: NavItem[] }) {
   const pathname = usePathname();
   return (
-    <nav
-      aria-label="Dashboard"
-      className="fixed inset-x-0 bottom-0 z-40 lg:hidden" style={{ background: 'var(--slate)', borderTop: '1px solid color-mix(in srgb, var(--brand) 38%, var(--slate))', boxShadow: '0 -8px 28px color-mix(in srgb, var(--slate) 24%, transparent)' }}
-    >
-      <div className="flex overflow-x-auto px-2 pb-[env(safe-area-inset-bottom)] [scrollbar-width:none]">
+    <nav aria-label="Dashboard" className="cp-mobile-nav lg:hidden">
+      <div className="cp-mobile-nav-row">
         {navItems.map((it) => (
           <NavLink key={it.href} item={it} pathname={pathname} />
         ))}

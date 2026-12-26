@@ -255,7 +255,7 @@ describe('gap 6: reminders send instantly', () => {
   });
 });
 
-describe('gap 5: primary button contrast (first-design reskin)', () => {
+describe('gap 5: primary button contrast (HTML design port)', () => {
   function luminance(hex: string): number {
     const h = hex.replace('#', '');
     const rgb = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
@@ -269,16 +269,18 @@ describe('gap 5: primary button contrast (first-design reskin)', () => {
     return (hi + 0.05) / (lo + 0.05);
   }
 
-  it('slate text on the solid brand primary fill is ≥ 4.5:1', () => {
+  it('on-brand text on the brand gradient stops is ≥ 4.5:1', () => {
     const css = readFileSync(join(process.cwd(), 'app/globals.css'), 'utf8');
     // Light-mode :root tokens + gradient (first definitions in the file).
+    const light = css.slice(0, css.indexOf(':root[data-theme="dark"] {'));
     const token = (name: string): string => {
-      const m = css.match(new RegExp(`${name}:\\s*(#[0-9A-Fa-f]{6})`));
+      const m = light.match(new RegExp(`${name}:\\s*(#[0-9A-Fa-f]{3,6})\\b`));
       if (!m) throw new Error(`token ${name} not found`);
-      return m[1];
+      return m[1].length === 4 ? '#' + [...m[1].slice(1)].map((c) => c + c).join('') : m[1];
     };
-    // First design: solid --brand fill, --slate label (white on orange
-    // was only 2.71:1; slate on orange is 5.10:1).
-    expect(ratio(token('--slate'), token('--brand'))).toBeGreaterThanOrEqual(4.5);
+    // HTML design: --grad-btn runs --brand -> --brand-strong with
+    // --on-brand (#fff) label; both stops must clear AA for the label.
+    expect(ratio(token('--on-brand'), token('--brand'))).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(token('--on-brand'), token('--brand-strong'))).toBeGreaterThanOrEqual(4.5);
   });
 });

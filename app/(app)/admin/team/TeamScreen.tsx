@@ -25,10 +25,10 @@ import {
   RowList,
   SecondaryButton,
   SectionHeader,
-  SoftCard,
   Avatar,
 } from '@/components/ui';
 import { UndoToast } from '@/components/UndoToast';
+import { CARD_PAD, HERO_TITLE } from '@/components/ui/html';
 
 // /admin/team — invite, deactivate/reactivate, change clinical role.
 // The single admin (Joanne) has no TeamMember row and never appears here.
@@ -42,20 +42,21 @@ export interface TeamScreenProps {
 
 const STATUS_STYLE: Record<
   TeamMember['status'],
-  { label: string; color: string }
+  { label: string; color: string; bg: string }
 > = {
-  active: { label: 'Active', color: 'var(--success)' },
-  invited: { label: 'Invited', color: 'var(--warning)' },
-  deactivated: { label: 'Deactivated', color: 'var(--text-secondary)' },
+  active: { label: 'Active', color: 'var(--green)', bg: 'var(--green-bg)' },
+  invited: { label: 'Invited', color: 'var(--amber)', bg: 'var(--amber-bg)' },
+  deactivated: { label: 'Deactivated', color: 'var(--muted)', bg: 'var(--field)' },
 };
 
 function StatusBadge({ status }: { status: TeamMember['status'] }) {
   const s = STATUS_STYLE[status];
   return (
     <span
-      className="inline-flex shrink-0 items-center rounded-full px-3 py-1 text-[13px] font-semibold"
-      style={{ color: s.color, border: `1.5px solid ${s.color}` }}
+      className="inline-flex shrink-0 items-center gap-[5px] rounded-full px-[9px] py-[6px] text-[10px] font-[850]"
+      style={{ color: s.color, background: s.bg }}
     >
+      <span aria-hidden="true" className="h-[6px] w-[6px] rounded-full bg-current" />
       {s.label}
     </span>
   );
@@ -72,7 +73,7 @@ const INVITE_ROLES: Array<{ value: InviteRoleChoice; label: string }> = [
   { value: 'groomer', label: 'Groomer' },
 ];
 
-const inputStyle = { background: 'var(--field-bg)', borderRadius: 12 } as const;
+const inputStyle = { background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 } as const;
 
 interface Toast {
   message: string;
@@ -110,15 +111,15 @@ function InviteLinkPanel({
   }
   return (
     <div
-      className="mx-4 mb-3 rounded-2xl p-4"
-      style={{ background: 'var(--field-bg)' }}
+      className="mx-4 mb-3 rounded-[11px] border border-[var(--line)] p-[13px]"
+      style={{ background: 'var(--field)' }}
       role="status"
       aria-label={`Accept link for ${invite.memberName}`}
     >
       <p className="t-headline break-words">Accept link for {invite.memberName}</p>
       {invite.link ? (
         <>
-          <p className="t-footnote pt-1" style={{ color: 'var(--ink-soft)' }}>
+          <p className="t-footnote pt-1" style={{ color: 'var(--muted)' }}>
             No email is sent — share this link yourself; it won&rsquo;t be
             shown again. It works once
             {invite.expiresAt
@@ -145,7 +146,7 @@ function InviteLinkPanel({
         </>
       ) : (
         <>
-          <p className="t-footnote pt-1" style={{ color: 'var(--ink-soft)' }}>
+          <p className="t-footnote pt-1" style={{ color: 'var(--muted)' }}>
             Seed mode: no accept link is generated and no email is sent.
             Invite links work against the live API.
           </p>
@@ -181,18 +182,18 @@ function DeactivateConfirm({
 
   return (
     <div
-      className="mx-4 mb-3 rounded-2xl p-4"
-      style={{ background: 'var(--field-bg)' }}
+      className="mx-4 mb-3 rounded-[11px] border border-[var(--line)] p-[13px]"
+      style={{ background: 'var(--field)' }}
       role="alertdialog"
       aria-label={`Deactivate ${member.name}?`}
     >
       <p className="t-headline">Deactivate {member.name}?</p>
-      <p className="t-footnote pt-1" style={{ color: 'var(--ink-soft)' }}>
+      <p className="t-footnote pt-1" style={{ color: 'var(--muted)' }}>
         They lose dashboard access and disappear from inbox assignees and
         availability. You can reactivate them later.
       </p>
       {loadingAssigned ? (
-        <p className="t-footnote pt-3" style={{ color: 'var(--ink-soft)' }}>
+        <p className="t-footnote pt-3" style={{ color: 'var(--muted)' }}>
           Checking assigned inbox threads…
         </p>
       ) : assigned.length > 0 ? (
@@ -205,7 +206,7 @@ function DeactivateConfirm({
             <p
               role="alert"
               className="t-footnote pb-2"
-              style={{ color: 'var(--destructive)' }}
+              style={{ color: 'var(--red)' }}
             >
               No other active team members to reassign to. Reactivate someone
               first.
@@ -469,17 +470,17 @@ export default function TeamScreen({ initialMembers }: TeamScreenProps) {
 
   return (
     <>
-      <h1 className="t-large-title pb-1 pt-6">Team management</h1>
-      <p className="t-footnote pb-2" style={{ color: 'var(--ink-soft)' }}>
+      <h1 className={`${HERO_TITLE} pt-6`}>Team management</h1>
+      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
         Invite, deactivate, and change clinical roles. Joanne is the single
         admin — the admin role cannot be granted or transferred.
       </p>
 
       <SectionHeader title="Invite a team member" icon="mail" />
-      <SoftCard>
+      <div className={`${CARD_PAD}`}>
         <div className="flex flex-col gap-3">
           <div>
-            <label className="t-footnote pb-1 block" htmlFor="inv-name">
+            <label className="block pb-1 text-[11px] font-[720] text-[var(--muted)]" htmlFor="inv-name">
               Full name
             </label>
             <input
@@ -493,7 +494,7 @@ export default function TeamScreen({ initialMembers }: TeamScreenProps) {
             />
           </div>
           <div>
-            <label className="t-footnote pb-1 block" htmlFor="inv-email">
+            <label className="block pb-1 text-[11px] font-[720] text-[var(--muted)]" htmlFor="inv-email">
               Email
             </label>
             <input
@@ -507,7 +508,7 @@ export default function TeamScreen({ initialMembers }: TeamScreenProps) {
             />
           </div>
           <div>
-            <label className="t-footnote pb-1 block" htmlFor="inv-role">
+            <label className="block pb-1 text-[11px] font-[720] text-[var(--muted)]" htmlFor="inv-role">
               Role
             </label>
             <select
@@ -525,7 +526,7 @@ export default function TeamScreen({ initialMembers }: TeamScreenProps) {
             </select>
           </div>
           {error ? (
-            <p role="alert" className="t-footnote" style={{ color: 'var(--destructive)' }}>
+            <p role="alert" className="t-footnote" style={{ color: 'var(--red)' }}>
               {error}
             </p>
           ) : null}
@@ -545,7 +546,7 @@ export default function TeamScreen({ initialMembers }: TeamScreenProps) {
             here.
           </p>
         </div>
-      </SoftCard>
+      </div>
 
       {inviteLink ? (
         <InviteLinkPanel
@@ -570,13 +571,13 @@ export default function TeamScreen({ initialMembers }: TeamScreenProps) {
           return (
             <div key={m.id}>
               <DataRow
-                leading={<Avatar src={m.photoUrl} name={m.name} initials={m.initials} size={40} decorative />}
+                leading={<Avatar src={m.photoUrl} name={m.name} initials={m.initials} size={38} decorative />}
                 title={m.name}
                 subtitle={`${ROLE_LABEL[m.role]}${m.loginEmail ? ` · ${m.loginEmail}` : ''}`}
                 trailing={<StatusBadge status={m.status} />}
                 wrapTitle
               />
-              <div className="flex flex-wrap items-center gap-2 px-4 pb-3">
+              <div className="flex flex-wrap items-center gap-2 px-4 pb-[13px] min-[560px]:pl-[62px]">
                 <label className="t-footnote" htmlFor={`role-${m.id}`}>
                   Clinical role
                 </label>

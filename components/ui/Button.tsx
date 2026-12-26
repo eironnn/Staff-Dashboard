@@ -1,9 +1,10 @@
 import { Icon, type IconName } from './icons';
+import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY } from './html';
 
-// PrimaryButton / SecondaryButton — ported from common.dart.
-// Primary: terracottaDeep fill + white text, 54px (compact 46), radius 16.
-// Secondary: fieldBg fill, terracotta 35% border, terracottaText label, 52px.
-// Destructive primary uses destructive fill. Disabled ghosts the whole button.
+// PrimaryButton / SecondaryButton — exact-HTML .primary/.secondary/
+// .danger-btn: radius 11, padding 0/15, 12px/800, min-height 44,
+// gradient brand fill with inset sheen + brand glow; destructive is
+// the transparent red-outline danger button. Disabled fades the button.
 interface BtnProps {
   label: string;
   icon?: IconName | string;
@@ -13,12 +14,10 @@ interface BtnProps {
 }
 
 function Base({ label, icon, onClick, kind, compact = false, disabled = false }: BtnProps & { kind: 'primary' | 'secondary' | 'destructive' }) {
-  const cls = `btn pressable ${compact ? 'btn-compact' : ''} ${
-    kind === 'primary' ? 'btn-primary' : kind === 'destructive' ? 'btn-destructive' : 'btn-secondary'
-  }`;
+  const cls = `${kind === 'primary' ? BTN_PRIMARY : kind === 'destructive' ? BTN_DANGER : BTN_SECONDARY}${compact ? ' px-[13px]' : ''}`;
   return (
     <button type="button" onClick={onClick} disabled={disabled || !onClick} className={cls} aria-label={label}>
-      {icon ? <Icon name={icon} size={19} strokeWidth={2.2} /> : null}
+      {icon ? <Icon name={icon} size={16} strokeWidth={2.2} /> : null}
       <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
     </button>
   );

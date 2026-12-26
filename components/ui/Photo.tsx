@@ -5,6 +5,8 @@ import { useCallback, useState } from 'react';
 // Phase L: shared photo components. Every photo renders from public/img/…
 // (no hotlinking); any missing or failed photo falls back to the
 // gradient+initials tile, so a broken file can never ship a broken UI.
+// Presentation follows the exact HTML: .avatar = brand-gradient circle,
+// .pet = 36px/radius-11 pet-gradient tile, product tile = panel + line.
 
 function initialsOf(name: string): string {
   // Skip honorifics ("Dr. Rafael Alvarez" → "RA", not "DA").
@@ -18,7 +20,7 @@ function initialsOf(name: string): string {
   return (first + last).toUpperCase() || '?';
 }
 
-const FALLBACK_GRADIENT = 'var(--brand-gradient)';
+const FALLBACK_GRADIENT = 'var(--grad-brand, linear-gradient(135deg, var(--brand), var(--brand-strong)))';
 
 /**
  * Image-failure state shared by the photo components. `onError` catches
@@ -70,12 +72,12 @@ export function Avatar({
         aria-hidden={decorative || undefined}
         role={decorative ? undefined : 'img'}
         aria-label={decorative ? undefined : name}
-        className={`flex shrink-0 select-none items-center justify-center font-bold ${className ?? ''}`}
+        className={`flex shrink-0 select-none items-center justify-center overflow-hidden font-[850] ${className ?? ''}`}
         style={{
           ...box,
           background: gradient ?? FALLBACK_GRADIENT,
-          color: 'var(--on-brand)',
-          fontSize: Math.max(10, Math.round(size * 0.38)),
+          color: '#fff',
+          fontSize: Math.max(10, Math.round(size * 0.3)),
         }}
       >
         {initials ?? initialsOf(name)}
@@ -105,8 +107,8 @@ export function Avatar({
 export function PetPhoto({
   name,
   photoUrl,
-  size = 44,
-  radius = 14,
+  size = 36,
+  radius = 11,
   decorative = false,
   className,
 }: {
@@ -127,7 +129,7 @@ export function PetPhoto({
       role={decorative ? undefined : 'img'}
       aria-label={decorative ? undefined : name}
       className={`flex shrink-0 select-none items-center justify-center overflow-hidden ${className ?? ''}`}
-      style={{ ...box, background: 'var(--petart-fade)' }}
+      style={{ ...box, background: 'var(--grad-pet, linear-gradient(135deg, var(--brand-soft), var(--brand-soft)))' }}
     >
       {showImg ? (
         <img
@@ -142,8 +144,8 @@ export function PetPhoto({
         />
       ) : (
         <span
-          className="font-bold"
-          style={{ color: 'var(--terracotta-text)', fontSize: Math.max(10, Math.round(size * 0.36)) }}
+          className="font-[850]"
+          style={{ color: 'var(--pet-icon, var(--brand-strong))', fontSize: Math.max(10, Math.round(size * 0.34)) }}
         >
           {initialsOf(name)}
         </span>
@@ -158,8 +160,8 @@ export function PetPhoto({
  */
 export function ProductPhoto({
   photoUrl,
-  size = 44,
-  radius = 12,
+  size = 46,
+  radius = 13,
   fallback,
 }: {
   photoUrl?: string;
@@ -172,12 +174,12 @@ export function ProductPhoto({
   return (
     <span
       aria-hidden="true"
-      className="flex shrink-0 select-none items-center justify-center overflow-hidden"
+      className="flex shrink-0 select-none items-center justify-center overflow-hidden border border-[var(--line)]"
       style={{
         width: size,
         height: size,
         borderRadius: radius,
-        background: 'var(--petart-fade)',
+        background: 'var(--panel, var(--surface))',
       }}
     >
       {showImg ? (

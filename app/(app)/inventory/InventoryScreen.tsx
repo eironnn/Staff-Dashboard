@@ -47,7 +47,6 @@ import {
   RowList,
   SecondaryButton,
   SectionHeader,
-  SoftCard,
 } from '@/components/ui';
 import { UndoToast } from '@/components/UndoToast';
 import {
@@ -56,19 +55,20 @@ import {
   PRODUCT_CATEGORY_LABEL,
   productPhoto,
 } from '@/lib/data';
+import { CARD_PAD, HERO_TITLE, REQUEST_CARD } from '@/components/ui/html';
 
-const fieldBox = { background: 'var(--field-bg)', borderRadius: 14 } as const;
+const fieldBox = { background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 } as const;
 
 const PO_TONE: Record<PurchaseOrderStatus, string> = {
-  draft: 'var(--text-secondary)',
-  sent: 'var(--terracotta-deep)',
-  received: 'var(--espresso)',
+  draft: 'var(--muted)',
+  sent: 'var(--brand-strong)',
+  received: 'var(--title)',
 };
 
 const EXPIRY_TONE = {
-  expired: 'var(--destructive)',
-  expiring: 'var(--terracotta-deep)',
-  ok: 'var(--text-secondary)',
+  expired: 'var(--red)',
+  expiring: 'var(--brand-strong)',
+  ok: 'var(--muted)',
 } as const;
 
 function ProductCard({
@@ -196,7 +196,7 @@ function ProductCard({
   }
 
   return (
-    <SoftCard>
+    <div className={`${REQUEST_CARD}`}>
       <div className="flex flex-wrap items-start gap-3">
         <ProductPhoto
           photoUrl={productPhoto(p)}
@@ -207,13 +207,13 @@ function ProductCard({
           }
         />
         <div className="min-w-[140px] flex-1">
-          <p className="t-headline break-words">{p.name}</p>
-          <p className="t-footnote mt-0.5">
+          <p className="break-words text-[12px] font-[800] text-[var(--title)]">{p.name}</p>
+          <p className="mt-[2px] text-[10px] text-[var(--muted)]">
             {PRODUCT_CATEGORY_LABEL[p.category] ?? p.category} · {peso(p.price)}
           </p>
         </div>
         <div className="ml-auto flex shrink-0 flex-col items-end gap-1">
-          <span className="t-headline">{out ? 'Out of stock' : `${p.stock} in stock`}</span>
+          <span className="text-[12px] font-[800] text-[var(--title)]">{out ? 'Out of stock' : `${p.stock} in stock`}</span>
           {out ? (
             <Chip label="Out of stock" compact />
           ) : low ? (
@@ -229,16 +229,16 @@ function ProductCard({
           <SecondaryButton label="Edit" icon="pencil" compact disabled={busy} onClick={openEdit} />
         ) : null}
         {error && !editing ? (
-          <p className="t-body" role="alert" style={{ color: 'var(--destructive)' }}>
+          <p className="t-body" role="alert" style={{ color: 'var(--red)' }}>
             {error}
           </p>
         ) : null}
       </div>
 
       {editing ? (
-        <div className="mt-3 flex flex-col gap-3">
+        <div className="mt-3 flex flex-col gap-3 rounded-[11px] bg-[var(--field)] p-[13px]">
           <div>
-            <label className="t-footnote" htmlFor={`editp-name-${p.id}`}>
+            <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`editp-name-${p.id}`}>
               Product name
             </label>
             <input
@@ -251,7 +251,7 @@ function ProductCard({
           </div>
           <div className="grid grid-cols-2 gap-3 min-[560px]:grid-cols-3">
             <div className="col-span-2 min-w-0 min-[560px]:col-span-1">
-              <label className="t-footnote" htmlFor={`editp-cat-${p.id}`}>
+              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`editp-cat-${p.id}`}>
                 Category
               </label>
               <select
@@ -269,7 +269,7 @@ function ProductCard({
               </select>
             </div>
             <div className="min-w-0 flex-1">
-              <label className="t-footnote" htmlFor={`editp-price-${p.id}`}>
+              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`editp-price-${p.id}`}>
                 Price (₱)
               </label>
               <input
@@ -282,7 +282,7 @@ function ProductCard({
               />
             </div>
             <div className="min-w-0 flex-1">
-              <label className="t-footnote" htmlFor={`editp-stock-${p.id}`}>
+              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`editp-stock-${p.id}`}>
                 Stock
               </label>
               <input
@@ -296,7 +296,7 @@ function ProductCard({
             </div>
           </div>
           {error ? (
-            <p className="t-body" role="alert" style={{ color: 'var(--destructive)' }}>
+            <p className="t-body" role="alert" style={{ color: 'var(--red)' }}>
               {error}
             </p>
           ) : null}
@@ -311,7 +311,7 @@ function ProductCard({
         <div className="mt-3">
           {p.signoff ? (
             <div className="flex flex-wrap items-center gap-2">
-              <p className="t-footnote flex items-center gap-2" style={{ color: 'var(--success)' }}>
+              <p className="t-footnote flex items-center gap-2" style={{ color: 'var(--green)' }}>
                 <Icon name="checkCircle" size={16} />
                 Released by {p.signoff.byName ?? staff.find((s) => s.id === p.signoff!.by)?.name ?? 'vet'}
               </p>
@@ -321,7 +321,7 @@ function ProductCard({
                   onClick={() => void undoSignOff()}
                   disabled={busy}
                   className="pressable t-footnote min-h-[44px] font-semibold underline"
-                  style={{ color: 'var(--terracotta-text)' }}
+                  style={{ color: 'var(--brand-strong)' }}
                 >
                   Undo sign-off
                 </button>
@@ -330,7 +330,7 @@ function ProductCard({
           ) : signing ? (
             <div className="flex flex-col gap-2">
               <div className="flex items-center gap-2">
-                <label className="t-footnote" htmlFor={`sign-${p.id}`}>
+                <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`sign-${p.id}`}>
                   Vet sign-off
                 </label>
                 <select
@@ -350,7 +350,7 @@ function ProductCard({
                 </select>
               </div>
               {error ? (
-                <p className="t-body" role="alert" style={{ color: 'var(--destructive)' }}>
+                <p className="t-body" role="alert" style={{ color: 'var(--red)' }}>
                   {error}
                 </p>
               ) : null}
@@ -366,7 +366,7 @@ function ProductCard({
                 type="button"
                 onClick={() => setSigning(true)}
                 className="pressable t-footnote min-h-[44px] font-semibold underline"
-                style={{ color: 'var(--terracotta-text)' }}
+                style={{ color: 'var(--brand-strong)' }}
               >
                 Vet sign-off to release
               </button>
@@ -374,14 +374,14 @@ function ProductCard({
           ) : (
             <div className="flex flex-wrap items-center gap-2">
               <Chip label="Restricted" compact icon="lock" />
-              <span className="t-footnote" style={{ color: 'var(--ink-soft)' }}>
+              <span className="t-footnote" style={{ color: 'var(--muted)' }}>
                 A vet or admin must sign off to release this.
               </span>
             </div>
           )}
         </div>
       ) : null}
-    </SoftCard>
+    </div>
   );
 }
 
@@ -431,10 +431,10 @@ function AddProductForm({ onAdded }: { onAdded: (p: Product, b?: ProductBatch) =
   }
 
   return (
-    <SoftCard>
+    <div className={`${CARD_PAD}`}>
       <div className="flex flex-col gap-3">
         <div>
-          <label className="t-footnote" htmlFor="addp-name">
+          <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="addp-name">
             Product name
           </label>
           <input
@@ -447,7 +447,7 @@ function AddProductForm({ onAdded }: { onAdded: (p: Product, b?: ProductBatch) =
         </div>
         <div className="grid grid-cols-2 gap-3 min-[560px]:grid-cols-3">
           <div className="col-span-2 min-w-0 min-[560px]:col-span-1">
-            <label className="t-footnote" htmlFor="addp-need">
+            <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="addp-need">
               Category
             </label>
             <select
@@ -465,7 +465,7 @@ function AddProductForm({ onAdded }: { onAdded: (p: Product, b?: ProductBatch) =
             </select>
           </div>
           <div className="min-w-0 flex-1">
-            <label className="t-footnote" htmlFor="addp-price">
+            <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="addp-price">
               Price (₱)
             </label>
             <input
@@ -478,7 +478,7 @@ function AddProductForm({ onAdded }: { onAdded: (p: Product, b?: ProductBatch) =
             />
           </div>
           <div className="min-w-0 flex-1">
-            <label className="t-footnote" htmlFor="addp-stock">
+            <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="addp-stock">
               Stock
             </label>
             <input
@@ -492,7 +492,7 @@ function AddProductForm({ onAdded }: { onAdded: (p: Product, b?: ProductBatch) =
           </div>
         </div>
         <div>
-          <label className="t-footnote" htmlFor="addp-expiry">
+          <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="addp-expiry">
             Expiry date (optional)
           </label>
           <input
@@ -503,12 +503,12 @@ function AddProductForm({ onAdded }: { onAdded: (p: Product, b?: ProductBatch) =
             className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
             style={fieldBox}
           />
-          <p className="t-footnote mt-1" style={{ color: 'var(--ink-soft)' }}>
+          <p className="t-footnote mt-1" style={{ color: 'var(--muted)' }}>
             Adds a batch to Expiry watch.
           </p>
         </div>
         {error ? (
-          <p className="t-body" role="alert" style={{ color: 'var(--destructive)' }}>
+          <p className="t-body" role="alert" style={{ color: 'var(--red)' }}>
             {error}
           </p>
         ) : null}
@@ -517,7 +517,7 @@ function AddProductForm({ onAdded }: { onAdded: (p: Product, b?: ProductBatch) =
           <SecondaryButton label="Cancel" compact disabled={busy} onClick={() => setOpen(false)} />
         </div>
       </div>
-    </SoftCard>
+    </div>
   );
 }
 
@@ -610,7 +610,7 @@ function PurchaseOrderCard({
   }
 
   return (
-    <SoftCard>
+    <div className={`${REQUEST_CARD}`}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="t-headline">PO {po.id}</p>
@@ -622,11 +622,11 @@ function PurchaseOrderCard({
           {PURCHASE_ORDER_STATUS_LABEL[po.status]}
         </span>
       </div>
-      <div className="mt-2 flex flex-col gap-1.5">
+      <div className="mt-[13px] flex flex-col gap-1.5 rounded-[11px] bg-[var(--field)] p-[11px]">
         {po.lines.map((l, i) => (
           <div key={i} className="flex items-baseline justify-between gap-2">
             <span className="t-body min-w-0">
-              {productName(l.productId)} × {l.qty} <span style={{ color: 'var(--ink-soft)' }}>@ {peso(l.unitPrice)}</span>
+              {productName(l.productId)} × {l.qty} <span style={{ color: 'var(--muted)' }}>@ {peso(l.unitPrice)}</span>
             </span>
             <span className="t-body shrink-0">{peso(l.qty * l.unitPrice)}</span>
           </div>
@@ -637,7 +637,7 @@ function PurchaseOrderCard({
         <span className="t-headline">{peso(total)}</span>
       </div>
       {error ? (
-        <p className="t-body mt-2" role="alert" style={{ color: 'var(--destructive)' }}>
+        <p className="t-body mt-2" role="alert" style={{ color: 'var(--red)' }}>
           {error}
         </p>
       ) : null}
@@ -650,7 +650,7 @@ function PurchaseOrderCard({
           <PrimaryButton label="Mark received" icon="check" compact disabled={busy} onClick={doReceive} />
         </div>
       ) : null}
-    </SoftCard>
+    </div>
   );
 }
 
@@ -716,10 +716,10 @@ function NewPurchaseOrderForm({
   }
 
   return (
-    <SoftCard>
+    <div className={`${CARD_PAD}`}>
       <div className="flex flex-col gap-3">
         <div>
-          <label className="t-footnote" htmlFor="npo-supplier">
+          <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="npo-supplier">
             Supplier
           </label>
           <select
@@ -739,7 +739,7 @@ function NewPurchaseOrderForm({
         {lines.map((l) => (
           <div key={l.key} className="flex flex-wrap items-end gap-2">
             <div className="min-w-[160px] flex-[2]">
-              <label className="t-footnote" htmlFor={`npo-prod-${l.key}`}>
+              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`npo-prod-${l.key}`}>
                 Product
               </label>
               <select
@@ -757,7 +757,7 @@ function NewPurchaseOrderForm({
               </select>
             </div>
             <div className="min-w-[72px] flex-1">
-              <label className="t-footnote" htmlFor={`npo-qty-${l.key}`}>
+              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`npo-qty-${l.key}`}>
                 Qty
               </label>
               <input
@@ -770,7 +770,7 @@ function NewPurchaseOrderForm({
               />
             </div>
             <div className="min-w-[72px] flex-1">
-              <label className="t-footnote" htmlFor={`npo-price-${l.key}`}>
+              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor={`npo-price-${l.key}`}>
                 Unit ₱
               </label>
               <input
@@ -787,7 +787,7 @@ function NewPurchaseOrderForm({
               aria-label="Remove line"
               onClick={() => setLines((prev) => prev.filter((x) => x.key !== l.key))}
               className="pressable mb-0.5 inline-flex min-h-[44px] min-w-[44px] items-center justify-center"
-              style={{ color: 'var(--destructive)' }}
+              style={{ color: 'var(--red)' }}
             >
               <Icon name="trash" size={18} />
             </button>
@@ -797,7 +797,7 @@ function NewPurchaseOrderForm({
           <SecondaryButton label="Add line" icon="plus" compact onClick={addLine} />
         </div>
         {error ? (
-          <p className="t-body" role="alert" style={{ color: 'var(--destructive)' }}>
+          <p className="t-body" role="alert" style={{ color: 'var(--red)' }}>
             {error}
           </p>
         ) : null}
@@ -806,7 +806,7 @@ function NewPurchaseOrderForm({
           <SecondaryButton label="Cancel" compact disabled={busy} onClick={() => setOpen(false)} />
         </div>
       </div>
-    </SoftCard>
+    </div>
   );
 }
 
@@ -921,17 +921,35 @@ export default function InventoryScreen({
 
   return (
     <>
-      <h1 className="t-large-title pb-2 pt-6">Inventory</h1>
-      <p className="t-footnote pb-2" style={{ color: 'var(--ink-soft)' }}>
+      <h1 className={`${HERO_TITLE} pt-6`}>Inventory</h1>
+      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
         {lowCount} low on stock · {outCount} out of stock · {expiredCount} expired batch{expiredCount === 1 ? '' : 'es'} ·{' '}
         {expiringCount} expiring soon. Restricted products need vet sign-off.
       </p>
 
+      {/* HTML .inventory-summary: 3 stat tiles from live counts. */}
+      <div className="mb-[14px] grid grid-cols-2 gap-[10px] min-[621px]:grid-cols-3">
+        {[
+          ['Products tracked', products.length],
+          ['Need attention', lowCount + outCount + expiredCount],
+          ['Out of stock', outCount],
+        ].map(([label, value], i) => (
+          <div
+            key={label}
+            className={`rounded-[14px] border border-[var(--line)] bg-[var(--card)] px-4 py-[14px] shadow-[var(--glass-sheen)] [backdrop-filter:var(--glass-blur)] ${i === 0 ? 'max-[620px]:col-span-2' : ''}`}
+          >
+            <span className="text-[10px] font-[760] text-[var(--muted)]">{label}</span>
+            <strong className="mt-1 block font-[family-name:var(--font-display)] text-[21px] leading-none text-[var(--title)]">
+              {value}
+            </strong>
+          </div>
+        ))}
+      </div>
       <SectionHeader title="Products" />
       {focusedProduct ? (
-        <p className="t-footnote pb-2" style={{ color: 'var(--ink-soft)' }}>
+        <p className="t-footnote pb-2" style={{ color: 'var(--muted)' }}>
           Showing {focusedProduct.name} from search.{' '}
-          <Link href="/inventory" className="font-semibold" style={{ color: 'var(--terracotta-deep)' }}>
+          <Link href="/inventory" className="font-semibold" style={{ color: 'var(--brand-strong)' }}>
             Show all products
           </Link>
         </p>
@@ -957,13 +975,13 @@ export default function InventoryScreen({
       </div>
       {categoryGroups.map((g) => (
         <div key={g.key}>
-          <h2 className="t-title3 pb-2 pt-4">
+          <h2 className="pb-[5px] pt-[13px] text-[10px] font-[800] uppercase tracking-[.06em] text-[var(--taupe)]">
             {g.label}{' '}
-            <span className="t-footnote" style={{ color: 'var(--ink-soft)' }}>
+            <span className="t-footnote" style={{ color: 'var(--muted)' }}>
               {g.items.length}
             </span>
           </h2>
-          <div className="flex flex-col gap-3">
+          <div className="grid gap-[10px]">
             {g.items.map((p, i) => (
               <div
                 key={p.id}
@@ -1003,7 +1021,7 @@ export default function InventoryScreen({
       </div>
 
       <SectionHeader title="Expiry watch" icon="calendar" />
-      <p className="t-footnote pb-2" style={{ color: 'var(--ink-soft)' }}>
+      <p className="t-footnote pb-2" style={{ color: 'var(--muted)' }}>
         Batches sorted by expiry. Expired batches are flagged for removal —
         flagging a batch does not change stock on its own.
       </p>
@@ -1018,14 +1036,14 @@ export default function InventoryScreen({
       </RowList>
 
       <SectionHeader title="Suppliers" icon="truck" />
-      <div className="flex flex-col gap-3">
+      <div className="grid gap-[10px]">
         {suppliers.map((s) => (
-          <SoftCard key={s.id}>
+          <div key={s.id} className={`${REQUEST_CARD}`}>
             <p className="t-headline">{s.name}</p>
             <p className="t-footnote mt-0.5">
               {s.contact} · {s.phone}
             </p>
-            <p className="t-footnote break-all" style={{ color: 'var(--ink-soft)' }}>
+            <p className="t-footnote break-all" style={{ color: 'var(--muted)' }}>
               {s.email}
             </p>
             <div className="mt-2 flex flex-wrap gap-1.5">
@@ -1043,15 +1061,15 @@ export default function InventoryScreen({
                 );
               })}
             </div>
-          </SoftCard>
+          </div>
         ))}
       </div>
 
       <SectionHeader title="Purchase orders" icon="doc" />
-      <p className="t-footnote pb-2" style={{ color: 'var(--ink-soft)' }}>
+      <p className="t-footnote pb-2" style={{ color: 'var(--muted)' }}>
         Marking an order received adds its quantities to product stock.
       </p>
-      <div className="flex flex-col gap-3">
+      <div className="grid gap-[10px]">
         {pos.map((po) => (
           <PurchaseOrderCard
             key={po.id}

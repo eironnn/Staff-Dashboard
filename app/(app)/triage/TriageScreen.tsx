@@ -27,12 +27,12 @@ import {
   RowList,
   SecondaryButton,
   SectionHeader,
-  SoftCard,
   UrgencyBadge,
   PetPhoto,
 } from '@/components/ui';
 import { UndoToast } from '@/components/UndoToast';
 import { PetAllergyFlag } from '@/components/PetAllergyFlag';
+import { HERO_TITLE, REQUEST_CARD } from '@/components/ui/html';
 
 const URGENCIES: Urgency[] = ['low', 'moderate', 'high', 'urgent'];
 
@@ -62,15 +62,15 @@ function ReviewedRow({
       />
       {/* Allergy flag below the row, not in trailing: the long chip plus
           the verdict chip overflowed/clipped at 375px (audit item 8). */}
-      <div className="px-4 min-[560px]:px-12 pb-1">
+      <div className="px-4 min-[560px]:px-5 pb-1">
         <PetAllergyFlag petId={t.petId} />
       </div>
       {t.verdictNote ? (
-        <p className="t-footnote px-4 min-[560px]:px-12 pb-2" style={{ color: 'var(--ink-soft)' }}>
+        <p className="t-footnote px-4 min-[560px]:px-5 pb-2" style={{ color: 'var(--muted)' }}>
           {t.verdictNote}
         </p>
       ) : null}
-      <div className="px-4 min-[560px]:px-12 pb-2">
+      <div className="px-4 min-[560px]:px-5 pb-2">
         <SecondaryButton compact label="Reopen this case" onClick={() => onReopen(t.id)} />
       </div>
     </div>
@@ -172,29 +172,47 @@ function TriageCard({
     }
   }
 
-  const fieldStyle = { background: 'var(--field-bg)', borderRadius: 14 } as const;
+  const fieldStyle = { background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 } as const;
 
   return (
-    <SoftCard>
-      <div className="flex flex-wrap items-center gap-2">
-        <UrgencyBadge urgency={t.urgency} />
-        <Chip label={ROUTE_LABEL[t.route]} compact />
+    <div
+      className={REQUEST_CARD}
+      style={
+        t.urgency === 'urgent'
+          ? {
+              borderColor: 'color-mix(in srgb, var(--red) 72%, var(--line))',
+              boxShadow: '0 0 0 1px color-mix(in srgb, var(--red) 18%, transparent), var(--shadow)',
+            }
+          : undefined
+      }
+    >
+      <div className="grid grid-cols-1 items-start gap-3 min-[621px]:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="flex min-w-0 items-center gap-[11px]">
+          <PetPhoto name={pet?.name ?? 'Pet'} photoUrl={pet?.photoUrl} size={36} radius={11} decorative />
+          <p className="min-w-0">
+            <span className="block truncate text-[13px] font-[800] leading-[1.25] text-[var(--title)]">
+              {pet?.name} <span className="font-[650] text-[var(--taupe)]">· {pet?.petCode}</span>
+            </span>
+            <span className="mt-[2px] block text-[10px] text-[var(--taupe)]">
+              Submitted {formatDateTime(t.createdAt)}
+            </span>
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-1.5 min-[621px]:justify-end">
+          <UrgencyBadge urgency={t.urgency} />
+          <Chip label={ROUTE_LABEL[t.route]} compact />
+        </div>
       </div>
-      <div className="mt-3 flex items-center gap-3">
-        <PetPhoto name={pet?.name ?? 'Pet'} photoUrl={pet?.photoUrl} decorative />
-        <p className="t-headline">
-          {pet?.name} <span className="t-footnote">· {pet?.petCode}</span>
-        </p>
-      </div>
-      <div className="mt-1.5">
+      <div className="mt-2">
         <PetAllergyFlag petId={t.petId} />
       </div>
-      <p className="t-body mt-1">{t.summary}</p>
-      <p className="t-footnote-emph mt-2">{t.recommendation}</p>
-      <p className="t-caption mt-2">Submitted {formatDateTime(t.createdAt)}</p>
+      <p className="mt-[7px] text-[12px] leading-[1.5] text-[var(--muted)]">{t.summary}</p>
+      <p className="mt-2 rounded-[11px] border border-[var(--line)] bg-[var(--raised)] px-3 py-[9px] text-[12px] font-[700] leading-[1.45] text-[var(--title)]">
+        {t.recommendation}
+      </p>
 
       {error ? (
-        <p className="t-body pt-2" role="alert" style={{ color: 'var(--destructive)' }}>
+        <p className="t-body pt-2" role="alert" style={{ color: 'var(--red)' }}>
           {error}
         </p>
       ) : null}
@@ -208,18 +226,18 @@ function TriageCard({
         </div>
       ) : mode === 'escalate' ? (
         <div className="flex flex-col gap-2 pt-3">
-          <div className="flex gap-2" role="group" aria-label="Escalation type">
+          <div className="inline-flex max-w-full gap-[2px] self-start overflow-x-auto rounded-[12px] border border-[var(--line)] bg-[var(--field)] p-[3px]" role="group" aria-label="Escalation type">
             {(['booking', 'callback'] as const).map((k) => (
               <button
                 key={k}
                 type="button"
                 onClick={() => setEscKind(k)}
                 aria-pressed={escKind === k}
-                className="pressable t-subheadline min-h-[44px] px-4"
+                className="pressable min-h-[44px] rounded-[9px] px-[14px] text-[12px] font-[780]"
                 style={{
-                  borderRadius: 12,
-                  background: escKind === k ? 'var(--terracotta-deep)' : 'var(--field-bg)',
-                  color: escKind === k ? 'var(--card)' : 'var(--terracotta-text)',
+                  background: escKind === k ? 'var(--card)' : 'transparent',
+                  color: escKind === k ? 'var(--text)' : 'var(--muted)',
+                  boxShadow: escKind === k ? '0 1px 5px rgba(42,26,14,.09)' : undefined,
                 }}
               >
                 {k === 'booking' ? 'To booking' : 'To callback'}
@@ -253,7 +271,7 @@ function TriageCard({
                 value={urgency}
                 onChange={(e) => setUrgency(e.target.value as Urgency)}
                 className="t-body min-h-[44px] px-3 py-2 outline-none"
-                style={{ background: 'var(--field-bg)', borderRadius: 12 }}
+                style={{ background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 }}
                 aria-label="Override urgency level"
               >
                 {URGENCIES.map((u) => (
@@ -284,7 +302,7 @@ function TriageCard({
           </div>
         </div>
       )}
-    </SoftCard>
+    </div>
   );
 }
 
@@ -362,15 +380,15 @@ export default function TriageScreen({
 
   return (
     <>
-      <h1 className="t-large-title pb-2 pt-6">Triage queue</h1>
-      <p className="t-body pb-2">
+      <h1 className={`${HERO_TITLE} pt-6`}>Triage queue</h1>
+      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
         What to do: work the queue highest urgency first. For each case,
         confirm the assessment, override the urgency if you disagree, or
         escalate it to a booking or callback. Urgency is always shown as
         text, never color alone.
       </p>
       <div className="flex flex-wrap items-center gap-2 pb-2">
-        <label className="t-footnote shrink-0" htmlFor="reviewer" style={{ color: 'var(--ink-soft)' }}>
+        <label className="t-footnote shrink-0" htmlFor="reviewer" style={{ color: 'var(--muted)' }}>
           Reviewing as
         </label>
         <select
@@ -378,7 +396,7 @@ export default function TriageScreen({
           value={reviewerId}
           onChange={(e) => setReviewerId(e.target.value)}
           className="t-body min-h-[44px] min-w-0 flex-1 px-3 py-2 outline-none min-[560px]:flex-none"
-          style={{ background: 'var(--field-bg)', borderRadius: 12 }}
+          style={{ background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 }}
           aria-label="Staff member recording verdicts"
         >
           {staff.map((s) => (
@@ -389,7 +407,7 @@ export default function TriageScreen({
         </select>
       </div>
       <SectionHeader title={`${awaiting} awaiting review`} />
-      <div className="flex flex-col gap-3">
+      <div className="grid gap-[10px]">
         {queue
           .filter((t) => t.reviewStatus === 'new')
           .map((t, i) => (
@@ -405,7 +423,7 @@ export default function TriageScreen({
           ))}
       </div>
       {awaiting === 0 ? (
-        <p className="t-body pt-2" style={{ color: 'var(--ink-soft)' }}>
+        <p className="t-body pt-2" style={{ color: 'var(--muted)' }}>
           Queue clear — every case has a verdict.
         </p>
       ) : null}

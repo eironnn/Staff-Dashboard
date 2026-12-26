@@ -11,6 +11,7 @@ import { markAllNotificationsRead, markNotificationRead, restoreNotificationsUnr
 import { UndoToast } from '@/components/UndoToast';
 import { FadeIn, RowList, SecondaryButton, SectionHeader } from '@/components/ui';
 import { Icon, type IconName } from '@/components/ui/icons';
+import { HERO_TITLE } from '@/components/ui/html';
 
 // Notification center (Phase H) — role-scoped list with read controls.
 // Tapping a notification marks it read and opens its page.
@@ -40,15 +41,20 @@ function NotificationRow({
       type="button"
       onClick={() => onOpen(n)}
       aria-label={`${n.title}. ${n.read ? 'Read' : 'Unread'}. Opens ${n.href}.`}
-      className="pressable flex min-h-[48px] w-full items-center gap-3 px-4 py-3 text-left"
+      className={`pressable grid min-h-[48px] w-full grid-cols-[38px_minmax(0,1fr)_auto_auto] max-[480px]:grid-cols-[38px_minmax(0,1fr)_auto] items-start gap-[11px] px-4 py-[14px] text-left ${n.read ? '' : 'rounded-[12px]'}`}
+      style={n.read ? undefined : { background: 'var(--grad-tint)' }}
     >
-      <span className="shrink-0" style={{ color: 'var(--terracotta)' }} aria-hidden="true">
-        <Icon name={KIND_ICON[n.kind]} size={20} />
+      <span
+        className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-[11px]"
+        style={{ background: 'var(--grad-tint)', color: 'var(--brand)' }}
+        aria-hidden="true"
+      >
+        <Icon name={KIND_ICON[n.kind]} size={18} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="t-headline block truncate">{n.title}</span>
-        <span className="t-footnote mt-0.5 block [overflow-wrap:anywhere]">{n.body}</span>
-        <span className="t-caption mt-0.5 block" style={{ color: 'var(--ink-soft)' }}>
+        <span className="block truncate text-[12px] font-[800] text-[var(--title)]">{n.title}</span>
+        <span className="mt-[3px] block text-[11px] leading-[1.45] text-[var(--muted)] [overflow-wrap:anywhere]">{n.body}</span>
+        <span className="mt-[3px] block text-[10px] text-[var(--taupe)]">
           {formatDateTime(n.at)}
         </span>
       </span>
@@ -73,20 +79,22 @@ function NotificationRow({
           }}
           aria-label={`Mark ${n.title} unread again`}
           className="pressable t-caption inline-flex min-h-[44px] shrink-0 items-center px-1 font-semibold underline"
-          style={{ color: 'var(--terracotta-text)' }}
+          style={{ color: 'var(--brand-strong)' }}
         >
           Mark unread
         </span>
       ) : (
         <span
           className="t-caption shrink-0 font-semibold"
-          style={{ color: 'var(--terracotta-deep)' }}
+          style={{ color: 'var(--brand-strong)' }}
         >
           Unread
         </span>
       )}
-      <span style={{ color: 'var(--taupe)' }} aria-hidden="true">
-        <Icon name="chevronRight" size={18} strokeWidth={2.2} />
+      <span className="flex items-center justify-self-end max-[480px]:hidden" aria-hidden="true">
+        <span style={{ color: 'var(--taupe)' }}>
+          <Icon name="chevronRight" size={18} strokeWidth={2.2} />
+        </span>
       </span>
     </button>
   );
@@ -175,8 +183,8 @@ export default function NotificationsList({
 
   return (
     <>
-      <h1 className="t-large-title pb-2 pt-6">Notifications</h1>
-      <p className="t-footnote pb-2" style={{ color: 'var(--ink-soft)' }}>
+      <h1 className={`${HERO_TITLE} pt-6`}>Notifications</h1>
+      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
         What needs your attention — scoped to your role. Notifications are
         alerts only; your task list lives in My Work.
       </p>
@@ -192,13 +200,13 @@ export default function NotificationsList({
       </div>
 
       {error ? (
-        <p role="alert" className="t-footnote pb-2 font-semibold" style={{ color: 'var(--destructive)' }}>
+        <p role="alert" className="t-footnote pb-2 font-semibold" style={{ color: 'var(--red)' }}>
           {error}
         </p>
       ) : null}
 
       {items.length === 0 ? (
-        <p className="t-body pt-2" style={{ color: 'var(--ink-soft)' }}>
+        <p className="t-body pt-2" style={{ color: 'var(--muted)' }}>
           No notifications for your role.
         </p>
       ) : (
@@ -210,7 +218,7 @@ export default function NotificationsList({
           </RowList>
         </FadeIn>
       )}
-      <p className="t-footnote pt-3" style={{ color: 'var(--ink-soft)' }}>
+      <p className="t-footnote pt-3" style={{ color: 'var(--muted)' }}>
         Types you&apos;ve switched off in Settings are hidden here.
       </p>
       {toast ? (

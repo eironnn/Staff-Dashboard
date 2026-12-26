@@ -30,10 +30,10 @@ import {
   DataRow,
   RowList,
   SectionHeader,
-  SoftCard,
   StatStrip,
 } from '@/components/ui';
 import { Icon } from '@/components/ui/icons';
+import { CARD_PAD, HERO_TITLE, REQUEST_CARD } from '@/components/ui/html';
 
 export const instant = false;
 
@@ -41,21 +41,21 @@ function Bar({ label, value, max, tone }: { label: string; value: number; max: n
   const pct = max > 0 ? Math.round((value / max) * 100) : 0;
   // Phase L: brand bars use the amber → terracotta gradient (dark variant
   // via the token); neutral bars (taupe) keep their flat tone.
-  const fill = tone === 'var(--taupe)' ? tone : 'var(--bar-gradient)';
+  const fill = tone === 'var(--taupe)' ? tone : 'var(--grad-bar)';
   return (
     <div className="py-1.5">
       <div className="flex items-baseline justify-between gap-2 pb-1">
-        <p className="t-subheadline min-w-0 flex-1 truncate">{label}</p>
-        <p className="t-subheadline shrink-0 font-bold">{value}</p>
+        <p className="min-w-0 flex-1 truncate text-[11px] text-[var(--muted)]">{label}</p>
+        <p className="shrink-0 text-[11px] font-[800] text-[var(--title)]">{value}</p>
       </div>
       <div
-        className="h-2 w-full"
+        className="h-[9px] w-full"
         role="img"
         aria-label={`${label}: ${value}`}
-        style={{ background: 'var(--field-bg)', borderRadius: 999 }}
+        style={{ background: 'var(--field)', borderRadius: 999 }}
       >
         <div
-          className="h-2"
+          className="h-[9px]"
           style={{ width: `${pct}%`, background: fill, borderRadius: 999, transition: 'width 240ms ease-out' }}
         />
       </div>
@@ -70,7 +70,7 @@ function Stars({ rating, size = 16 }: { rating: number; size?: number }) {
       {[1, 2, 3, 4, 5].map((i) => (
         <span
           key={i}
-          style={{ color: i <= rating ? 'var(--terracotta-deep)' : 'var(--taupe)' }}
+          style={{ color: i <= rating ? 'var(--brand-strong)' : 'var(--taupe)' }}
           aria-hidden="true"
         >
           <Icon name="star" size={size} filled={i <= rating} strokeWidth={1.8} />
@@ -95,15 +95,15 @@ function NoShowRow({ ownerId }: { ownerId: string }) {
             {o.noShows} no-show{o.noShows === 1 ? '' : 's'}
           </span>
           {repeat ? (
-            <span className="t-footnote-emph hidden min-[480px]:block" style={{ color: 'var(--terracotta-deep)' }}>
+            <span className="t-footnote-emph hidden min-[480px]:block" style={{ color: 'var(--brand-strong)' }}>
               Repeat no-show
             </span>
           ) : o.noShows > 0 ? (
-            <span className="t-footnote" style={{ color: 'var(--ink-soft)' }}>
+            <span className="t-footnote" style={{ color: 'var(--muted)' }}>
               One miss
             </span>
           ) : (
-            <span className="t-footnote" style={{ color: 'var(--success)' }}>
+            <span className="t-footnote" style={{ color: 'var(--green)' }}>
               Never missed
             </span>
           )}
@@ -116,10 +116,10 @@ function NoShowRow({ ownerId }: { ownerId: string }) {
 
 function ReviewCard({ f }: { f: Feedback }) {
   return (
-    <SoftCard>
+    <div className={`${REQUEST_CARD}`}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="t-headline">{getOwner(f.ownerId).name}</p>
+          <p className="text-[12px] font-[800] text-[var(--title)]">{getOwner(f.ownerId).name}</p>
           <p className="t-footnote mt-0.5">
             {f.petName}
             {f.serviceId ? ` · ${getService(f.serviceId).name}` : ''} · {formatDate(f.createdAt)}
@@ -127,8 +127,8 @@ function ReviewCard({ f }: { f: Feedback }) {
         </div>
         <Stars rating={f.rating} />
       </div>
-      <p className="t-body mt-2">{f.comment}</p>
-    </SoftCard>
+      <p className="mt-2 text-[12px] leading-[1.55] text-[var(--muted)]">{f.comment}</p>
+    </div>
   );
 }
 
@@ -178,27 +178,27 @@ export default function AnalyticsPage() {
 
   return (
     <>
-      <h1 className="t-large-title pb-2 pt-6">Analytics</h1>
-      <p className="t-body pb-2" style={{ color: 'var(--ink-soft)' }}>
+      <h1 className={`${HERO_TITLE} pt-6`}>Analytics</h1>
+      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
         Check weekly: these figures come from the clinic&apos;s current data.
         Review them once a week to spot patterns — busy services, missed
         visits, and how triage reviews are going.
       </p>
       {topNoShow ? (
         <Link href="/reminders" aria-label={`Weekly insight: ${topNoShow.name} has the most no-shows. Send a reminder.`} className="pressable block">
-          <SoftCard>
-            <p className="t-footnote-emph uppercase tracking-wide" style={{ color: 'var(--terracotta-deep)' }}>
+          <div className={`${CARD_PAD}`}>
+            <p className="t-footnote-emph uppercase tracking-wide" style={{ color: 'var(--brand-strong)' }}>
               This week&apos;s insight
             </p>
             <p className="t-headline mt-1">
               {topNoShow.name} has the most missed visits ({topNoShow.noShows} no-show
               {topNoShow.noShows === 1 ? '' : 's'}).
             </p>
-            <p className="t-body mt-1" style={{ color: 'var(--ink-soft)' }}>
+            <p className="t-body mt-1" style={{ color: 'var(--muted)' }}>
               Suggested action: confirm their next booking in advance and send
               a reminder before the visit.
             </p>
-          </SoftCard>
+          </div>
         </Link>
       ) : null}
 
@@ -211,26 +211,32 @@ export default function AnalyticsPage() {
         ]}
       />
 
+      <div className="grid grid-cols-1 items-start gap-[15px] min-[900px]:grid-cols-2">
+        <div>
       <SectionHeader title="Bookings by service" />
-      <SoftCard>
+      <div className={`${CARD_PAD}`}>
         {serviceRows.map((r) => (
           <Bar key={r.label} label={r.label} value={r.count} max={maxService} tone="var(--terracotta)" />
         ))}
-      </SoftCard>
+      </div>
 
+        </div>
+        <div>
       <SectionHeader title="Triage by urgency" />
-      <SoftCard>
+      <div className={`${CARD_PAD}`}>
         {triageRows.map((r) => (
-          <Bar key={r.label} label={r.label} value={r.count} max={maxTriage} tone="var(--terracotta-deep)" />
+          <Bar key={r.label} label={r.label} value={r.count} max={maxTriage} tone="var(--brand-strong)" />
         ))}
-      </SoftCard>
+      </div>
 
+        </div>
+      </div>
       <SectionHeader title="Demand forecast" icon="sparkle" />
-      <p className="t-footnote pb-2" style={{ color: 'var(--ink-soft)' }}>
+      <p className="t-footnote pb-2" style={{ color: 'var(--muted)' }}>
         Estimate: expected bookings per service over the 7 days from{' '}
         {formatDate(SEED_TODAY)}, based on the clinic&apos;s weekday patterns.
       </p>
-      <SoftCard>
+      <div className={`${CARD_PAD}`}>
         {forecast.map((r) => (
           <Bar
             key={r.serviceId}
@@ -240,10 +246,10 @@ export default function AnalyticsPage() {
             tone="var(--terracotta)"
           />
         ))}
-      </SoftCard>
+      </div>
 
       <SectionHeader title="No-show tracking" icon="person" />
-      <p className="t-footnote pb-2" style={{ color: 'var(--ink-soft)' }}>
+      <p className="t-footnote pb-2" style={{ color: 'var(--muted)' }}>
         Owners with 2 or more no-shows are flagged for a reminder call.
       </p>
       <RowList>
@@ -253,12 +259,12 @@ export default function AnalyticsPage() {
       </RowList>
 
       <SectionHeader title="AI-vs-vet triage agreement" icon="sparkle" />
-      <SoftCard>
+      <div className={`${CARD_PAD}`}>
         <div className="flex items-baseline gap-2">
-          <p className="t-large-title" style={{ color: 'var(--terracotta-deep)' }}>
+          <p className="font-[family-name:var(--font-display)] text-[28px] font-[760] leading-none tracking-[-.04em] text-[var(--title)]">
             {agreement.rate}%
           </p>
-          <p className="t-body" style={{ color: 'var(--ink-soft)' }}>
+          <p className="t-body" style={{ color: 'var(--muted)' }}>
             agreement
           </p>
         </div>
@@ -268,20 +274,20 @@ export default function AnalyticsPage() {
         </p>
         <div className="mt-3">
           <Bar label="Confirmed" value={agreement.confirmed} max={Math.max(agreement.reviewed, 1)} tone="var(--terracotta)" />
-          <Bar label="Adjusted" value={adjusted} max={Math.max(agreement.reviewed, 1)} tone="var(--terracotta-deep)" />
+          <Bar label="Adjusted" value={adjusted} max={Math.max(agreement.reviewed, 1)} tone="var(--brand-strong)" />
           <Bar label="Dismissed" value={dismissed} max={Math.max(agreement.reviewed, 1)} tone="var(--taupe)" />
         </div>
-      </SoftCard>
+      </div>
 
       <SectionHeader title="Client feedback" icon="star" />
-      <SoftCard>
+      <div className={`${CARD_PAD}`}>
         <div className="flex flex-wrap items-center gap-3">
-          <p className="t-large-title" style={{ color: 'var(--terracotta-deep)' }}>
+          <p className="font-[family-name:var(--font-display)] text-[28px] font-[760] leading-none tracking-[-.04em] text-[var(--title)]">
             {summary.average.toFixed(1)}
           </p>
           <div>
             <Stars rating={Math.round(summary.average)} />
-            <p className="t-footnote mt-0.5" style={{ color: 'var(--ink-soft)' }}>
+            <p className="t-footnote mt-0.5" style={{ color: 'var(--muted)' }}>
               {summary.total} reviews
             </p>
           </div>
@@ -291,13 +297,13 @@ export default function AnalyticsPage() {
             <div key={s} className="flex items-center gap-2 py-1">
               <Stars rating={s} size={13} />
               <div
-                className="h-2 flex-1"
+                className="h-[9px] flex-1"
                 role="img"
                 aria-label={`${summary.distribution[s as 1 | 2 | 3 | 4 | 5]} reviews at ${s} stars`}
-                style={{ background: 'var(--field-bg)', borderRadius: 999 }}
+                style={{ background: 'var(--field)', borderRadius: 999 }}
               >
                 <div
-                  className="h-2"
+                  className="h-[9px]"
                   style={{
                     width: `${maxStars > 0 ? Math.round((summary.distribution[s as 1 | 2 | 3 | 4 | 5] / maxStars) * 100) : 0}%`,
                     background: 'var(--terracotta)',
@@ -311,9 +317,9 @@ export default function AnalyticsPage() {
             </div>
           ))}
         </div>
-      </SoftCard>
+      </div>
 
-      <div className="mt-4 flex flex-col gap-3">
+      <div className="mt-4 grid grid-cols-1 items-start gap-[17px] min-[900px]:grid-cols-2">
         {feedbacks.map((f) => (
           <ReviewCard key={f.id} f={f} />
         ))}

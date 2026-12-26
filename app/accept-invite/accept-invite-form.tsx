@@ -47,23 +47,14 @@ export function AcceptInviteForm({ token }: { token: string }) {
     }
   }
 
-  const inputStyle: React.CSSProperties = {
-    background: 'var(--surface)',
-    border: '1px solid var(--line)',
-    borderRadius: 11,
-    color: 'var(--ink)',
-  };
-
   return (
     <form
       onSubmit={(e) => void submit(e)}
-      className="flex flex-col gap-4"
+      className="login-form"
       aria-label="Accept invite"
     >
-      <div className="flex flex-col gap-1.5">
-        <label className="text-[12px] font-[750]" htmlFor="accept-password">
-          Choose a password
-        </label>
+      <label className="field" htmlFor="accept-password">
+        Choose a password
         <input
           id="accept-password"
           type="password"
@@ -72,15 +63,12 @@ export function AcceptInviteForm({ token }: { token: string }) {
           minLength={8}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          className="search-input t-body min-h-[44px] w-full px-3"
-          style={inputStyle}
+          className="control"
         />
-        <p className="t-caption">At least 8 characters.</p>
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <label className="text-[12px] font-[750]" htmlFor="accept-confirm">
-          Confirm password
-        </label>
+        <span className="t-caption">At least 8 characters.</span>
+      </label>
+      <label className="field" htmlFor="accept-confirm">
+        Confirm password
         <input
           id="accept-confirm"
           type="password"
@@ -89,23 +77,18 @@ export function AcceptInviteForm({ token }: { token: string }) {
           minLength={8}
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
-          className="search-input t-body min-h-[44px] w-full px-3"
-          style={inputStyle}
+          className="control"
         />
-      </div>
+      </label>
       {error ? (
-        <p
-          className="t-body text-center"
-          role="alert"
-          style={{ color: 'var(--destructive)' }}
-        >
+        <p className="login-error" role="alert">
           {error}
         </p>
       ) : null}
       <button
         type="submit"
         disabled={busy}
-        className="btn btn-primary pressable w-full"
+        className="primary pressable"
         aria-label="Set password and join"
       >
         {busy ? 'Joining…' : 'Set password and join'}

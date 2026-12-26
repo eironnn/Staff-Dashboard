@@ -15,11 +15,12 @@ import {
 import { decideLeaveRequest, restoreLeaveRequest } from '@/lib/actions';
 import { DataRow, FadeIn, PrimaryButton, RowList, SecondaryButton, SectionHeader } from '@/components/ui';
 import { UndoToast } from '@/components/UndoToast';
+import { HERO_TITLE } from '@/components/ui/html';
 
 const STATUS_TONE: Record<LeaveStatus, string> = {
-  pending: 'var(--terracotta-deep)',
-  approved: 'var(--success)',
-  declined: 'var(--text-secondary)',
+  pending: 'var(--brand-strong)',
+  approved: 'var(--green)',
+  declined: 'var(--muted)',
 };
 
 function dateSpan(r: LeaveRequest): string {
@@ -59,7 +60,7 @@ function RequestCard({
   }
 
   return (
-    <div className="card p-4">
+    <div className="rounded-[16px] border border-[var(--line)] bg-[var(--card)] p-4 shadow-[var(--glass-sheen),var(--shadow)] [backdrop-filter:var(--glass-blur)]">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="t-headline">{r.memberName}</p>
@@ -73,13 +74,13 @@ function RequestCard({
       </div>
       <p className="t-body mt-2">{r.reason}</p>
       {!pending && r.decidedBy ? (
-        <p className="t-footnote mt-1.5" style={{ color: 'var(--ink-soft)' }}>
+        <p className="t-footnote mt-1.5" style={{ color: 'var(--muted)' }}>
           {LEAVE_STATUS_LABEL[r.status]} by {r.decidedBy}
           {r.decidedAt ? ` · ${formatDate(r.decidedAt)}` : ''}
         </p>
       ) : null}
       {error ? (
-        <p className="t-body mt-2" role="alert" style={{ color: 'var(--destructive)' }}>
+        <p className="t-body mt-2" role="alert" style={{ color: 'var(--red)' }}>
           {error}
         </p>
       ) : null}
@@ -125,8 +126,8 @@ export default function LeaveScreen({
 
   return (
     <>
-      <h1 className="t-large-title pb-2 pt-6">Leave &amp; shift swaps</h1>
-      <p className="t-footnote pb-2" style={{ color: 'var(--ink-soft)' }}>
+      <h1 className={`${HERO_TITLE} pt-6`}>Leave &amp; shift swaps</h1>
+      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
         {pending.length} pending request{pending.length === 1 ? '' : 's'}. Decisions
         are logged to the activity log; Undo restores a request to pending
         within 8 seconds.
@@ -134,11 +135,11 @@ export default function LeaveScreen({
 
       <SectionHeader title="Pending" icon="clock" />
       {pending.length === 0 ? (
-        <p className="t-body pb-2" style={{ color: 'var(--ink-soft)' }}>
+        <p className="t-body pb-2" style={{ color: 'var(--muted)' }}>
           Nothing waiting — the team is all set.
         </p>
       ) : (
-        <div className="flex flex-col gap-3">
+        <div className="grid gap-[10px]">
           {pending.map((r, i) => (
             <FadeIn key={r.id} index={Math.min(i, 4)}>
               <RequestCard r={r} onChanged={applyRequest} toast={showToast} />
@@ -149,7 +150,7 @@ export default function LeaveScreen({
 
       <SectionHeader title="Decided" icon="checkCircle" />
       {decided.length === 0 ? (
-        <p className="t-body pb-2" style={{ color: 'var(--ink-soft)' }}>
+        <p className="t-body pb-2" style={{ color: 'var(--muted)' }}>
           No decided requests yet.
         </p>
       ) : (

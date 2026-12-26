@@ -24,16 +24,15 @@ import {
   verifyPickupCode,
 } from '@/lib/actions';
 import {
-  Chip,
   FadeIn,
   Icon,
   OrderStatusBadge,
   PrimaryButton,
   SecondaryButton,
   SectionHeader,
-  SoftCard,
 } from '@/components/ui';
 import { UndoToast } from '@/components/UndoToast';
+import { HERO_TITLE, REQUEST_CARD } from '@/components/ui/html';
 
 const NEXT_LABEL: Partial<Record<OrderStatus, string>> = {
   paid: 'Start preparing',
@@ -93,43 +92,49 @@ function OrderCard({
   const verifiable = o.status !== 'pickedUp' && o.status !== 'cancelled';
 
   return (
-    <SoftCard>
+    <div className={`${REQUEST_CARD}`}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="t-headline">Order {o.id}</p>
-          <p className="t-footnote mt-0.5">{formatDateTime(o.placedAt)}</p>
+          <p className="text-[13px] font-[800] text-[var(--title)]">Order {o.id}</p>
+          <p className="mt-[2px] text-[10px] text-[var(--muted)]">{formatDateTime(o.placedAt)}</p>
         </div>
         <OrderStatusBadge status={o.status} />
       </div>
-      <div className="hairline-t mt-3 pt-3">
+      <div className="mt-[13px] rounded-[11px] bg-[var(--field)] p-[11px]">
         {o.lines.map((l) => {
           const name = products.find((p) => p.id === l.productId)?.name ?? 'Unknown product';
           return (
             <div key={l.productId} className="flex items-center justify-between gap-2 py-1">
-              <p className="t-subheadline min-w-0">
-                {name} <span className="t-footnote">× {l.qty}</span>
+              <p className="min-w-0 text-[12px] text-[var(--text)]">
+                {name} <span className="text-[10px] text-[var(--muted)]">× {l.qty}</span>
               </p>
-              <p className="t-subheadline shrink-0">{peso(l.qty * l.unitPrice)}</p>
+              <p className="shrink-0 text-[12px] font-[700] text-[var(--title)]">{peso(l.qty * l.unitPrice)}</p>
             </div>
           );
         })}
       </div>
-      <div className="flex items-center justify-between pt-2">
-        <p className="t-headline">Total</p>
-        <p className="t-headline">{peso(orderTotal(o))}</p>
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Chip label={`Pickup code ${o.pickupCode}`} icon="qr" />
-        <Chip label={o.method} compact icon="card2" />
+      <div className="mt-[11px] grid grid-cols-3 gap-2 max-[620px]:grid-cols-2">
+        <div className="rounded-[10px] border border-[var(--line)] bg-[var(--raised)] p-[9px]">
+          <span className="block text-[10px] text-[var(--muted)]">Total</span>
+          <strong className="mt-[2px] block text-[12px] text-[var(--title)]">{peso(orderTotal(o))}</strong>
+        </div>
+        <div className="rounded-[10px] border border-[var(--line)] bg-[var(--raised)] p-[9px]">
+          <span className="block text-[10px] text-[var(--muted)]">Pickup code</span>
+          <strong className="mt-[2px] block text-[12px] text-[var(--title)]">{o.pickupCode}</strong>
+        </div>
+        <div className="rounded-[10px] border border-[var(--line)] bg-[var(--raised)] p-[9px] max-[620px]:col-span-2">
+          <span className="block text-[10px] text-[var(--muted)]">Payment</span>
+          <strong className="mt-[2px] block text-[12px] text-[var(--title)]">{o.method}</strong>
+        </div>
       </div>
 
       {error ? (
-        <p className="t-body pt-2" role="alert" style={{ color: 'var(--destructive)' }}>
+        <p className="t-body pt-2" role="alert" style={{ color: 'var(--red)' }}>
           {error}
         </p>
       ) : null}
       {done ? (
-        <p className="t-body flex items-center gap-2 pt-2" role="status" style={{ color: 'var(--success)' }}>
+        <p className="t-body flex items-center gap-2 pt-2" role="status" style={{ color: 'var(--green)' }}>
           <Icon name="checkCircle" size={18} />
           {done}
         </p>
@@ -227,7 +232,7 @@ function OrderCard({
           <div className="flex gap-2">
             <div
               className="flex min-h-[48px] min-w-0 flex-1 items-center px-4"
-              style={{ background: 'var(--field-bg)', borderRadius: 14 }}
+              style={{ background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 }}
             >
               <input
                 id={`pickup-${o.id}`}
@@ -257,7 +262,7 @@ function OrderCard({
           </div>
         </div>
       ) : null}
-    </SoftCard>
+    </div>
   );
 }
 
@@ -299,14 +304,14 @@ export default function OrdersScreen({
 
   return (
     <>
-      <h1 className="t-large-title pb-2 pt-6">Orders</h1>
-      <p className="t-body pb-2" style={{ color: 'var(--ink-soft)' }}>
+      <h1 className={`${HERO_TITLE} pt-6`}>Orders</h1>
+      <p className="mb-6 mt-[9px] text-[15px] leading-[1.45] text-[var(--muted)]">
         What to do: work each order through Paid → Preparing → Ready, then
         verify the pickup code at handoff before handing anything over.
         Pickup deducts the ordered items from Inventory stock.
       </p>
       <SectionHeader title="Pickup and payment status" />
-      <div className="flex flex-col gap-3">
+      <div className="grid gap-[10px]">
         {orders.map((o, i) => (
           <FadeIn key={o.id} index={i}>
             <div

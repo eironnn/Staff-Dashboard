@@ -11,11 +11,10 @@
 // closes; navigating closes. Empty query shows no dropdown; a non-empty
 // query with no matches shows the no-match message (never silence).
 //
-// STYLING — hard requirement: the dropdown panel is SOLID in both themes
-// (see .search-panel in app/globals.css: var(--card) — warm-white light,
-// deep-espresso dark — strong border, heavy shadow). It deliberately uses
-// NO glass/translucent classes, and the input turns solid on focus, so
-// typed text and results stay readable in both themes.
+// STYLING — exact HTML .search/.search-results: pill field input that
+// turns solid (--search-bg) on focus; dropdown panel is SOLID in both
+// themes (--search-bg, 1.5px --search-border, --search-shadow, no
+// backdrop blur), rows .search-result with .sr-tag/.sr-copy type.
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -128,27 +127,26 @@ export default function SearchBar({
               ? `${listId}-option-${highlight}`
               : undefined
           }
-          className="search-input min-h-[44px] w-full pl-10 pr-3"
+          className="h-[44px] w-full rounded-full border border-[var(--line)] bg-[var(--field,var(--field-bg))] pl-[37px] pr-[14px] text-[14px] text-[var(--text,var(--ink))] shadow-[0_1px_2px_rgba(42,26,14,.04)] outline-none transition-[border-color,box-shadow,background] duration-150 placeholder:text-[var(--muted)] focus:border-[var(--brand)] focus:bg-[var(--search-bg,var(--surface))] focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--brand)_16%,transparent)]"
         />
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
-          style={{ color: 'var(--taupe)' }}
+          className="pointer-events-none absolute left-[13px] top-1/2 -translate-y-1/2 text-[var(--taupe)]"
         >
-          <Icon name="search" size={18} />
+          <Icon name="search" size={16} />
         </span>
       </div>
       {showPanel ? (
-        <div id={listId} role="listbox" aria-label="Search results" className="search-panel absolute inset-x-0 top-[calc(100%+6px)] z-[60] max-h-[60dvh] overflow-y-auto p-1.5">
+        <div id={listId} role="listbox" aria-label="Search results" className="absolute left-0 top-[calc(100%+8px)] z-[70] max-h-[min(430px,62dvh)] w-[min(440px,calc(100vw-26px))] overflow-y-auto rounded-[16px] border-[1.5px] border-[var(--search-border,var(--taupe))] bg-[var(--search-bg,var(--surface))] p-[6px] shadow-[var(--search-shadow)] [backdrop-filter:none]">
           {flat.length === 0 ? (
-            <p className="break-words px-3 py-3 text-[15px] font-medium [overflow-wrap:anywhere]" style={{ color: 'var(--ink)' }}>
+            <p className="px-3 py-[13px] text-[12px] font-[600] leading-[1.5] text-[var(--search-sub,var(--muted))] [overflow-wrap:anywhere]">
               No matches for &lsquo;{trimmed}&rsquo;. Try a pet, client,
               product, order number, or page name.
             </p>
           ) : (
             groups.map((g) => (
               <div key={g.group} role="group" aria-label={`${g.group} results`}>
-                <p className="px-3 pb-1 pt-2.5 text-[12px] font-bold uppercase tracking-wide" style={{ color: 'var(--text-secondary)' }}>
+                <p className="px-[11px] pb-0.5 pt-2 text-[9px] font-[850] uppercase tracking-[.05em] text-[var(--taupe)]">
                   {g.group}
                 </p>
                 {g.results.map((r) => {
@@ -168,14 +166,14 @@ export default function SearchBar({
                         setQuery('');
                         setHighlight(0);
                       }}
-                      className={`search-row flex items-center gap-2.5 rounded-[12px] px-3 py-2.5 ${active ? 'search-row-highlighted' : ''}`}
+                      className={`flex min-h-[44px] w-full items-center gap-[10px] rounded-[11px] p-[11px] text-left text-[var(--text,var(--ink))] transition-[background,transform] duration-150 hover:bg-[var(--search-hover,var(--brand-softer))] active:scale-[.99] ${active ? 'bg-[var(--search-active,var(--brand-soft))] shadow-[inset_0_0_0_1.5px_var(--search-border,var(--taupe))]' : ''} [&+&]:border-t [&+&]:border-[color-mix(in_srgb,var(--search-border,var(--taupe))_28%,transparent)]`}
                     >
-                      <span className="search-tag shrink-0">{r.group}</span>
+                      <span className="shrink-0 rounded-full border border-[var(--search-border,var(--taupe))] bg-[var(--brand-soft)] px-2 py-1 text-[9px] font-[850] uppercase tracking-[.05em] text-[var(--brand-strong)]">{r.group}</span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[16px] font-semibold leading-snug" style={{ color: 'var(--ink)' }}>
+                        <span className="block truncate text-[13px] font-[800] leading-[1.3] text-[var(--title,var(--ink))]">
                           {r.title}
                         </span>
-                        <span className="block truncate text-[14px]" style={{ color: 'var(--text-secondary)' }}>
+                        <span className="mt-px block truncate text-[11px] font-[600] text-[var(--search-sub,var(--muted))]">
                           {r.subtitle}
                         </span>
                       </span>

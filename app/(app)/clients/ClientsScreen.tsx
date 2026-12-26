@@ -18,9 +18,9 @@ import {
   PetPhoto,
   PrimaryButton,
   SectionHeader,
-  SoftCard,
 } from '@/components/ui';
 import { UndoToast } from '@/components/UndoToast';
+import { CARD_PAD, EMPTY_STATE, HERO_TITLE, REQUEST_CARD } from '@/components/ui/html';
 
 // /clients — owner profiles with linked pets, visit stats, payment status,
 // search (name / pet / phone), and a register-client form with 8-second
@@ -65,17 +65,24 @@ function OwnerCard({ owner, invoices }: { owner: Owner; invoices: Invoice[] }) {
     owner.petIds.map((id) => ({ id, name: getPet(id)?.name, photoUrl: getPet(id)?.photoUrl }))
   ).filter((p) => p.name);
   return (
-    <SoftCard className="flex flex-col gap-2">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="t-title3">{owner.name}</h3>
-          <p className="t-footnote" style={{ color: 'var(--ink-soft)' }}>
+    <div className={`${REQUEST_CARD} flex flex-col gap-2`}>
+      <div className="flex items-center gap-[11px]">
+        <span
+          aria-hidden="true"
+          className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full text-[11px] font-[850] text-white"
+          style={{ background: 'var(--grad-brand)' }}
+        >
+          {owner.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate text-[13px] font-[800] leading-[1.25] text-[var(--title)]">{owner.name}</h3>
+          <p className="t-footnote" style={{ color: 'var(--muted)' }}>
             Client since {formatDate(owner.joinedAt)}
           </p>
         </div>
         <span
           className="t-footnote shrink-0 font-semibold"
-          style={{ color: due > 0 ? 'var(--terracotta-deep)' : 'var(--espresso)' }}
+          style={{ color: due > 0 ? 'var(--brand-strong)' : 'var(--title)' }}
         >
           {due > 0 ? `${peso(due)} outstanding` : 'Paid up'}
         </span>
@@ -90,7 +97,7 @@ function OwnerCard({ owner, invoices }: { owner: Owner; invoices: Invoice[] }) {
         ) : null}
       </div>
       <div>
-        <p className="t-caption pb-1 font-semibold uppercase tracking-wide" style={{ color: 'var(--ink-soft)' }}>
+        <p className="t-caption pb-1 font-semibold uppercase tracking-wide" style={{ color: 'var(--muted)' }}>
           Pets
         </p>
         <div className="flex flex-wrap gap-2">
@@ -111,39 +118,39 @@ function OwnerCard({ owner, invoices }: { owner: Owner; invoices: Invoice[] }) {
             </span>
           ))}
           {linkedPets.length === 0 && owner.unlinkedPets.length === 0 ? (
-            <span className="t-footnote" style={{ color: 'var(--ink-soft)' }}>
+            <span className="rounded-[10px] border border-[var(--line)] bg-[var(--raised)] px-[9px] py-2 text-[10px] text-[var(--muted)]">
               No pets on file yet.
             </span>
           ) : null}
         </div>
       </div>
       <div
-        className="flex flex-wrap gap-x-4 gap-y-1 pt-1"
+        className="mt-1 grid grid-cols-3 gap-2"
         aria-label={`${owner.name}: ${owner.visitCount} visits, ${peso(owner.lifetimeSpend)} lifetime spend, ${owner.noShows} no-shows`}
       >
-        <span className="t-footnote" style={{ color: 'var(--ink-soft)' }}>
-          <span className="t-subheadline font-bold" style={{ color: 'var(--ink)' }}>
+        <span className="rounded-[10px] border border-[var(--line)] bg-[var(--raised)] px-[9px] py-2 text-[10px] text-[var(--muted)]">
+          <span className="block text-[12px] font-[800] text-[var(--title)]">
             {owner.visitCount}
           </span>{' '}
           visits
         </span>
-        <span className="t-footnote" style={{ color: 'var(--ink-soft)' }}>
-          <span className="t-subheadline font-bold" style={{ color: 'var(--ink)' }}>
+        <span className="rounded-[10px] border border-[var(--line)] bg-[var(--raised)] px-[9px] py-2 text-[10px] text-[var(--muted)]">
+          <span className="block text-[12px] font-[800] text-[var(--title)]">
             {peso(owner.lifetimeSpend)}
           </span>{' '}
           lifetime
         </span>
         <span
-          className="t-footnote font-semibold"
-          style={{ color: owner.noShows > 0 ? 'var(--terracotta-deep)' : 'var(--ink-soft)' }}
+          className="rounded-[10px] border border-[var(--line)] bg-[var(--raised)] px-[9px] py-2 text-[10px] font-semibold"
+          style={{ color: owner.noShows > 0 ? 'var(--brand-strong)' : 'var(--muted)' }}
         >
-          <span className="t-subheadline font-bold" style={{ color: owner.noShows > 0 ? 'var(--terracotta-deep)' : 'var(--ink)' }}>
+          <span className="block text-[12px] font-[800]" style={{ color: owner.noShows > 0 ? 'var(--brand-strong)' : 'var(--title)' }}>
             {owner.noShows}
           </span>{' '}
           no-show{owner.noShows === 1 ? '' : 's'}
         </span>
       </div>
-    </SoftCard>
+    </div>
   );
 }
 
@@ -247,14 +254,14 @@ export default function ClientsScreen({
   };
 
   const inputCls = 't-body mt-1 block min-h-[44px] w-full px-3 outline-none';
-  const inputStyle = { background: 'var(--field-bg)', borderRadius: 12 } as const;
+  const inputStyle = { background: 'var(--field)', border: '1px solid var(--line)', borderRadius: 12 } as const;
 
   return (
     <div>
-      <h1 className="t-large-title pb-2 pt-6">Clients</h1>
+      <h1 className={`${HERO_TITLE} mb-6 pt-6`}>Clients</h1>
 
       <div className="pb-1">
-        <label className="t-caption font-semibold" htmlFor="client-search">
+        <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="client-search">
           Search clients
         </label>
         <div className="relative">
@@ -264,8 +271,8 @@ export default function ClientsScreen({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Name, pet, or phone"
-            className={`${inputCls} pl-10`}
-            style={inputStyle}
+            className={`${inputCls} max-w-[420px] pl-10`}
+            style={{ ...inputStyle, borderRadius: 999 }}
             autoComplete="off"
           />
           <span
@@ -279,43 +286,43 @@ export default function ClientsScreen({
       </div>
 
       <SectionHeader title="Register client" icon="plus" />
-      <SoftCard>
+      <div className={`${CARD_PAD}`}>
         <div className="flex flex-col gap-3">
           <div>
-            <label className="t-caption font-semibold" htmlFor="reg-name">
+            <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="reg-name">
               Full name
             </label>
             <input id="reg-name" type="text" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} style={inputStyle} autoComplete="name" />
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="t-caption font-semibold" htmlFor="reg-phone">
+              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="reg-phone">
                 Phone
               </label>
               <input id="reg-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} style={inputStyle} autoComplete="tel" />
             </div>
             <div>
-              <label className="t-caption font-semibold" htmlFor="reg-email">
+              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="reg-email">
                 Email (optional)
               </label>
               <input id="reg-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} style={inputStyle} autoComplete="email" />
             </div>
           </div>
           <div>
-            <label className="t-caption font-semibold" htmlFor="reg-address">
+            <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="reg-address">
               Address (optional)
             </label>
             <input id="reg-address" type="text" value={address} onChange={(e) => setAddress(e.target.value)} className={inputCls} style={inputStyle} autoComplete="street-address" />
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="t-caption font-semibold" htmlFor="reg-pet">
+              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="reg-pet">
                 First pet (optional)
               </label>
               <input id="reg-pet" type="text" value={petName} onChange={(e) => setPetName(e.target.value)} className={inputCls} style={inputStyle} autoComplete="off" />
             </div>
             <div>
-              <label className="t-caption font-semibold" htmlFor="reg-species">
+              <label className="text-[11px] font-[720] text-[var(--muted)]" htmlFor="reg-species">
                 Species
               </label>
               <select
@@ -331,31 +338,31 @@ export default function ClientsScreen({
             </div>
           </div>
           {error ? (
-            <p role="alert" className="t-footnote font-semibold" style={{ color: 'var(--destructive)' }}>
+            <p role="alert" className="t-footnote font-semibold" style={{ color: 'var(--red)' }}>
               {error}
             </p>
           ) : null}
           <PrimaryButton label="Register client" disabled={busy} onClick={doRegister} />
         </div>
-      </SoftCard>
+      </div>
 
       <SectionHeader title={`All clients (${visible.length})`} icon="person" />
       {focusedOwner ? (
-        <p className="t-footnote pb-2" style={{ color: 'var(--ink-soft)' }}>
+        <p className="t-footnote pb-2" style={{ color: 'var(--muted)' }}>
           Showing {focusedOwner.name} from search.{' '}
-          <Link href="/clients" className="font-semibold" style={{ color: 'var(--terracotta-deep)' }}>
+          <Link href="/clients" className="font-semibold" style={{ color: 'var(--brand-strong)' }}>
             Show all clients
           </Link>
         </p>
       ) : null}
       {visible.length === 0 ? (
-        <SoftCard>
-          <p className="t-body" style={{ color: 'var(--ink-soft)' }}>
+        <div className={`${EMPTY_STATE}`}>
+          <p className="t-body" style={{ color: 'var(--muted)' }}>
             No clients match “{query}”.
           </p>
-        </SoftCard>
+        </div>
       ) : (
-        <div className="flex flex-col gap-3">
+        <div className="grid grid-cols-1 items-start gap-3 min-[900px]:grid-cols-2">
           {visible.map((o) => (
             <div
               key={o.id}
