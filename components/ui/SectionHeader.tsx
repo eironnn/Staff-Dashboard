@@ -35,7 +35,7 @@ export function SectionHeader({
         ) : null}
         <div className="min-w-0">
           <h2
-            className={`${SECTION_TITLE}${id ? ' scroll-mt-40 lg:scroll-mt-[72px]' : ''}`}
+            className={`${SECTION_TITLE}${id ? ' scroll-mt-40 md:scroll-mt-[72px]' : ''}`}
             id={id}
           >
             {title}

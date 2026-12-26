@@ -986,7 +986,7 @@ export default function InventoryScreen({
               <div
                 key={p.id}
                 id={`product-${p.id}`}
-                className={`scroll-mt-40 lg:scroll-mt-24 ${focusedProduct?.id === p.id ? 'search-focus' : ''}`}
+                className={`scroll-mt-40 md:scroll-mt-24 ${focusedProduct?.id === p.id ? 'search-focus' : ''}`}
               >
                 <FadeIn index={Math.min(i, 4)}>
                   <ProductCard

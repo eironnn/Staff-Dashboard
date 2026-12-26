@@ -69,7 +69,7 @@ function NavLink({
         className={`cp-nav-btn pressable${active ? ' active' : ''}`}
       >
         <Icon name={item.icon} size={20} />
-        <span className="min-w-0 truncate">{item.label}</span>
+        <span className="cp-nav-text min-w-0 truncate">{item.label}</span>
         {count !== undefined && count > 0 ? (
           <span className="cp-nav-count" aria-label={`${count} unread`}>
             {count > 99 ? '99+' : count}
@@ -127,7 +127,7 @@ export function UndoLastChangeButton({ compact = false }: { compact?: boolean })
   const [error, setError] = useState<string | null>(null);
   if (!last && compact && !error) return null;
   return (
-    <span className="flex min-w-0 flex-col">
+    <span className="cp-undo-wrap flex min-w-0 flex-col">
       <button
         type="button"
         disabled={!last || busy}
@@ -200,7 +200,7 @@ export function SideNav({ user, unreadCount, navItems }: { user: DemoUser; unrea
   const countFor = (it: NavItem) =>
     it.href === '/notifications' ? unreadCount : undefined;
   return (
-    <nav aria-label="Dashboard" className="hidden lg:block">
+    <nav aria-label="Dashboard" className="hidden md:block">
       <div className="cp-sidebar">
         <div className="cp-clinic">
           <strong>CarePaws Staff</strong>
@@ -237,7 +237,7 @@ export function SideNav({ user, unreadCount, navItems }: { user: DemoUser; unrea
         </div>
         <div className="cp-staff-mini">
           <Avatar src={user.photoUrl} name={user.name} size={38} decorative />
-          <span className="min-w-0">
+          <span className="cp-staff-text min-w-0">
             <strong>{user.name}</strong>
             <span>{ACCESS_ROLE_LABEL[user.role]} · signed in</span>
           </span>
@@ -254,7 +254,7 @@ export function SideNav({ user, unreadCount, navItems }: { user: DemoUser; unrea
 export function DesktopTopBar({ unreadCount, searchEntries }: { unreadCount: number; searchEntries: SearchEntry[] }) {
   const pathname = usePathname();
   return (
-    <header className="cp-topbar hidden lg:flex">
+    <header className="cp-topbar hidden md:flex">
       <div className="cp-search-wrap">
         <SearchBar key={pathname} entries={searchEntries} instanceId="desktop" />
       </div>
@@ -275,7 +275,7 @@ export function TopBar({ user, unreadCount, searchEntries }: { user: DemoUser; u
   // chip / bell row is untouched. key={pathname} remounts on navigation,
   // closing the dropdown.
   return (
-    <header className="glass-bar sticky top-0 z-40 lg:hidden">
+    <header className="glass-bar sticky top-0 z-40 md:hidden">
       <div className="flex min-h-[56px] items-center justify-between gap-2 px-4 min-[480px]:px-5">
         <p className="t-headline shrink-0">CarePaws Staff</p>
         <div className="flex min-w-0 items-center gap-2">
@@ -296,7 +296,7 @@ export function TopBar({ user, unreadCount, searchEntries }: { user: DemoUser; u
 export function BottomNav({ navItems }: { navItems: NavItem[] }) {
   const pathname = usePathname();
   return (
-    <nav aria-label="Dashboard" className="cp-mobile-nav lg:hidden">
+    <nav aria-label="Dashboard" className="cp-mobile-nav md:hidden">
       <div className="cp-mobile-nav-row">
         {navItems.map((it) => (
           <NavLink key={it.href} item={it} pathname={pathname} />

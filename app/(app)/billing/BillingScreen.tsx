@@ -445,7 +445,7 @@ export default function BillingScreen({
           <div
             key={inv.id}
             id={`invoice-${inv.id}`}
-            className={`scroll-mt-40 lg:scroll-mt-24 ${inv.id === focusId ? 'search-focus' : ''}`}
+            className={`scroll-mt-40 md:scroll-mt-24 ${inv.id === focusId ? 'search-focus' : ''}`}
           >
             <InvoiceRow invoice={inv} owners={owners} onPaid={handlePaid} onUnpaid={handleUnpaid} />
           </div>

@@ -263,7 +263,7 @@ export default function SettingsScreen({
 
       <nav
         aria-label="Jump to a settings section"
-        className="sticky top-[124px] z-30 -mx-4 flex flex-nowrap gap-2 overflow-x-auto px-4 py-2 [scrollbar-width:none] min-[480px]:-mx-5 min-[480px]:px-5 lg:top-0"
+        className="sticky top-[124px] z-30 -mx-4 flex flex-nowrap gap-2 overflow-x-auto px-4 py-2 [scrollbar-width:none] min-[480px]:-mx-5 min-[480px]:px-5 md:top-[72px]"
         style={{ background: 'var(--bg)' }}
       >
         {[

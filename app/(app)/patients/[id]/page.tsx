@@ -55,7 +55,7 @@ export default async function PatientDetailPage({ params }: { params: Promise<{ 
     <>
       <Link
         href="/patients"
-        className="t-footnote-emph inline-flex min-h-[44px] items-center gap-1 pt-4 lg:hidden"
+        className="t-footnote-emph inline-flex min-h-[44px] items-center gap-1 pt-4 md:hidden"
         style={{ color: 'var(--brand-strong)' }}
       >
         <Icon name="chevronLeft" size={16} strokeWidth={2.2} />

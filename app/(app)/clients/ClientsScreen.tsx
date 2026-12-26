@@ -362,12 +362,12 @@ export default function ClientsScreen({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 items-start gap-3 min-[900px]:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-3 min-[900px]:grid-cols-2 min-[1500px]:grid-cols-3">
           {visible.map((o) => (
             <div
               key={o.id}
               id={`client-${o.id}`}
-              className={`scroll-mt-40 lg:scroll-mt-24 ${focusedOwner?.id === o.id ? 'search-focus' : ''}`}
+              className={`scroll-mt-40 md:scroll-mt-24 ${focusedOwner?.id === o.id ? 'search-focus' : ''}`}
             >
               <OwnerCard owner={o} invoices={invoices} />
             </div>

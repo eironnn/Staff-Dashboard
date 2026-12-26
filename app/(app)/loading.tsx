@@ -5,7 +5,7 @@ export default function Loading() {
     <div aria-busy="true" aria-label="Loading" className="animate-pulse">
       <div className="h-8 w-56 max-w-full rounded-xl" style={{ background: 'var(--brand-soft)' }} />
       <div className="mt-3 h-4 w-80 max-w-full rounded-lg" style={{ background: 'var(--raised)' }} />
-      <div className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="mt-8 grid grid-cols-2 gap-4 min-[900px]:grid-cols-4">
         {[0, 1, 2, 3].map((i) => (
           <div key={i} className="card h-28" />
         ))}

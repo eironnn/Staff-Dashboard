@@ -562,7 +562,7 @@ export default function RemindersScreen({
           <SectionHeader title={`Pending (${pending.length})`} />
           {/* HTML .reminder-board: category columns (live types only —
               no medication type exists in the data model). */}
-          <div className="grid grid-cols-1 items-start gap-3 min-[621px]:grid-cols-2 min-[1100px]:grid-cols-3">
+          <div className="grid grid-cols-1 items-start gap-3 min-[621px]:grid-cols-2 min-[1100px]:grid-cols-3 min-[1500px]:grid-cols-4">
             {(['vaccine', 'checkup', 'grooming'] as ReminderType[]).map((type) => {
               const inColumn = pending.filter((r) => r.type === type);
               return (

@@ -316,7 +316,7 @@ export default function OrdersScreen({
           <FadeIn key={o.id} index={i}>
             <div
               id={`order-${o.id}`}
-              className={`scroll-mt-40 lg:scroll-mt-24 ${o.id === focusId ? 'search-focus' : ''}`}
+              className={`scroll-mt-40 md:scroll-mt-24 ${o.id === focusId ? 'search-focus' : ''}`}
             >
               <OrderCard
                 o={o}

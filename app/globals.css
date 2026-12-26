@@ -303,8 +303,11 @@ textarea.control { min-height: 70px; resize: vertical; }
 
 /* ------------------------------------------------------------------
    Shell — HTML .app/.sidebar/.topbar/.main/.mobile-nav.
-   Breakpoints keep the app's current behavior (sidebar/bottom-nav swap
-   at lg = 1024px); paddings follow HTML @media 860/620.
+   Primary devices are PC/laptop/tablet: full 248px sidebar >=1024px,
+   76px icon rail + desktop topbar at 768-1023px (tablet portrait and
+   landscape), mobile header + bottom nav only below 768px (phone).
+   The HTML file hid its sidebar <=860px; the rail keeps tablet a
+   first-class layout instead. Paddings follow HTML @media 860/620.
    ------------------------------------------------------------------ */
 .cp-app { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100dvh; }
 .cp-main { min-width: 0; padding: 27px clamp(20px, 3.2vw, 48px) 60px; }
@@ -414,7 +417,28 @@ textarea.control { min-height: 70px; resize: vertical; }
 .cp-mobile-btn.active { color: var(--brand-strong); background: var(--grad-tint); }
 .cp-mobile-btn span { white-space: nowrap; }
 
-@media (max-width: 860px) {
+/* Tablet icon rail (768-1023px): labels/headings/staff text hide,
+   icons + count pills stay, every target remains >=44px. */
+@media (min-width: 768px) and (max-width: 1023.98px) {
+  .cp-sidebar { padding: 20px 10px 14px; align-items: stretch; }
+  .cp-clinic { padding: 0 2px 16px; text-align: center; }
+  .cp-clinic strong { font-size: 11px; line-height: 1.25; overflow-wrap: anywhere; }
+  .cp-clinic span, .cp-nav-label, .cp-nav-text, .cp-staff-text { display: none; }
+  .cp-side-nav { gap: 10px; padding-top: 12px; }
+  .cp-nav-btn { justify-content: center; padding: 0; position: relative; }
+  .cp-nav-count { position: absolute; top: 3px; right: 3px; margin: 0; min-width: 18px; height: 18px; font-size: 9px; }
+  .cp-staff-mini { grid-template-columns: 1fr; justify-items: center; gap: 6px; padding: 14px 0 0; }
+  .cp-main { padding: 24px 24px 52px; }
+  .cp-topbar { margin-bottom: 24px; }
+  .cp-undo-wrap { max-width: 230px; }
+  .cp-top-meta .cp-date-label { display: none; }
+}
+/* Wide desktop: HTML main padding caps at 48px sides; keep content
+   full-width (no narrow cap) so 1440-1920px screens use the space. */
+@media (min-width: 1600px) {
+  .cp-main { padding-left: 56px; padding-right: 56px; }
+}
+@media (max-width: 767.98px) {
   .cp-main { padding: 22px 18px calc(96px + env(safe-area-inset-bottom)); }
   .cp-top-meta .cp-date-label { display: none; }
 }
