@@ -222,6 +222,13 @@ model Appointment {
   price           Int // Philippine pesos, whole units as in the frontend seed
   sickPet         Boolean           @default(false)
   triageSummary   String?
+  /// Free-text staff note from the create-appointment form (Slice B).
+  /// Distinct from triageSummary, which is the triage handoff text.
+  notes           String?
+  /// Set when staff mark a confirmed/booked visit a no-show; the
+  /// client's noShows counter moves in the same transaction and undo
+  /// clears this. Status is left unchanged (no lifecycle invention).
+  noShowAt        DateTime?
   groomingIntake  Json?
   cancelNote      String?
   recurringRuleId String?
@@ -261,6 +268,10 @@ model WaitingEntry {
   /// Invoice auto-created when the visit reached Done (frontend Phase C).
   invoiceId     String?     @unique
   invoice       Invoice?    @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  /// Set when reaching Done incremented the client's visitCount, so
+  /// undoing Done decrements exactly once and pre-existing Done rows
+  /// (seed history) never move the counter.
+  visitCountedAt DateTime?
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 
@@ -364,6 +375,10 @@ model Invoice {
   dueAt         DateTime
   paidAt        DateTime?
   method        PaymentMethod?
+  /// Set when marking paid added amount to the client's lifetimeSpend,
+  /// so unmarking subtracts exactly once and invoices paid before
+  /// counters were maintained never move the counter.
+  spendCountedAt DateTime?
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
   waitingEntry  WaitingEntry?
@@ -413,6 +428,7 @@ model Client {
   updatedAt     DateTime  @updatedAt
   pets          Pet[]
   invoices      Invoice[]
+  threads       Thread[]
   feedbacks     Feedback[]
   orders        Order[]
 
@@ -575,6 +591,9 @@ model Reminder {
   status    ReminderStatus @default(PENDING)
   /// Where the reminder came from, e.g. a vaccination name.
   source    String?
+  /// Generation dedupe key (auto:vaccination:<id> / auto:appointment:<id>);
+  /// unique so re-running generation never duplicates. Null for manual.
+  dedupeKey String?        @unique
   sentAt    DateTime?
   createdAt DateTime       @default(now())
   updatedAt DateTime       @updatedAt
@@ -679,6 +698,10 @@ model Thread {
   unread     Boolean         @default(false)
   petId      String?
   pet        Pet?            @relation(fields: [petId], references: [id], onDelete: SetNull)
+  /// Client the thread is with, when staff started it (Slice B);
+  /// customer-app threads may have none until linked.
+  clientId   String?
+  client     Client?         @relation(fields: [clientId], references: [id], onDelete: SetNull)
   assigneeId String?
   assignee   User?           @relation("ThreadAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
   messages   ThreadMessage[]
@@ -687,6 +710,7 @@ model Thread {
 
   @@index([assigneeId])
   @@index([petId])
+  @@index([clientId])
 }
 
 /// One inbox message (lib/data.ts ThreadMessage). sentByMe=true marks the
