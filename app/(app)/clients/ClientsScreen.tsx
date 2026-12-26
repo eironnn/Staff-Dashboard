@@ -83,10 +83,10 @@ function OwnerCard({ owner, invoices }: { owner: Owner; invoices: Invoice[] }) {
       <div className="flex flex-col gap-1">
         <DataRow icon="phone" title={owner.phone} label={`Call ${owner.name} at ${owner.phone}`} />
         {owner.email ? (
-          <DataRow icon="chat" title={owner.email} label={`Email ${owner.name}`} />
+          <DataRow icon="chat" title={owner.email} wrapTitle label={`Email ${owner.name}`} />
         ) : null}
         {owner.address ? (
-          <DataRow icon="pin" title={owner.address} label={`Address of ${owner.name}`} />
+          <DataRow icon="pin" title={owner.address} wrapTitle label={`Address of ${owner.name}`} />
         ) : null}
       </div>
       <div>
@@ -118,7 +118,7 @@ function OwnerCard({ owner, invoices }: { owner: Owner; invoices: Invoice[] }) {
         </div>
       </div>
       <div
-        className="flex gap-4 pt-1"
+        className="flex flex-wrap gap-x-4 gap-y-1 pt-1"
         aria-label={`${owner.name}: ${owner.visitCount} visits, ${peso(owner.lifetimeSpend)} lifetime spend, ${owner.noShows} no-shows`}
       >
         <span className="t-footnote" style={{ color: 'var(--ink-soft)' }}>

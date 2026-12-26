@@ -28,11 +28,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const lastChange = getLastChange();
   return (
     <UndoProvider initialLast={lastChange ? { label: lastChange.label } : null}>
-      <div className="flex min-h-screen">
+      <div className="flex min-h-dvh">
         <SideNav user={user} unreadCount={unread} searchEntries={searchEntries} navItems={navItems} />
         <div className="min-w-0 flex-1">
           <TopBar user={user} unreadCount={unread} searchEntries={searchEntries} />
-          <main className="mx-auto w-full max-w-3xl px-5 pb-32 pt-2 lg:pb-16">
+          <main className="mx-auto w-full min-w-0 max-w-3xl px-4 pb-32 pt-2 min-[480px]:px-5 lg:max-w-4xl lg:pb-16 xl:max-w-5xl">
             {children}
           </main>
         </div>

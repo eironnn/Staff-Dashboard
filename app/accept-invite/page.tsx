@@ -18,7 +18,7 @@ export default async function AcceptInvitePage({
   const token = typeof raw === 'string' ? raw : '';
   return (
     <main
-      className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-5 py-10"
+      className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-4 min-[480px]:px-5 py-10"
       style={{ background: 'var(--wash-vertical)' }}
     >
       <div

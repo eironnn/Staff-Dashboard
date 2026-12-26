@@ -77,13 +77,13 @@ function BookingRow({
         subtitle={`${svc.name} · ${formatDateTime(a.start)} · ${svc.durationMinutes} min · ${stf.name}`}
         label={`Booking request: ${pet?.name} ${svc.name}`}
         trailing={
-          <span className="flex shrink-0 items-center gap-2">
+          <span className="flex shrink-0 flex-col items-end gap-1 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-2">
             {pet ? <Chip label={pet.petCode} compact /> : null}
             <ApptStatusBadge status={a.status} />
           </span>
         }
       />
-      <div className="px-12 pb-1">
+      <div className="px-4 min-[560px]:px-12 pb-1">
         <div className="pb-1">
           <PetAllergyFlag petId={a.petId} />
         </div>
@@ -118,7 +118,7 @@ function BookingRow({
                 className="t-body w-full bg-transparent py-3 outline-none placeholder:text-[var(--taupe)]"
               />
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <PrimaryButton
                 destructive
                 label="Decline booking"
@@ -153,7 +153,7 @@ function BookingRow({
                 style={{ colorScheme: 'light dark' }}
               />
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <PrimaryButton
                 label="Save new time"
                 compact
@@ -304,7 +304,7 @@ export default function BookingsScreen({
                 wrapTitle
                 label={`${d.name}, ${d.status}, bring back`}
                 trailing={
-                  <SecondaryButton compact label="Bring back this request" onClick={() => void bringBack(d)} />
+                  <SecondaryButton compact label="Bring back" onClick={() => void bringBack(d)} />
                 }
               />
             ))}

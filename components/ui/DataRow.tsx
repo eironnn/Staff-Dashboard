@@ -47,10 +47,10 @@ export function DataRow({
       ) : null}
       <span className="min-w-0 flex-1">
         <span className={`t-headline block${wrapTitle ? '' : ' truncate'}`}>{title}</span>
-        {subtitle ? <span className="t-footnote mt-0.5 block">{subtitle}</span> : null}
-        {detail ? <span className="t-body mt-1 block">{detail}</span> : null}
+        {subtitle ? <span className="t-footnote mt-0.5 block [overflow-wrap:anywhere]">{subtitle}</span> : null}
+        {detail ? <span className="t-body mt-1 block [overflow-wrap:anywhere]">{detail}</span> : null}
       </span>
-      {trailing}
+      {trailing ? <span className="min-w-0 shrink">{trailing}</span> : null}
       {href ? (
         <span style={{ color: 'var(--taupe)' }} aria-hidden="true">
           <Icon name="chevronRight" size={18} strokeWidth={2.2} />

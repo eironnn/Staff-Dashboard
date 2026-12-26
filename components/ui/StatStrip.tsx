@@ -13,9 +13,9 @@ export interface Stat {
 
 export function StatStrip({ stats }: { stats: Stat[] }) {
   return (
-    <div className="card stat-fade flex px-4 py-3">
+    <div className="card stat-fade flex px-2 py-3 min-[480px]:px-4">
       {stats.map((s, i) => (
-        <div key={s.label} className="flex flex-1 items-stretch">
+        <div key={s.label} className="flex min-w-0 flex-1 items-stretch">
           {i > 0 ? (
             <div
               aria-hidden="true"
@@ -27,21 +27,21 @@ export function StatStrip({ stats }: { stats: Stat[] }) {
             <Link
               href={s.href}
               aria-label={`${s.label}: ${s.value}`}
-              className="pressable flex flex-1 flex-col items-center gap-[5px] px-2 text-center"
+              className="pressable flex min-w-0 flex-1 flex-col items-center gap-[5px] px-1 text-center min-[480px]:px-2"
             >
               <span style={{ color: 'var(--terracotta)' }}>
                 <Icon name={s.icon} size={17} />
               </span>
-              <span className="t-footnote-emph text-[15px]">{s.value}</span>
-              <span className="t-caption text-center">{s.label}</span>
+              <span className="t-footnote-emph max-w-full text-[15px] [overflow-wrap:anywhere]">{s.value}</span>
+              <span className="t-caption max-w-full break-words text-center">{s.label}</span>
             </Link>
           ) : (
-            <div className="flex flex-1 flex-col items-center gap-[5px] px-2 text-center">
+            <div className="flex min-w-0 flex-1 flex-col items-center gap-[5px] px-1 text-center min-[480px]:px-2">
               <span style={{ color: 'var(--terracotta)' }}>
                 <Icon name={s.icon} size={17} />
               </span>
-              <span className="t-footnote-emph text-[15px]">{s.value}</span>
-              <span className="t-caption text-center">{s.label}</span>
+              <span className="t-footnote-emph max-w-full text-[15px] [overflow-wrap:anywhere]">{s.value}</span>
+              <span className="t-caption max-w-full break-words text-center">{s.label}</span>
             </div>
           )}
         </div>

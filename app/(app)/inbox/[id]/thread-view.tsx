@@ -31,12 +31,12 @@ function Bubble({ m }: { m: ThreadMessage }) {
   const name = m.sentByMe ? 'Customer' : AUTHOR_LABEL[m.author];
   return (
     <div className={`flex ${staff ? 'justify-end' : 'justify-start'}`}>
-      <div className="max-w-[80%]">
+      <div className="min-w-0 max-w-[88%] min-[560px]:max-w-[80%]">
         <p className="t-caption pb-1" style={{ color: 'var(--taupe)' }}>
           {name} · {formatTime(m.at)}
         </p>
         <div
-          className="t-body px-4 py-3"
+          className="t-body break-words px-4 py-3 [overflow-wrap:anywhere]"
           style={{
             background: staff ? 'var(--terracotta-deep)' : 'var(--field-bg)',
             color: staff ? 'var(--card)' : 'var(--ink)',
@@ -67,9 +67,9 @@ function HandoffCard({ m }: { m: ThreadMessage }) {
         <Icon name="alert" size={16} />
         Health check handed off
       </p>
-      <p className="t-body pt-1">{m.text}</p>
+      <p className="t-body break-words pt-1 [overflow-wrap:anywhere]">{m.text}</p>
       {pet ? (
-        <Link href={`/patients/${pet.id}`} className="t-footnote-emph pt-2 inline-block">
+        <Link href={`/patients/${pet.id}`} className="t-footnote-emph inline-flex min-h-[44px] items-center pt-2">
           Open {pet.name}’s record →
         </Link>
       ) : null}
@@ -204,17 +204,17 @@ export function ThreadView({
   return (
     <>
       <div className="flex items-center gap-3 pb-2 pt-6">
-        <Link href="/inbox" aria-label="Back to inbox" className="pressable">
+        <Link href="/inbox" aria-label="Back to inbox" className="pressable -ml-2 flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center">
           <Icon name="chevronLeft" size={22} />
         </Link>
-        <div className="flex-1">
-          <h1 className="t-title2">{thread.title}</h1>
+        <div className="min-w-0 flex-1">
+          <h1 className="t-title2 break-words">{thread.title}</h1>
           <p className="t-footnote" style={{ color: 'var(--ink-soft)' }}>
             {thread.subtitle}
           </p>
         </div>
         {thread.petId && (thread.petCode ?? getPet(thread.petId)?.petCode) ? (
-          <Link href={`/patients/${thread.petId}`}>
+          <Link href={`/patients/${thread.petId}`} className="inline-flex min-h-[44px] shrink-0 items-center">
             <Chip label={(thread.petCode ?? getPet(thread.petId)!.petCode)} compact />
           </Link>
         ) : null}
@@ -257,13 +257,13 @@ export function ThreadView({
         </p>
       ) : null}
 
-      <div className="flex gap-2 overflow-x-auto pb-2" aria-label="Quick replies">
+      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-2 [scrollbar-width:none]" aria-label="Quick replies">
         {QUICK_REPLIES[role].map((q) => (
           <button
             key={q}
             type="button"
             onClick={() => setDraft(q)}
-            className="pressable t-footnote shrink-0 px-3 py-2"
+            className="pressable t-footnote inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap px-3 py-2"
             style={{
               background: 'var(--field-bg)',
               borderRadius: 999,
@@ -275,15 +275,15 @@ export function ThreadView({
         ))}
       </div>
 
-      <div className="flex items-center gap-2 pb-2">
-        <label className="t-footnote" htmlFor="reply-role" style={{ color: 'var(--ink-soft)' }}>
+      <div className="flex flex-wrap items-center gap-2 pb-2">
+        <label className="t-footnote shrink-0" htmlFor="reply-role" style={{ color: 'var(--ink-soft)' }}>
           Replying as
         </label>
         <select
           id="reply-role"
           value={role}
           onChange={(e) => setRole(e.target.value as StaffRole)}
-          className="t-body px-3 py-2 outline-none"
+          className="t-body min-h-[44px] min-w-0 flex-1 px-3 py-2 outline-none min-[560px]:flex-none"
           style={{ background: 'var(--field-bg)', borderRadius: 12 }}
         >
           {staff.map((s) => (
@@ -292,14 +292,14 @@ export function ThreadView({
             </option>
           ))}
         </select>
-        <label className="t-footnote pl-2" htmlFor="assign" style={{ color: 'var(--ink-soft)' }}>
+        <label className="t-footnote shrink-0 min-[560px]:pl-2" htmlFor="assign" style={{ color: 'var(--ink-soft)' }}>
           Assigned
         </label>
         <select
           id="assign"
           value={assignee}
           onChange={(e) => doAssign(e.target.value)}
-          className="t-body min-w-0 flex-1 px-3 py-2 outline-none"
+          className="t-body min-h-[44px] min-w-[140px] flex-1 px-3 py-2 outline-none"
           style={{ background: 'var(--field-bg)', borderRadius: 12 }}
           aria-label="Assign thread to staff member"
         >
@@ -318,13 +318,13 @@ export function ThreadView({
         </p>
       ) : null}
 
-      <div className="flex gap-2 overflow-x-auto pb-2" aria-label="Message templates">
+      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-2 [scrollbar-width:none]" aria-label="Message templates">
         {COMPOSER_TEMPLATES.map((q) => (
           <button
             key={q}
             type="button"
             onClick={() => setDraft(q)}
-            className="pressable t-footnote shrink-0 px-3 py-2"
+            className="pressable t-footnote inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap px-3 py-2"
             style={{
               background: 'var(--field-bg)',
               borderRadius: 999,

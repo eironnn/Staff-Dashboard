@@ -55,7 +55,7 @@ export default async function PatientDetailPage({ params }: { params: Promise<{ 
     <>
       <Link
         href="/patients"
-        className="t-footnote-emph inline-flex items-center gap-1 pt-6 lg:hidden"
+        className="t-footnote-emph inline-flex min-h-[44px] items-center gap-1 pt-4 lg:hidden"
         style={{ color: 'var(--terracotta-text)' }}
       >
         <Icon name="chevronLeft" size={16} strokeWidth={2.2} />
@@ -63,11 +63,11 @@ export default async function PatientDetailPage({ params }: { params: Promise<{ 
       </Link>
       <FadeIn index={0}>
         <SoftCard className="mt-3">
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4">
             <PetPhoto name={pet.name} photoUrl={pet.photoUrl} size={84} radius={22} decorative />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="t-title1 flex-1">{pet.name}</h1>
+                <h1 className="t-title1 min-w-0 flex-1 break-words">{pet.name}</h1>
                 <Chip label={pet.petCode} />
               </div>
               <p className="t-footnote mt-2">
@@ -81,7 +81,7 @@ export default async function PatientDetailPage({ params }: { params: Promise<{ 
             {pet.chronicConditions.map((c) => (
               <span
                 key={c}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px] font-semibold"
+                className="inline-flex max-w-full items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px] font-semibold"
                 style={{
                   color: 'var(--terracotta-text)',
                   border: '1.5px solid var(--terracotta-text)',

@@ -51,7 +51,7 @@ function apptRow(a: Appointment) {
       trailing={
         <span className="flex shrink-0 flex-col items-end gap-1">
           <span className="t-headline">{peso(a.price)}</span>
-          <span className="flex items-center gap-1.5">
+          <span className="flex flex-col items-end gap-1 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-1.5">
             {a.recurringRuleId ? <Chip label="Recurring" compact icon="refresh" /> : null}
             <ApptStatusBadge status={a.status} />
           </span>
@@ -115,13 +115,13 @@ function RequestRow({
         subtitle={`${svc.name} · ${formatDateTime(a.start)} · ${svc.durationMinutes} min · ${stf.name}`}
         label={`Booking request: ${pet?.name} ${svc.name}`}
         trailing={
-          <span className="flex shrink-0 items-center gap-2">
+          <span className="flex shrink-0 flex-col items-end gap-1 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-2">
             {pet ? <Chip label={pet.petCode} compact /> : null}
             <ApptStatusBadge status={a.status} />
           </span>
         }
       />
-      <div className="px-12 pb-1">
+      <div className="px-4 min-[560px]:px-12 pb-1">
         {a.sickPet ? (
           <p className="t-body pb-1" style={{ color: 'var(--destructive)' }}>
             Sick-pet request — needs staff confirmation
@@ -156,13 +156,13 @@ function RequestRow({
                 className="t-body w-full bg-transparent py-3 outline-none placeholder:text-[var(--taupe)]"
               />
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <PrimaryButton destructive label="Decline booking" compact onClick={doDecline} disabled={busy} />
               <SecondaryButton label="Cancel" compact onClick={() => setDeclining(false)} disabled={busy} />
             </div>
           </div>
         ) : (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <PrimaryButton label="Confirm" compact onClick={doConfirm} disabled={busy} />
             <SecondaryButton label="Decline" compact onClick={() => setDeclining(true)} disabled={busy} />
           </div>
@@ -239,7 +239,7 @@ function RecurringRuleRow({
         subtitle={`${WEEKDAY_LABEL[rule.weekday]}s · ${clockLabel(rule.time)} · ${RECURRING_FREQUENCY_LABEL[rule.frequency]} · ${svc.name} · ${stf.name} · ${pet?.name ?? ''}`}
         label={`Recurring rule: ${rule.label} for ${pet?.name}, ${rule.status}`}
         trailing={
-          <span className="flex shrink-0 items-center gap-2">
+          <span className="flex shrink-0 flex-col items-end gap-1 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-2">
             <span
               className="inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[12px] font-semibold"
               style={{ color: statusColor, border: `1.5px solid ${statusColor}` }}
@@ -249,7 +249,7 @@ function RecurringRuleRow({
           </span>
         }
       />
-      <div className="px-12 pb-1">
+      <div className="px-4 min-[560px]:px-12 pb-1">
         {error ? (
           <p className="t-body pb-2" role="alert" style={{ color: 'var(--destructive)' }}>
             {error}
@@ -386,7 +386,7 @@ export default function ScheduleScreen({
   return (
     <>
       <h1 className="t-large-title pb-2 pt-6">Appointments</h1>
-      <div className="flex gap-2 pb-2 pt-2" role="group" aria-label="Filter appointments">
+      <div className="flex flex-wrap gap-2 pb-2 pt-2" role="group" aria-label="Filter appointments">
         <FilterPill label="All" selected={filter === 'all'} onSelect={() => setFilter('all')} />
         <FilterPill label="Upcoming" selected={filter === 'upcoming'} onSelect={() => setFilter('upcoming')} />
         <FilterPill label="Past" selected={filter === 'past'} onSelect={() => setFilter('past')} />
@@ -441,8 +441,8 @@ export default function ScheduleScreen({
                     <div key={a.id}>
                       {apptRow(a)}
                       {a.status === 'cancelled' && decidedIds.has(a.id) ? (
-                        <div className="px-12 pb-2">
-                          <SecondaryButton compact label="Bring back this request" onClick={() => void bringBackRequest(a.id)} />
+                        <div className="px-4 min-[560px]:px-12 pb-2">
+                          <SecondaryButton compact label="Bring back" onClick={() => void bringBackRequest(a.id)} />
                         </div>
                       ) : null}
                     </div>

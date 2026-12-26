@@ -25,7 +25,7 @@ export function SectionHeader({
         </span>
       ) : null}
       <h2
-        className={id ? 't-title2 flex-1 scroll-mt-40 lg:scroll-mt-[72px]' : 't-title2 flex-1'}
+        className={id ? 't-title2 min-w-0 flex-1 scroll-mt-40 lg:scroll-mt-[72px]' : 't-title2 min-w-0 flex-1'}
         id={id}
       >
         {title}
@@ -33,7 +33,7 @@ export function SectionHeader({
       {actionLabel && actionHref ? (
         <Link
           href={actionHref}
-          className="pressable inline-flex min-h-[44px] min-w-[48px] items-center justify-end gap-[3px] px-1.5"
+          className="pressable inline-flex min-h-[44px] min-w-[48px] shrink-0 items-center justify-end gap-[3px] px-1.5"
           aria-label={actionLabel}
         >
           <span className="t-footnote text-right font-semibold" style={{ color: 'var(--terracotta-text)' }}>

@@ -47,7 +47,7 @@ function NotificationRow({
       </span>
       <span className="min-w-0 flex-1">
         <span className="t-headline block truncate">{n.title}</span>
-        <span className="t-footnote mt-0.5 block">{n.body}</span>
+        <span className="t-footnote mt-0.5 block [overflow-wrap:anywhere]">{n.body}</span>
         <span className="t-caption mt-0.5 block" style={{ color: 'var(--ink-soft)' }}>
           {formatDateTime(n.at)}
         </span>
@@ -72,7 +72,7 @@ function NotificationRow({
             }
           }}
           aria-label={`Mark ${n.title} unread again`}
-          className="pressable t-caption shrink-0 font-semibold underline"
+          className="pressable t-caption inline-flex min-h-[44px] shrink-0 items-center px-1 font-semibold underline"
           style={{ color: 'var(--terracotta-text)' }}
         >
           Mark unread

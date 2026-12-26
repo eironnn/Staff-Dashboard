@@ -195,7 +195,7 @@ export function SideNav({ user, unreadCount, searchEntries, navItems }: { user: 
   const adminItems = items.filter((it) => it.section === 'admin');
   return (
     <nav aria-label="Dashboard" className="hidden w-60 shrink-0 lg:block">
-      <div className="glass-wash sticky top-0 flex h-screen flex-col gap-1 overflow-y-auto px-4 py-6">
+      <div className="glass-wash sticky top-0 flex h-dvh flex-col gap-1 overflow-y-auto px-4 py-6">
         <div className="flex items-center justify-between px-3 pb-4">
           <p className="t-title3">CarePaws Staff</p>
           <BellLink unreadCount={unreadCount} />
@@ -256,17 +256,17 @@ export function TopBar({ user, unreadCount, searchEntries }: { user: DemoUser; u
   // closing the dropdown.
   return (
     <header className="glass-bar sticky top-0 z-40 lg:hidden">
-      <div className="flex min-h-[56px] items-center justify-between gap-2 px-5">
+      <div className="flex min-h-[56px] items-center justify-between gap-2 px-4 min-[480px]:px-5">
         <p className="t-headline shrink-0">CarePaws Staff</p>
         <div className="flex min-w-0 items-center gap-2">
           <RoleChip user={user} compact />
           <BellLink unreadCount={unreadCount} />
         </div>
       </div>
-      <div className="px-5 pb-3">
+      <div className="px-4 pb-3 min-[480px]:px-5">
         <SearchBar key={pathname} entries={searchEntries} instanceId="mobile" />
       </div>
-      <div className="px-5 pb-3">
+      <div className="px-4 pb-3 min-[480px]:px-5">
         <UndoLastChangeButton compact />
       </div>
     </header>
@@ -280,7 +280,7 @@ export function BottomNav({ navItems }: { navItems: NavItem[] }) {
       aria-label="Dashboard"
       className="glass-bar hairline-t fixed inset-x-0 bottom-0 z-40 lg:hidden"
     >
-      <div className="flex overflow-x-auto px-2 pb-[env(safe-area-inset-bottom)]">
+      <div className="flex overflow-x-auto px-2 pb-[env(safe-area-inset-bottom)] [scrollbar-width:none]">
         {navItems.map((it) => (
           <NavLink key={it.href} item={it} pathname={pathname} />
         ))}

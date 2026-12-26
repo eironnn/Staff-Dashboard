@@ -148,14 +148,14 @@ export default function RolesScreen({ initialDraft }: { initialDraft: Draft }) {
       </p>
 
       <SectionHeader title="Permission matrix" icon="shield" />
-      <div className="card overflow-x-auto">
-        <table className="w-full min-w-[600px] border-collapse text-left">
+      <div className="card overflow-x-auto [scrollbar-width:thin]">
+        <table className="w-full min-w-[520px] border-collapse text-left min-[560px]:min-w-[600px]">
           <thead>
             <tr
               className="t-caption"
               style={{ color: 'var(--ink-soft)' }}
             >
-              <th scope="col" className="px-4 py-3 font-semibold">
+              <th scope="col" className="sticky left-0 z-10 bg-[var(--card)] px-4 py-3 font-semibold shadow-[1px_0_0_color-mix(in_srgb,var(--taupe)_35%,transparent)]">
                 Capability
               </th>
               <th scope="col" className="px-3 py-3 text-center font-semibold">
@@ -187,7 +187,7 @@ export default function RolesScreen({ initialDraft }: { initialDraft: Draft }) {
                 <tr key={cap}>
                   <th
                     scope="row"
-                    className="t-body px-4 py-2 font-medium"
+                    className="t-body sticky left-0 z-10 bg-[var(--card)] px-4 py-2 font-medium shadow-[1px_0_0_color-mix(in_srgb,var(--taupe)_35%,transparent)]"
                   >
                     {CAPABILITY_LABEL[cap]}
                     {critical ? (

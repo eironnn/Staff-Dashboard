@@ -73,7 +73,7 @@ function ReminderRow({
       subtitle={`${pet?.name ?? 'Unknown pet'} · ${REMINDER_TYPE_LABEL[r.type]} · Due ${formatDate(r.dueAt)}${r.source ? ` · ${r.source}` : ''}`}
       label={`${r.label} for ${pet?.name}, due ${formatDate(r.dueAt)}`}
       trailing={
-        <span className="flex shrink-0 items-center gap-1">
+        <span className="flex shrink-0 flex-col items-end gap-1 min-[560px]:flex-row min-[560px]:items-center">
           {r.status === 'pending' ? (
             <SecondaryButton label="Send" icon="send" compact onClick={() => onSend(r)} />
           ) : (
@@ -159,7 +159,7 @@ function TemplateCard({
               id={`tm-name-${t.id}`}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="t-body mt-1 w-full px-3 py-2 outline-none"
+              className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
               style={fieldBox}
             />
           </div>
@@ -172,7 +172,7 @@ function TemplateCard({
                 id={`tm-channel-${t.id}`}
                 value={channel}
                 onChange={(e) => setChannel(e.target.value as TemplateChannel)}
-                className="t-body mt-1 w-full px-3 py-2 outline-none"
+                className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
                 style={fieldBox}
               >
                 {(['SMS', 'Push', 'Both'] as const).map((c) => (
@@ -190,7 +190,7 @@ function TemplateCard({
                 id={`tm-cat-${t.id}`}
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="t-body mt-1 w-full px-3 py-2 outline-none"
+                className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
                 style={fieldBox}
               >
                 {[...new Set([...TEMPLATE_CATEGORIES, t.category])].map((c) => (
@@ -210,7 +210,7 @@ function TemplateCard({
               value={body}
               onChange={(e) => setBody(e.target.value)}
               rows={3}
-              className="t-body mt-1 w-full px-3 py-2 outline-none"
+              className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
               style={fieldBox}
             />
           </div>
@@ -306,7 +306,7 @@ function NewTemplateForm({ onCreated }: { onCreated: (t: MessageTemplate) => voi
             id="nt-name"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="t-body mt-1 w-full px-3 py-2 outline-none"
+            className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
             style={fieldBox}
           />
         </div>
@@ -319,7 +319,7 @@ function NewTemplateForm({ onCreated }: { onCreated: (t: MessageTemplate) => voi
               id="nt-channel"
               value={channel}
               onChange={(e) => setChannel(e.target.value as TemplateChannel)}
-              className="t-body mt-1 w-full px-3 py-2 outline-none"
+              className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
               style={fieldBox}
             >
               {(['SMS', 'Push', 'Both'] as const).map((c) => (
@@ -337,7 +337,7 @@ function NewTemplateForm({ onCreated }: { onCreated: (t: MessageTemplate) => voi
               id="nt-cat"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="t-body mt-1 w-full px-3 py-2 outline-none"
+              className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
               style={fieldBox}
             >
               {TEMPLATE_CATEGORIES.map((c) => (
@@ -357,7 +357,7 @@ function NewTemplateForm({ onCreated }: { onCreated: (t: MessageTemplate) => voi
             value={body}
             onChange={(e) => setBody(e.target.value)}
             rows={3}
-            className="t-body mt-1 w-full px-3 py-2 outline-none"
+            className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
             style={fieldBox}
           />
         </div>
@@ -542,7 +542,7 @@ export default function RemindersScreen({
           id="tm-sample-pet"
           value={samplePetId}
           onChange={(e) => setSamplePetId(e.target.value)}
-          className="t-body min-w-0 flex-1 px-3 py-2 outline-none"
+          className="t-body min-h-[44px] min-w-0 flex-1 px-3 py-2 outline-none"
           style={fieldBox}
         >
           {pets.map((p) => (
@@ -582,7 +582,7 @@ export default function RemindersScreen({
               <button
                 type="button"
                 onClick={() => setTemplateId(null)}
-                className="pressable t-footnote min-h-[44px] font-semibold underline"
+                className="pressable t-footnote min-h-[44px] min-w-[44px] px-1 font-semibold underline"
                 style={{ color: 'var(--terracotta-text)' }}
               >
                 Clear
@@ -590,14 +590,14 @@ export default function RemindersScreen({
             </div>
           ) : null}
           <div className="flex items-center gap-2">
-            <label className="t-footnote w-20 shrink-0" htmlFor="rem-pet">
+            <label className="t-footnote w-16 shrink-0 min-[480px]:w-20" htmlFor="rem-pet">
               Pet
             </label>
             <select
               id="rem-pet"
               value={petId}
               onChange={(e) => setPetId(e.target.value)}
-              className="t-body min-w-0 flex-1 px-3 py-2 outline-none"
+              className="t-body min-h-[44px] min-w-0 flex-1 px-3 py-2 outline-none"
               style={fieldBox}
             >
               {pets.map((p) => (
@@ -608,14 +608,14 @@ export default function RemindersScreen({
             </select>
           </div>
           <div className="flex items-center gap-2">
-            <label className="t-footnote w-20 shrink-0" htmlFor="rem-type">
+            <label className="t-footnote w-16 shrink-0 min-[480px]:w-20" htmlFor="rem-type">
               Type
             </label>
             <select
               id="rem-type"
               value={typeId}
               onChange={(e) => setTypeId(e.target.value as ReminderType)}
-              className="t-body min-w-0 flex-1 px-3 py-2 outline-none"
+              className="t-body min-h-[44px] min-w-0 flex-1 px-3 py-2 outline-none"
               style={fieldBox}
             >
               {TYPES.map((t) => (
@@ -626,7 +626,7 @@ export default function RemindersScreen({
             </select>
           </div>
           <div className="flex items-center gap-2">
-            <label className="t-footnote w-20 shrink-0" htmlFor="rem-due">
+            <label className="t-footnote w-16 shrink-0 min-[480px]:w-20" htmlFor="rem-due">
               Due date
             </label>
             <input
@@ -634,7 +634,7 @@ export default function RemindersScreen({
               type="date"
               value={dueAt}
               onChange={(e) => setDueAt(e.target.value)}
-              className="t-body min-w-0 flex-1 px-3 py-2 outline-none"
+              className="t-body min-h-[44px] min-w-0 flex-1 px-3 py-2 outline-none"
               style={fieldBox}
             />
           </div>

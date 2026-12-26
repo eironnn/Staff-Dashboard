@@ -79,7 +79,7 @@ function WeightChart({ entries }: { entries: WeightEntry[] }) {
     <div>
       <svg
         viewBox={`0 0 ${W} ${H}`}
-        className="w-full"
+        className="mx-auto w-full max-w-[560px]"
         role="img"
         aria-label={`Weight trend: ${first.kg} kg on ${first.date} to ${last.kg} kg on ${last.date}`}
       >
@@ -249,7 +249,7 @@ function SoapRow({ letter, label, text }: { letter: string; label: string; text:
       >
         {letter}
       </span>
-      <p className="t-body">
+      <p className="t-body min-w-0 break-words [overflow-wrap:anywhere]">
         <span className="t-footnote-emph sr-only">{label}: </span>
         {text}
       </p>
@@ -490,8 +490,8 @@ export function MedicalRecords({
             const overdue = v.dueDate < SEED_TODAY;
             const isReminded = reminded.has(v.id);
             return (
+              <div key={v.id}>
               <DataRow
-                key={v.id}
                 icon="syringe"
                 title={v.name}
                 subtitle={`Given ${formatDate(v.dateGiven)} · Due ${formatDate(v.dueDate)}`}
@@ -521,17 +521,21 @@ export function MedicalRecords({
                         <Icon name="check" size={11} strokeWidth={2.4} />
                         Reminder sent
                       </span>
-                    ) : (
-                      <SecondaryButton
-                        label="Send reminder"
-                        icon="bell"
-                        compact
-                        onClick={() => handleSetReminder(v)}
-                      />
-                    )}
+                    ) : null}
                   </span>
                 }
               />
+              {!isReminded ? (
+                <div className="px-4 pb-3 pl-12">
+                  <SecondaryButton
+                    label="Send reminder"
+                    icon="bell"
+                    compact
+                    onClick={() => handleSetReminder(v)}
+                  />
+                </div>
+              ) : null}
+              </div>
             );
           })}
         </RowList>

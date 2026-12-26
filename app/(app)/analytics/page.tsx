@@ -95,7 +95,7 @@ function NoShowRow({ ownerId }: { ownerId: string }) {
             {o.noShows} no-show{o.noShows === 1 ? '' : 's'}
           </span>
           {repeat ? (
-            <span className="t-footnote-emph" style={{ color: 'var(--terracotta-deep)' }}>
+            <span className="t-footnote-emph hidden min-[480px]:block" style={{ color: 'var(--terracotta-deep)' }}>
               Repeat no-show
             </span>
           ) : o.noShows > 0 ? (

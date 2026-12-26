@@ -39,7 +39,7 @@ function DayEditor({
           aria-checked={d.enabled}
           aria-label={`${WEEKDAY_LABEL[d.day]} available`}
           onClick={() => onChange({ ...d, enabled: !d.enabled, blocks: !d.enabled && d.blocks.length === 0 ? [{ start: '09:00', end: '18:00' }] : d.blocks })}
-          className="pressable relative h-[32px] w-[52px] shrink-0"
+          className="pressable relative h-[32px] w-[52px] shrink-0 after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-['']"
           style={{ borderRadius: 999, background: d.enabled ? 'var(--terracotta-deep)' : 'var(--field-bg)' }}
         >
           <span
@@ -64,7 +64,7 @@ function DayEditor({
                   const blocks = d.blocks.map((x, j) => (j === i ? { ...x, start: e.target.value } : x));
                   onChange({ ...d, blocks });
                 }}
-                className="t-body min-h-[48px] flex-1 px-3 outline-none"
+                className="t-body min-h-[48px] min-w-0 flex-1 px-2 outline-none min-[480px]:px-3"
                 style={{ ...inputStyle, colorScheme: 'light dark' }}
               />
               <span className="t-footnote" aria-hidden>
@@ -78,7 +78,7 @@ function DayEditor({
                   const blocks = d.blocks.map((x, j) => (j === i ? { ...x, end: e.target.value } : x));
                   onChange({ ...d, blocks });
                 }}
-                className="t-body min-h-[48px] flex-1 px-3 outline-none"
+                className="t-body min-h-[48px] min-w-0 flex-1 px-2 outline-none min-[480px]:px-3"
                 style={{ ...inputStyle, colorScheme: 'light dark' }}
               />
               {d.blocks.length > 1 ? (

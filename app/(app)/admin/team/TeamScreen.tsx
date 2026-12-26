@@ -115,7 +115,7 @@ function InviteLinkPanel({
       role="status"
       aria-label={`Accept link for ${invite.memberName}`}
     >
-      <p className="t-headline">Accept link for {invite.memberName}</p>
+      <p className="t-headline break-words">Accept link for {invite.memberName}</p>
       {invite.link ? (
         <>
           <p className="t-footnote pt-1" style={{ color: 'var(--ink-soft)' }}>
@@ -132,7 +132,7 @@ function InviteLinkPanel({
               value={invite.link}
               onFocus={(e) => e.target.select()}
               aria-label="Invite accept link"
-              className="t-footnote min-h-[44px] min-w-0 flex-1 px-3 outline-none"
+              className="t-body min-h-[44px] min-w-0 flex-1 basis-full px-3 outline-none min-[560px]:basis-auto"
               style={inputStyle}
             />
             <SecondaryButton
@@ -213,8 +213,8 @@ function DeactivateConfirm({
           ) : (
             <div className="flex flex-col gap-2">
               {assigned.map((t) => (
-                <div key={t.id} className="flex items-center gap-2">
-                  <span className="t-body min-w-0 flex-1 truncate">{t.title}</span>
+                <div key={t.id} className="flex flex-wrap items-center gap-2">
+                  <span className="t-body min-w-0 flex-1 basis-full truncate min-[560px]:basis-auto">{t.title}</span>
                   <label className="t-caption shrink-0" htmlFor={`reassign-${t.id}`}>
                     Reassign to
                   </label>
@@ -224,7 +224,7 @@ function DeactivateConfirm({
                     onChange={(e) =>
                       setReassign((r) => ({ ...r, [t.id]: e.target.value }))
                     }
-                    className="t-body min-h-[44px] max-w-[160px] px-2 outline-none"
+                    className="t-body min-h-[44px] min-w-0 max-w-full flex-1 px-2 outline-none min-[560px]:max-w-[160px] min-[560px]:flex-none"
                     style={inputStyle}
                   >
                     <option value="">Choose…</option>

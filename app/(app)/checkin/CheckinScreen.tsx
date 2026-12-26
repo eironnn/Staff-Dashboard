@@ -324,7 +324,7 @@ export default function CheckinScreen({
             return (
               <div
                 key={e.id}
-                className="pressable flex min-h-[48px] w-full items-center gap-3 px-4 py-3"
+                className="pressable flex min-h-[48px] w-full flex-wrap items-center gap-3 px-4 py-3"
                 aria-label={`${petName}, queue number ${e.queueNumber}, ${QUEUE_STAGE_LABEL[e.stage]}`}
               >
                 <QueueNumber n={e.queueNumber} />
@@ -341,7 +341,7 @@ export default function CheckinScreen({
                     {line} · {QUEUE_STAGE_LABEL[e.stage]}
                   </span>
                 </span>
-                <span className="flex shrink-0 flex-col items-end gap-2">
+                <span className="flex w-full shrink-0 flex-row flex-wrap items-center justify-end gap-2 min-[560px]:w-auto min-[560px]:flex-col min-[560px]:items-end">
                   {next ? (
                     <SecondaryButton
                       compact

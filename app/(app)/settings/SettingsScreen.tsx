@@ -257,7 +257,7 @@ export default function SettingsScreen({
 
       <nav
         aria-label="Jump to a settings section"
-        className="sticky top-14 z-30 flex flex-wrap gap-2 py-2 lg:top-0"
+        className="sticky top-[124px] z-30 -mx-4 flex flex-nowrap gap-2 overflow-x-auto px-4 py-2 [scrollbar-width:none] min-[480px]:-mx-5 min-[480px]:px-5 lg:top-0"
         style={{ background: 'var(--bg)' }}
       >
         {[
@@ -269,7 +269,7 @@ export default function SettingsScreen({
           <a
             key={id}
             href={`#${id}`}
-            className="pressable rounded-full px-3 py-2 text-[13px] font-semibold"
+            className="pressable inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-full px-3 py-2 text-[13px] font-semibold"
             style={{ background: 'var(--card)', color: 'var(--terracotta-deep)' }}
           >
             {label}
@@ -289,7 +289,7 @@ export default function SettingsScreen({
                 role="radio"
                 aria-checked={active}
                 onClick={() => setAppearance(a.id)}
-                className="pressable t-subheadline min-h-[48px] flex-1 px-3 font-semibold"
+                className="pressable t-subheadline min-h-[48px] min-w-0 flex-1 px-2 font-semibold min-[480px]:px-3"
                 style={{
                   borderRadius: 14,
                   background: active
@@ -318,9 +318,9 @@ export default function SettingsScreen({
               ['phone', 'Phone', 'tel', 'tel'],
             ] as const
           ).map(([key, label, type, autoComplete]) => (
-            <div key={key} className="flex items-center gap-2">
+            <div key={key} className="flex flex-col gap-1 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-2">
               <label
-                className="t-footnote w-24 shrink-0"
+                className="t-footnote min-[560px]:w-24 min-[560px]:shrink-0"
                 htmlFor={`profile-${key}`}
               >
                 {label}
@@ -383,7 +383,7 @@ export default function SettingsScreen({
             title={profile.name}
             subtitle={`${ACCESS_ROLE_LABEL[role]} · Signed in on this device`}
             label={`Signed in as ${profile.name}, ${ACCESS_ROLE_LABEL[role]}`}
-            trailing={<Chip label={ACCESS_ROLE_LABEL[role]} compact />}
+            trailing={<span className="hidden min-[560px]:block"><Chip label={ACCESS_ROLE_LABEL[role]} compact /></span>}
             wrapTitle
           />
         </RowList>
@@ -468,9 +468,9 @@ export default function SettingsScreen({
                   ['hours', 'Opening hours'],
                 ] as const
               ).map(([key, label]) => (
-                <div key={key} className="flex items-center gap-2">
+                <div key={key} className="flex flex-col gap-1 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-2">
                   <label
-                    className="t-footnote w-24 shrink-0"
+                    className="t-footnote min-[560px]:w-24 min-[560px]:shrink-0"
                     htmlFor={`clinic-${key}`}
                   >
                     {label}
@@ -502,7 +502,7 @@ export default function SettingsScreen({
           <SoftCard>
             <div className="flex flex-col gap-2">
               <div className="flex items-center gap-2">
-                <label className="t-footnote w-24 shrink-0" htmlFor="slot">
+                <label className="t-footnote min-[560px]:w-24 min-[560px]:shrink-0" htmlFor="slot">
                   Slot length
                 </label>
                 <select
@@ -515,7 +515,7 @@ export default function SettingsScreen({
                     }));
                     setSaved(null);
                   }}
-                  className="t-body min-h-[48px] flex-1 px-3 outline-none"
+                  className="t-body min-h-[48px] min-w-0 flex-1 px-3 outline-none"
                   style={inputStyle}
                 >
                   {[15, 20, 30, 45, 60].map((m) => (
@@ -526,7 +526,7 @@ export default function SettingsScreen({
                 </select>
               </div>
               <div className="flex items-center gap-2">
-                <label className="t-footnote w-24 shrink-0" htmlFor="lead">
+                <label className="t-footnote min-[560px]:w-24 min-[560px]:shrink-0" htmlFor="lead">
                   Reminders
                 </label>
                 <select
@@ -539,7 +539,7 @@ export default function SettingsScreen({
                     }));
                     setSaved(null);
                   }}
-                  className="t-body min-h-[48px] flex-1 px-3 outline-none"
+                  className="t-body min-h-[48px] min-w-0 flex-1 px-3 outline-none"
                   style={inputStyle}
                 >
                   {[12, 24, 48].map((h) => (
@@ -573,7 +573,7 @@ export default function SettingsScreen({
                 title={s.name}
                 subtitle={`${ROLE_LABEL[s.role]} · ${s.contact}`}
                 label={`${s.name}, ${ROLE_LABEL[s.role]}`}
-                trailing={<Chip label={ROLE_LABEL[s.role]} compact />}
+                trailing={<span className="hidden min-[560px]:block"><Chip label={ROLE_LABEL[s.role]} compact /></span>}
               />
             ))}
           </RowList>

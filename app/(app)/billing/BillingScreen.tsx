@@ -473,11 +473,11 @@ export default function BillingScreen({
       <SoftCard className="flex flex-col gap-3">
         <div className="flex justify-between gap-2" aria-label="Reconciliation by payment method">
           {METHODS.map((m) => (
-            <div key={m} className="flex flex-1 flex-col items-center gap-1">
+            <div key={m} className="flex min-w-0 flex-1 flex-col items-center gap-1 text-center">
               <span className="t-caption" style={{ color: 'var(--ink-soft)' }}>
                 {PAYMENT_METHOD_LABEL[m]}
               </span>
-              <span className="t-subheadline font-bold">{peso(split[m])}</span>
+              <span className="t-subheadline max-w-full font-bold [overflow-wrap:anywhere]">{peso(split[m])}</span>
             </div>
           ))}
         </div>

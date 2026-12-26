@@ -223,12 +223,12 @@ export default async function OverviewPage() {
       <FadeIn index={0}>
         <StatStrip
           stats={[
-            { icon: 'calendar', value: String(todays.length), label: "Today's appointments", href: '/appointments' },
+            { icon: 'calendar', value: String(todays.length), label: "Today", href: '/appointments' },
             { icon: 'clock', value: String(pending.length), label: 'Pending requests', href: '/bookings' },
             ...(canTriage
               ? [{ icon: 'alert' as const, value: String(newTriage.length), label: 'Triage queue', href: '/triage' }]
               : []),
-            { icon: 'bag', value: String(awaitingPickup.length), label: 'Orders awaiting pickup', href: '/orders' },
+            { icon: 'bag', value: String(awaitingPickup.length), label: 'Pickups', href: '/orders' },
           ]}
         />
       </FadeIn>
@@ -264,7 +264,7 @@ export default async function OverviewPage() {
                       {pet?.name} <span className="t-footnote">· {pet?.petCode}</span>
                     </p>
                   </div>
-                  <p className="t-footnote mt-1">{t.summary}</p>
+                  <p className="t-footnote mt-1 break-words">{t.summary}</p>
                 </SoftCard>
               </Link>
             </FadeIn>

@@ -124,7 +124,7 @@ export default function ExportsScreen({
         </p>
       ) : null}
       {notice ? (
-        <p className="t-body mt-3" role="status" style={{ color: 'var(--success)' }}>
+        <p className="t-body mt-3 break-all" role="status" style={{ color: 'var(--success)' }}>
           {notice}
         </p>
       ) : null}

@@ -62,15 +62,15 @@ function ReviewedRow({
       />
       {/* Allergy flag below the row, not in trailing: the long chip plus
           the verdict chip overflowed/clipped at 375px (audit item 8). */}
-      <div className="px-12 pb-1">
+      <div className="px-4 min-[560px]:px-12 pb-1">
         <PetAllergyFlag petId={t.petId} />
       </div>
       {t.verdictNote ? (
-        <p className="t-footnote px-12 pb-2" style={{ color: 'var(--ink-soft)' }}>
+        <p className="t-footnote px-4 min-[560px]:px-12 pb-2" style={{ color: 'var(--ink-soft)' }}>
           {t.verdictNote}
         </p>
       ) : null}
-      <div className="px-12 pb-2">
+      <div className="px-4 min-[560px]:px-12 pb-2">
         <SecondaryButton compact label="Reopen this case" onClick={() => onReopen(t.id)} />
       </div>
     </div>
@@ -252,7 +252,7 @@ function TriageCard({
                 id={`urg-${t.id}`}
                 value={urgency}
                 onChange={(e) => setUrgency(e.target.value as Urgency)}
-                className="t-body px-3 py-2 outline-none"
+                className="t-body min-h-[44px] px-3 py-2 outline-none"
                 style={{ background: 'var(--field-bg)', borderRadius: 12 }}
                 aria-label="Override urgency level"
               >
@@ -369,15 +369,15 @@ export default function TriageScreen({
         escalate it to a booking or callback. Urgency is always shown as
         text, never color alone.
       </p>
-      <div className="flex items-center gap-2 pb-2">
-        <label className="t-footnote" htmlFor="reviewer" style={{ color: 'var(--ink-soft)' }}>
+      <div className="flex flex-wrap items-center gap-2 pb-2">
+        <label className="t-footnote shrink-0" htmlFor="reviewer" style={{ color: 'var(--ink-soft)' }}>
           Reviewing as
         </label>
         <select
           id="reviewer"
           value={reviewerId}
           onChange={(e) => setReviewerId(e.target.value)}
-          className="t-body px-3 py-2 outline-none"
+          className="t-body min-h-[44px] min-w-0 flex-1 px-3 py-2 outline-none min-[560px]:flex-none"
           style={{ background: 'var(--field-bg)', borderRadius: 12 }}
           aria-label="Staff member recording verdicts"
         >

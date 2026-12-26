@@ -53,7 +53,7 @@ export default function PatientsScreen({ pets: allPets }: { pets: Pet[] }) {
         </div>
       </FadeIn>
       {pets.length === 0 ? (
-        <p className="t-footnote pt-6 text-center">No patients match “{q.trim()}”.</p>
+        <p className="t-footnote break-words pt-6 text-center [overflow-wrap:anywhere]">No patients match “{q.trim()}”.</p>
       ) : null}
     </>
   );

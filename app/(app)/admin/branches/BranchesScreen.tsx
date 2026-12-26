@@ -99,7 +99,7 @@ function BranchCard({
                   id={`br-phone-${b.id}`}
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  className="t-body mt-1 w-full px-3 py-2 outline-none"
+                  className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
                   style={fieldBox}
                 />
               </div>
@@ -111,7 +111,7 @@ function BranchCard({
                   id={`br-hours-${b.id}`}
                   value={hours}
                   onChange={(e) => setHours(e.target.value)}
-                  className="t-body mt-1 w-full px-3 py-2 outline-none"
+                  className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
                   style={fieldBox}
                 />
               </div>

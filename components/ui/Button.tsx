@@ -19,7 +19,7 @@ function Base({ label, icon, onClick, kind, compact = false, disabled = false }:
   return (
     <button type="button" onClick={onClick} disabled={disabled || !onClick} className={cls} aria-label={label}>
       {icon ? <Icon name={icon} size={19} strokeWidth={2.2} /> : null}
-      <span>{label}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
     </button>
   );
 }

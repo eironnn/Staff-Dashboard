@@ -23,7 +23,7 @@ export function UrgencyBadge({ urgency }: { urgency: Urgency }) {
   const s = URGENCY_STYLE[urgency];
   return (
     <span
-      className="inline-flex items-center rounded-full border-2 bg-[var(--card)] px-3 py-1 text-[13px] font-semibold"
+      className="inline-flex max-w-full items-center rounded-full border-2 text-center leading-tight bg-[var(--card)] px-3 py-1 text-[13px] font-semibold"
       style={{ borderColor: s.border, color: s.color }}
     >
       {URGENCY_LABEL[urgency]} urgency
@@ -43,7 +43,7 @@ const APPT_TONE: Record<ApptStatus, string> = {
 
 export function ApptStatusBadge({ status }: { status: ApptStatus }) {
   return (
-    <span className="text-[15px] font-semibold" style={{ color: APPT_TONE[status] }}>
+    <span className="text-right text-[15px] font-semibold leading-tight" style={{ color: APPT_TONE[status] }}>
       {APPT_STATUS_LABEL[status]}
     </span>
   );
@@ -60,7 +60,7 @@ const ORDER_TONE: Record<OrderStatus, string> = {
 
 export function OrderStatusBadge({ status }: { status: OrderStatus }) {
   return (
-    <span className="text-[15px] font-semibold" style={{ color: ORDER_TONE[status] }}>
+    <span className="text-right text-[15px] font-semibold leading-tight" style={{ color: ORDER_TONE[status] }}>
       {ORDER_STATUS_LABEL[status]}
     </span>
   );

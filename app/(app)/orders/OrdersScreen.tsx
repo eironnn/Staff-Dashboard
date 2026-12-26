@@ -226,7 +226,7 @@ function OrderCard({
           </label>
           <div className="flex gap-2">
             <div
-              className="flex min-h-[48px] flex-1 items-center px-4"
+              className="flex min-h-[48px] min-w-0 flex-1 items-center px-4"
               style={{ background: 'var(--field-bg)', borderRadius: 14 }}
             >
               <input

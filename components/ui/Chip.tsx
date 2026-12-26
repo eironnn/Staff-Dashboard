@@ -16,7 +16,7 @@ export function Chip({
   return (
     <span className={`chip ${compact ? 'chip-compact' : ''} ${className}`}>
       {icon ? <Icon name={icon} size={compact ? 11 : 13} strokeWidth={2.2} /> : null}
-      <span>{label}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
     </span>
   );
 }
@@ -37,7 +37,7 @@ export function FilterPill({
       type="button"
       aria-pressed={selected}
       onClick={onSelect}
-      className="pressable inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold"
+      className="pressable inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[13px] font-semibold"
       style={
         selected
           ? { background: 'var(--terracotta-deep)', color: '#fff', border: '1px solid var(--terracotta-deep)' }

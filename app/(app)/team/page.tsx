@@ -33,7 +33,7 @@ export default async function TeamPage() {
               subtitle={`${ROLE_LABEL[s.role]} · ${s.contact}`}
               label={`${s.name}, ${ROLE_LABEL[s.role]}`}
               trailing={
-                <span className="t-footnote max-w-[140px] shrink-0 text-right">
+                <span className="t-footnote max-w-[104px] shrink-0 text-right min-[560px]:max-w-[140px]">
                   {availabilitySummary(s.id)}
                 </span>
               }

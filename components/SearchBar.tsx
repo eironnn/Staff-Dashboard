@@ -139,9 +139,9 @@ export default function SearchBar({
         </span>
       </div>
       {showPanel ? (
-        <div id={listId} role="listbox" aria-label="Search results" className="search-panel absolute inset-x-0 top-[calc(100%+6px)] z-[60] max-h-[60vh] overflow-y-auto p-1.5">
+        <div id={listId} role="listbox" aria-label="Search results" className="search-panel absolute inset-x-0 top-[calc(100%+6px)] z-[60] max-h-[60dvh] overflow-y-auto p-1.5">
           {flat.length === 0 ? (
-            <p className="px-3 py-3 text-[15px] font-medium" style={{ color: 'var(--ink)' }}>
+            <p className="break-words px-3 py-3 text-[15px] font-medium [overflow-wrap:anywhere]" style={{ color: 'var(--ink)' }}>
               No matches for &lsquo;{trimmed}&rsquo;. Try a pet, client,
               product, order number, or page name.
             </p>

@@ -197,7 +197,7 @@ function ProductCard({
 
   return (
     <SoftCard>
-      <div className="flex items-start gap-3">
+      <div className="flex flex-wrap items-start gap-3">
         <ProductPhoto
           photoUrl={productPhoto(p)}
           fallback={
@@ -206,13 +206,13 @@ function ProductCard({
             </span>
           }
         />
-        <div className="min-w-0 flex-1">
-          <p className="t-headline">{p.name}</p>
+        <div className="min-w-[140px] flex-1">
+          <p className="t-headline break-words">{p.name}</p>
           <p className="t-footnote mt-0.5">
             {PRODUCT_CATEGORY_LABEL[p.category] ?? p.category} · {peso(p.price)}
           </p>
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-1">
+        <div className="ml-auto flex shrink-0 flex-col items-end gap-1">
           <span className="t-headline">{out ? 'Out of stock' : `${p.stock} in stock`}</span>
           {out ? (
             <Chip label="Out of stock" compact />
@@ -245,12 +245,12 @@ function ProductCard({
               id={`editp-name-${p.id}`}
               value={editName}
               onChange={(e) => setEditName(e.target.value)}
-              className="t-body mt-1 w-full px-3 py-2 outline-none"
+              className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
               style={fieldBox}
             />
           </div>
-          <div className="flex gap-3">
-            <div className="min-w-0 flex-1">
+          <div className="grid grid-cols-2 gap-3 min-[560px]:grid-cols-3">
+            <div className="col-span-2 min-w-0 min-[560px]:col-span-1">
               <label className="t-footnote" htmlFor={`editp-cat-${p.id}`}>
                 Category
               </label>
@@ -258,7 +258,7 @@ function ProductCard({
                 id={`editp-cat-${p.id}`}
                 value={editCategory}
                 onChange={(e) => setEditCategory(e.target.value)}
-                className="t-body mt-1 w-full px-3 py-2 outline-none"
+                className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
                 style={fieldBox}
               >
                 {[...new Set([...PRODUCT_CATEGORIES, p.category])].map((c) => (
@@ -277,7 +277,7 @@ function ProductCard({
                 inputMode="decimal"
                 value={editPrice}
                 onChange={(e) => setEditPrice(e.target.value)}
-                className="t-body mt-1 w-full px-3 py-2 outline-none"
+                className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
                 style={fieldBox}
               />
             </div>
@@ -290,7 +290,7 @@ function ProductCard({
                 inputMode="numeric"
                 value={editStock}
                 onChange={(e) => setEditStock(e.target.value)}
-                className="t-body mt-1 w-full px-3 py-2 outline-none"
+                className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
                 style={fieldBox}
               />
             </div>
@@ -337,7 +337,7 @@ function ProductCard({
                   id={`sign-${p.id}`}
                   value={staffId}
                   onChange={(e) => setStaffId(e.target.value)}
-                  className="t-body min-w-0 flex-1 px-3 py-2 outline-none"
+                  className="t-body min-h-[44px] min-w-0 flex-1 px-3 py-2 outline-none"
                   style={fieldBox}
                 >
                   {staff
@@ -441,12 +441,12 @@ function AddProductForm({ onAdded }: { onAdded: (p: Product, b?: ProductBatch) =
             id="addp-name"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="t-body mt-1 w-full px-3 py-2 outline-none"
+            className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
             style={fieldBox}
           />
         </div>
-        <div className="flex gap-3">
-          <div className="min-w-0 flex-1">
+        <div className="grid grid-cols-2 gap-3 min-[560px]:grid-cols-3">
+          <div className="col-span-2 min-w-0 min-[560px]:col-span-1">
             <label className="t-footnote" htmlFor="addp-need">
               Category
             </label>
@@ -454,7 +454,7 @@ function AddProductForm({ onAdded }: { onAdded: (p: Product, b?: ProductBatch) =
               id="addp-need"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="t-body mt-1 w-full px-3 py-2 outline-none"
+              className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
               style={fieldBox}
             >
               {PRODUCT_CATEGORIES.map((c) => (
@@ -473,7 +473,7 @@ function AddProductForm({ onAdded }: { onAdded: (p: Product, b?: ProductBatch) =
               inputMode="decimal"
               value={price}
               onChange={(e) => setPrice(e.target.value)}
-              className="t-body mt-1 w-full px-3 py-2 outline-none"
+              className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
               style={fieldBox}
             />
           </div>
@@ -486,7 +486,7 @@ function AddProductForm({ onAdded }: { onAdded: (p: Product, b?: ProductBatch) =
               inputMode="numeric"
               value={stock}
               onChange={(e) => setStock(e.target.value)}
-              className="t-body mt-1 w-full px-3 py-2 outline-none"
+              className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
               style={fieldBox}
             />
           </div>
@@ -500,7 +500,7 @@ function AddProductForm({ onAdded }: { onAdded: (p: Product, b?: ProductBatch) =
             type="date"
             value={expiry}
             onChange={(e) => setExpiry(e.target.value)}
-            className="t-body mt-1 w-full px-3 py-2 outline-none"
+            className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
             style={fieldBox}
           />
           <p className="t-footnote mt-1" style={{ color: 'var(--ink-soft)' }}>
@@ -531,7 +531,7 @@ function ExpiryRow({ batch, product }: { batch: ProductBatch; product?: Product 
       subtitle={`Expires ${formatDate(batch.expiry)} · ${batch.qty} units`}
       label={`Batch ${batch.batchCode} of ${product?.name ?? 'unknown product'}: ${EXPIRY_STATUS_LABEL[status]}`}
       trailing={
-        <span className="t-footnote-emph shrink-0" style={{ color: EXPIRY_TONE[status] }}>
+        <span className="t-footnote-emph shrink-0 text-right" style={{ color: EXPIRY_TONE[status] }}>
           {status === 'expiring'
             ? `${EXPIRY_STATUS_LABEL[status]} (${days}d)`
             : EXPIRY_STATUS_LABEL[status]}
@@ -726,7 +726,7 @@ function NewPurchaseOrderForm({
             id="npo-supplier"
             value={supplierId}
             onChange={(e) => setSupplierId(e.target.value)}
-            className="t-body mt-1 w-full px-3 py-2 outline-none"
+            className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
             style={fieldBox}
           >
             {suppliers.map((s) => (
@@ -737,8 +737,8 @@ function NewPurchaseOrderForm({
           </select>
         </div>
         {lines.map((l) => (
-          <div key={l.key} className="flex items-end gap-2">
-            <div className="min-w-0 flex-[2]">
+          <div key={l.key} className="flex flex-wrap items-end gap-2">
+            <div className="min-w-[160px] flex-[2]">
               <label className="t-footnote" htmlFor={`npo-prod-${l.key}`}>
                 Product
               </label>
@@ -746,7 +746,7 @@ function NewPurchaseOrderForm({
                 id={`npo-prod-${l.key}`}
                 value={l.productId}
                 onChange={(e) => patchLine(l.key, { productId: e.target.value })}
-                className="t-body mt-1 w-full px-3 py-2 outline-none"
+                className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
                 style={fieldBox}
               >
                 {products.map((p) => (
@@ -756,7 +756,7 @@ function NewPurchaseOrderForm({
                 ))}
               </select>
             </div>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-[72px] flex-1">
               <label className="t-footnote" htmlFor={`npo-qty-${l.key}`}>
                 Qty
               </label>
@@ -765,11 +765,11 @@ function NewPurchaseOrderForm({
                 inputMode="numeric"
                 value={l.qty}
                 onChange={(e) => patchLine(l.key, { qty: e.target.value })}
-                className="t-body mt-1 w-full px-3 py-2 outline-none"
+                className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
                 style={fieldBox}
               />
             </div>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-[72px] flex-1">
               <label className="t-footnote" htmlFor={`npo-price-${l.key}`}>
                 Unit ₱
               </label>
@@ -778,7 +778,7 @@ function NewPurchaseOrderForm({
                 inputMode="decimal"
                 value={l.unitPrice}
                 onChange={(e) => patchLine(l.key, { unitPrice: e.target.value })}
-                className="t-body mt-1 w-full px-3 py-2 outline-none"
+                className="t-body min-h-[44px] mt-1 w-full px-3 py-2 outline-none"
                 style={fieldBox}
               />
             </div>
@@ -937,7 +937,7 @@ export default function InventoryScreen({
         </p>
       ) : null}
       <div
-        className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1"
+        className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none]"
         role="group"
         aria-label="Filter products by category"
       >
@@ -1025,7 +1025,7 @@ export default function InventoryScreen({
             <p className="t-footnote mt-0.5">
               {s.contact} · {s.phone}
             </p>
-            <p className="t-footnote" style={{ color: 'var(--ink-soft)' }}>
+            <p className="t-footnote break-all" style={{ color: 'var(--ink-soft)' }}>
               {s.email}
             </p>
             <div className="mt-2 flex flex-wrap gap-1.5">

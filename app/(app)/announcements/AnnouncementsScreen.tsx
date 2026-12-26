@@ -123,11 +123,11 @@ function AnnouncementRow({
         label={`Announcement: ${a.title}`}
         trailing={<AnnouncementStatusBadge status={a.status} />}
       />
-      <p className="t-body px-12 pb-1 pt-0.5" style={{ color: 'var(--ink-soft)' }}>
+      <p className="t-body break-words px-4 min-[560px]:px-12 pb-1 pt-0.5" style={{ color: 'var(--ink-soft)' }}>
         {a.body}
       </p>
       {a.status !== 'sent' ? (
-        <div className="flex flex-wrap gap-2 px-12 pb-2">
+        <div className="flex flex-wrap gap-2 px-4 min-[560px]:px-12 pb-2">
           <PrimaryButton
             compact
             label="Send now"
@@ -164,7 +164,7 @@ function AnnouncementRow({
           role="alertdialog"
           aria-label={`${confirm === 'send' ? 'Send' : confirm === 'schedule' ? 'Schedule' : 'Delete'} announcement: ${a.title}`}
         >
-          <p className="t-headline">
+          <p className="t-headline break-words">
             {confirm === 'send'
               ? `Send \u201C${a.title}\u201D now?`
               : confirm === 'schedule'
@@ -211,7 +211,7 @@ function AnnouncementRow({
         </div>
       ) : null}
       {error && !confirm ? (
-        <p role="alert" className="t-footnote px-12 pb-2 font-semibold" style={{ color: 'var(--destructive)' }}>
+        <p role="alert" className="t-footnote px-4 min-[560px]:px-12 pb-2 font-semibold" style={{ color: 'var(--destructive)' }}>
           {error}
         </p>
       ) : null}
