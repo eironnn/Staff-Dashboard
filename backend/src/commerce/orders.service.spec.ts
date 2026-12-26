@@ -22,6 +22,7 @@ function order(overrides: Record<string, unknown> = {}) {
     pickupCode: 'PC-4820', method: 'GCash', previousStatus: null,
     cancelPreviousStatus: null, cancelRestocked: false, cancelRefundId: null,
     clientId: null, clientName: null, paidAt: null,
+    promoCode: null, discountCentavos: 0, totalCentavos: null,
     createdAt: new Date(), updatedAt: new Date(),
     lines: [
       { id: 'ol1', orderId: 'o1', productId: 'pr3', qty: 2, unitPriceCentavos: 32000 },
@@ -41,7 +42,9 @@ function makeService() {
         Promise.resolve(order({
           id: 'o-new', status: data.status, pickupCode: data.pickupCode,
           method: data.method, clientId: data.clientId,
-          clientName: data.clientName,
+          clientName: data.clientName, promoCode: data.promoCode,
+          discountCentavos: data.discountCentavos,
+          totalCentavos: data.totalCentavos,
           lines: data.lines.create.map((l: object, i: number) => ({
             id: `ol-new-${i}`, orderId: 'o-new', ...l,
           })),
@@ -77,6 +80,16 @@ function makeService() {
       create: jest.fn().mockImplementation(({ data }) =>
         Promise.resolve({ id: 'rf-o1-1', at: new Date(), ...data })),
       findUnique: jest.fn(),
+      delete: jest.fn().mockResolvedValue({}),
+    },
+    promoCode: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
+    promoRedemption: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockImplementation(({ data }) =>
+        Promise.resolve({ id: 'red1', ...data })),
       delete: jest.fn().mockResolvedValue({}),
     },
     auditEntry: { create: jest.fn().mockResolvedValue({}) },
@@ -376,5 +389,95 @@ describe('order cancel/refund (admin only)', () => {
     expect(r.refund).toBeNull();
     expect(r.order.status).toBe('CANCELLED');
     expect(prisma.refund.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('Slice C: promo redemption on order create', () => {
+  const promoRow = {
+    id: 'promo9', code: 'SAVE10', label: '10% off', detail: '',
+    active: true, sortOrder: 9, discountType: 'PERCENT',
+    discountValue: 10, serviceId: null, oncePerPet: false,
+    usageLimit: null, remainingUses: null, expiresAt: null,
+  };
+
+  it('stores discount + applied total; totals/refund use the payable amount', async () => {
+    const { service, prisma, audit } = makeService();
+    prisma.promoCode.findUnique.mockResolvedValue(promoRow);
+    const { order: created } = await service.create(staffGroomer, {
+      clientId: 'c1',
+      lines: [{ productId: 'pr3', qty: 1 }],
+      promoCode: 'save10',
+    });
+    // ₱320.00 - 10% = ₱288.00 payable, exact centavos.
+    expect(created).toMatchObject({
+      promoCode: 'SAVE10', discountCentavos: 3200,
+      subtotalCentavos: 32000, totalCentavos: 28800, total: 288,
+    });
+    expect(prisma.promoRedemption.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        code: 'SAVE10', orderId: 'o-new', clientId: 'c1',
+        discountCentavos: 3200, totalAfterCentavos: 28800,
+      }),
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        detail: expect.stringContaining('Promo SAVE10 redeemed'),
+      }),
+      expect.anything(),
+    );
+
+    // Cancel refunds the payable amount, not the subtotal.
+    prisma.order.findUnique.mockResolvedValue(
+      order({
+        status: 'PAID', promoCode: 'SAVE10', discountCentavos: 3200,
+        totalCentavos: 28800,
+        lines: [
+          { id: 'ol1', orderId: 'o1', productId: 'pr3', qty: 1, unitPriceCentavos: 32000 },
+        ],
+      }),
+    );
+    const cancelled = await service.cancel(admin, 'o1');
+    expect(cancelled.refund).toMatchObject({ amountCentavos: 28800 });
+  });
+
+  it('an invalid or used-up code rejects the whole order', async () => {
+    const { service, prisma } = makeService();
+    prisma.promoCode.findUnique.mockResolvedValue(null);
+    await expect(
+      service.create(staffGroomer, {
+        lines: [{ productId: 'pr3', qty: 1 }], promoCode: 'NOPE',
+      }),
+    ).rejects.toThrow(/isn't valid/);
+    expect(prisma.order.create).not.toHaveBeenCalled();
+
+    prisma.promoCode.findUnique.mockResolvedValue({
+      ...promoRow, usageLimit: 1, remainingUses: 0,
+    });
+    prisma.promoCode.updateMany.mockResolvedValue({ count: 0 });
+    await expect(
+      service.create(staffGroomer, {
+        lines: [{ productId: 'pr3', qty: 1 }], promoCode: 'SAVE10',
+      }),
+    ).rejects.toThrow(/used up/);
+    expect(prisma.order.create).not.toHaveBeenCalled();
+  });
+
+  it('delete-undo of a promo order releases the redemption', async () => {
+    const { service, prisma } = makeService();
+    prisma.order.findUnique.mockResolvedValue(
+      order({ status: 'PENDING_PAYMENT', promoCode: 'SAVE10' }),
+    );
+    prisma.promoRedemption.findFirst.mockResolvedValue({
+      id: 'red1', promoCodeId: 'promo9', orderId: 'o1',
+    });
+    await service.deleteOrder(staffGroomer, 'o1');
+    expect(prisma.promoRedemption.delete).toHaveBeenCalledWith({
+      where: { id: 'red1' },
+    });
+    expect(prisma.promoCode.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { remainingUses: { increment: 1 } },
+      }),
+    );
   });
 });

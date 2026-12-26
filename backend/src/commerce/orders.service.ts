@@ -12,6 +12,9 @@ import {
 } from '../comms/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { randomInt } from 'crypto';
+import {
+  claimPromo, recordRedemption, releasePromo,
+} from '../services/promo';
 import { centavosToPesos } from './money';
 import type { CreateOrderDto } from './dto';
 
@@ -46,6 +49,20 @@ interface StockTx {
 }
 
 const ORDER_INCLUDE = { lines: true } as const;
+
+/** Payable total: stored applied total when present (Slice C promo),
+ *  else line subtotal minus any stored discount. */
+export function payableCentavos(order: {
+  lines: { qty: number; unitPriceCentavos: number }[];
+  discountCentavos?: number | null;
+  totalCentavos?: number | null;
+}): number {
+  if (typeof order.totalCentavos === 'number') return order.totalCentavos;
+  const subtotal = order.lines.reduce(
+    (sum, l) => sum + l.qty * l.unitPriceCentavos, 0,
+  );
+  return Math.max(0, subtotal - (order.discountCentavos ?? 0));
+}
 
 /** Payment method allowlist: frontend label keyed by accepted input. */
 const PAYMENT_METHOD_LABEL: Record<string, string> = {
@@ -151,7 +168,17 @@ export class OrdersService {
       lines.push({ productId, qty, unitPriceCentavos: product.priceCentavos });
     }
     const pickupCode = await this.newPickupCode();
+    const subtotalCentavos = lines.reduce(
+      (sum, l) => sum + l.qty * l.unitPriceCentavos, 0,
+    );
     const order = await this.prisma.$transaction(async (tx) => {
+      // Promo claim inside the creation transaction (race-safe limit;
+      // invalid/used-up code rejects the whole order). Exact centavo
+      // discount — orders are not whole-peso constrained.
+      const claim = await claimPromo(tx, {
+        code: dto.promoCode,
+        totalCentavos: subtotalCentavos,
+      });
       const created = await tx.order.create({
         data: {
           status: 'PENDING_PAYMENT',
@@ -159,10 +186,21 @@ export class OrdersService {
           method: 'Cash',
           clientId: client?.id ?? null,
           clientName: client?.name ?? null,
+          promoCode: claim?.code ?? null,
+          discountCentavos: claim?.discountCentavos ?? 0,
+          totalCentavos: claim
+            ? claim.totalAfterCentavos
+            : subtotalCentavos,
           lines: { create: lines },
         },
         include: ORDER_INCLUDE,
       });
+      if (claim) {
+        await recordRedemption(tx, claim, {
+          orderId: created.id,
+          clientId: client?.id ?? null,
+        });
+      }
       await this.audit.record(
         {
           actorId: actor.id,
@@ -171,7 +209,10 @@ export class OrdersService {
           target: created.id,
           detail:
             `Order ${created.id} (${pickupCode}) created by ${actor.name}` +
-            `${client ? ` for ${client.name}` : ''}; awaiting payment.`,
+            `${client ? ` for ${client.name}` : ''}; awaiting payment.` +
+            (claim
+              ? ` Promo ${claim.code} redeemed: ${claim.discountCentavos} centavos off, payable ${claim.totalAfterCentavos} centavos.`
+              : ''),
         },
         tx,
       );
@@ -213,9 +254,7 @@ export class OrdersService {
         `Order ${id} cannot take payment from ${order.status}`,
       );
     }
-    const totalCentavos = order.lines.reduce(
-      (sum, l) => sum + l.qty * l.unitPriceCentavos, 0,
-    );
+    const totalCentavos = payableCentavos(order);
     const updated = await this.prisma.$transaction(async (tx) => {
       const row = await tx.order.update({
         where: { id },
@@ -318,6 +357,8 @@ export class OrdersService {
       );
     }
     await this.prisma.$transaction(async (tx) => {
+      // Undo of create releases any promo use back to the code.
+      const released = await releasePromo(tx, { orderId: id });
       await tx.order.delete({ where: { id } });
       await this.audit.record(
         {
@@ -325,7 +366,11 @@ export class OrdersService {
           actorName: actor.name,
           action: 'Deleted order',
           target: id,
-          detail: `Unpaid order ${id} deleted by ${actor.name} (undo of create).`,
+          detail:
+            `Unpaid order ${id} deleted by ${actor.name} (undo of create).` +
+            (released && order.promoCode
+              ? ` Promo ${order.promoCode} use released.`
+              : ''),
         },
         tx,
       );
@@ -497,10 +542,9 @@ export class OrdersService {
         `Order ${id} cannot be cancelled from ${order.status}`,
       );
     }
-    const amountCentavos = order.lines.reduce(
-      (sum, l) => sum + l.qty * l.unitPriceCentavos,
-      0,
-    );
+    // Refund the amount actually payable (promo discount honored);
+    // the promo use stays consumed on cancel.
+    const amountCentavos = payableCentavos(order);
     const wasPickedUp = order.status === 'PICKED_UP';
     // An unpaid order was never charged, so cancelling it posts no
     // refund — only paid orders refund.
@@ -819,16 +863,19 @@ export class OrdersService {
   }
 
   private mapOrder(order: OrderRow) {
-    const totalCentavos = order.lines.reduce(
+    const subtotalCentavos = order.lines.reduce(
       (sum, l) => sum + l.qty * l.unitPriceCentavos,
       0,
     );
+    const totalCentavos = payableCentavos(order);
     return {
       ...order,
       lines: order.lines.map((l) => ({
         ...l,
         unitPrice: centavosToPesos(l.unitPriceCentavos),
       })),
+      subtotalCentavos,
+      discountCentavos: order.discountCentavos ?? 0,
       totalCentavos,
       total: centavosToPesos(totalCentavos),
     };

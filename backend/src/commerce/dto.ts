@@ -225,6 +225,12 @@ export class CreateOrderDto {
   @MaxLength(64)
   clientId?: string;
 
+  /** Optional promo code; discount computed server-side (Slice C). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  promoCode?: string;
+
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(50)

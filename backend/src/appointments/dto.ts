@@ -63,6 +63,12 @@ export class CreateAppointmentDto {
   @IsOptional()
   @IsObject()
   groomingIntake?: Record<string, unknown>;
+
+  /** Optional promo code; discount computed server-side (Slice C). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  promoCode?: string;
 }
 
 export class RescheduleDto {

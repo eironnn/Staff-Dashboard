@@ -18,6 +18,7 @@ import type { AuthenticatedUser } from '../auth/authenticated-user';
 import { NotificationsService } from '../comms/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { serviceKindForRole, wholePesosPrice } from '../services/catalog';
+import { claimPromo, recordRedemption, releasePromo } from '../services/promo';
 import type {
   CreateAppointmentDto,
   CreateRecurringRuleDto,
@@ -122,33 +123,66 @@ export class AppointmentsService {
     const staff = await this.assertAssignableStaff(dto.staffId, serviceKind);
     const start = new Date(dto.start);
     await this.assertNoConflict(dto.staffId, start, service.durationMinutes);
-    const created = await this.prisma.appointment.create({
-      data: {
-        petId: dto.petId,
+    // Promo claim + booking + redemption + audit in one transaction:
+    // an invalid/used-up code rejects the whole creation (never a
+    // silent full-price booking), and the conditional decrement makes
+    // the usage limit race-safe. Discount floors to whole pesos.
+    const created = await this.prisma.$transaction(async (tx) => {
+      const claim = await claimPromo(tx, {
+        code: dto.promoCode,
+        totalCentavos: service.priceCentavos,
+        wholePesos: true,
         serviceId: service.id,
-        serviceName: service.name,
-        serviceKind,
-        staffId: dto.staffId,
-        start,
-        durationMinutes: service.durationMinutes,
-        status: 'REQUEST_PENDING',
-        price,
-        sickPet: dto.sickPet ?? false,
-        triageSummary: dto.triageSummary ?? null,
-        notes: dto.notes?.trim() || null,
-        groomingIntake: (dto.groomingIntake ?? undefined) as never,
-      },
-      include: {
-        pet: { select: { id: true, name: true, petCode: true } },
-        staff: { select: { id: true, name: true, role: true } },
-      },
-    });
-    await this.audit.record({
-      actorId: actor.id,
-      actorName: actor.name,
-      action: 'Created booking request',
-      target: `${service.name} · ${created.id}`,
-      detail: `Booking request ${created.id} for ${pet.name} with ${staff.name} created by ${actor.name}.`,
+        petId: pet.id,
+      });
+      const payable = claim
+        ? claim.totalAfterCentavos / 100
+        : price;
+      const row = await tx.appointment.create({
+        data: {
+          petId: dto.petId,
+          serviceId: service.id,
+          serviceName: service.name,
+          serviceKind,
+          staffId: dto.staffId,
+          start,
+          durationMinutes: service.durationMinutes,
+          status: 'REQUEST_PENDING',
+          price: payable,
+          promoCode: claim?.code ?? null,
+          discountCentavos: claim?.discountCentavos ?? 0,
+          sickPet: dto.sickPet ?? false,
+          triageSummary: dto.triageSummary ?? null,
+          notes: dto.notes?.trim() || null,
+          groomingIntake: (dto.groomingIntake ?? undefined) as never,
+        },
+        include: {
+          pet: { select: { id: true, name: true, petCode: true } },
+          staff: { select: { id: true, name: true, role: true } },
+        },
+      });
+      if (claim) {
+        await recordRedemption(tx, claim, {
+          appointmentId: row.id,
+          clientId: pet.ownerId,
+          petId: pet.id,
+        });
+      }
+      await this.audit.record(
+        {
+          actorId: actor.id,
+          actorName: actor.name,
+          action: 'Created booking request',
+          target: `${service.name} · ${row.id}`,
+          detail:
+            `Booking request ${row.id} for ${pet.name} with ${staff.name} created by ${actor.name}.` +
+            (claim
+              ? ` Promo ${claim.code} redeemed: ${claim.discountCentavos} centavos off, payable ${payable} pesos.`
+              : ''),
+        },
+        tx,
+      );
+      return row;
     });
     await this.notifyNeedsDecision(actor.id, created, pet.name);
     return created;
@@ -171,13 +205,24 @@ export class AppointmentsService {
         `Only a pending booking request can be deleted (${id} is ${appt.status}).`,
       );
     }
-    await this.prisma.appointment.delete({ where: { id } });
-    await this.audit.record({
-      actorId: actor.id,
-      actorName: actor.name,
-      action: 'Deleted booking request',
-      target: `${appt.serviceName} · ${appt.id}`,
-      detail: `Pending booking request ${appt.id} deleted by ${actor.name}.`,
+    await this.prisma.$transaction(async (tx) => {
+      // Undo of create releases any promo use back to the code.
+      const released = await releasePromo(tx, { appointmentId: id });
+      await tx.appointment.delete({ where: { id } });
+      await this.audit.record(
+        {
+          actorId: actor.id,
+          actorName: actor.name,
+          action: 'Deleted booking request',
+          target: `${appt.serviceName} · ${appt.id}`,
+          detail:
+            `Pending booking request ${appt.id} deleted by ${actor.name}.` +
+            (released && appt.promoCode
+              ? ` Promo ${appt.promoCode} use released.`
+              : ''),
+        },
+        tx,
+      );
     });
     await this.notifications.retractSafe({
       dedupeKey: `booking:needs-decision:${appt.id}`,

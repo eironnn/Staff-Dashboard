@@ -91,6 +91,16 @@ function makePrisma() {
         Promise.resolve({ id: 'inv1', ...data })),
       delete: jest.fn().mockResolvedValue({}),
     },
+    promoCode: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
+    promoRedemption: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockImplementation(({ data }) =>
+        Promise.resolve({ id: 'red1', ...data })),
+      delete: jest.fn().mockResolvedValue({}),
+    },
   };
   return {
     ...prisma,
@@ -612,6 +622,70 @@ describe('Slice B: client counters', () => {
     );
     await expect(service.undoNoShow(doctor, 'a1')).rejects.toThrow(
       'not marked no-show',
+    );
+  });
+});
+
+describe('Slice C: promo redemption on booking create', () => {
+  const promoRow = {
+    id: 'promo1', code: 'PAWELCOME10', label: '10% off', detail: '',
+    active: true, sortOrder: 1, discountType: 'PERCENT',
+    discountValue: 10, serviceId: null, oncePerPet: true,
+    usageLimit: null, remainingUses: null, expiresAt: null,
+  };
+
+  it('applies the server-computed discount and records the redemption', async () => {
+    const { service, prisma, audit } = makeService();
+    prisma.user.findUnique.mockResolvedValue({ id: 'doc1', name: 'Dr. Rafael Alvarez', status: 'ACTIVE', clinicalRole: 'VET' });
+    prisma.promoCode.findUnique.mockResolvedValue(promoRow);
+    const result = await service.create(admin, {
+      ...createDto, promoCode: 'pawelcome10',
+    });
+    // ₱850 catalog - 10% = ₱765 payable, whole pesos.
+    expect(result).toMatchObject({
+      price: 765, promoCode: 'PAWELCOME10', discountCentavos: 8500,
+    });
+    expect(prisma.promoRedemption.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        code: 'PAWELCOME10', appointmentId: 'new1', petId: 'p1',
+        discountCentavos: 8500, totalBeforeCentavos: 85000,
+        totalAfterCentavos: 76500,
+      }),
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        detail: expect.stringContaining('Promo PAWELCOME10 redeemed'),
+      }),
+      expect.anything(),
+    );
+  });
+
+  it('an invalid code rejects the whole booking (no silent full price)', async () => {
+    const { service, prisma } = makeService();
+    prisma.user.findUnique.mockResolvedValue({ id: 'doc1', name: 'Dr. Rafael Alvarez', status: 'ACTIVE', clinicalRole: 'VET' });
+    prisma.promoCode.findUnique.mockResolvedValue(null);
+    await expect(
+      service.create(admin, { ...createDto, promoCode: 'NOPE' }),
+    ).rejects.toThrow(/isn't valid/);
+    expect(prisma.appointment.create).not.toHaveBeenCalled();
+  });
+
+  it('delete-undo of a promo booking releases the redemption', async () => {
+    const { service, prisma } = makeService();
+    prisma.appointment.findUnique.mockResolvedValue(
+      appt({ promoCode: 'PAWELCOME10', discountCentavos: 8500, price: 765 }),
+    );
+    prisma.promoRedemption.findFirst.mockResolvedValue({
+      id: 'red1', promoCodeId: 'promo1', appointmentId: 'a1',
+    });
+    await service.deletePending(admin, 'a1');
+    expect(prisma.promoRedemption.delete).toHaveBeenCalledWith({
+      where: { id: 'red1' },
+    });
+    expect(prisma.promoCode.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { remainingUses: { increment: 1 } },
+      }),
     );
   });
 });

@@ -199,9 +199,10 @@ export class BillingService {
   }
 
   /**
-   * Promo codes for the billing page (display/copy only — no redemption
-   * exists in the frontend, so none is implemented here). Active only,
-   * catalog order. Billing capability, like the rest of this service.
+   * Promo codes for the billing page. Active only, catalog order.
+   * Redemption happens at booking/order creation (services/promo.ts);
+   * this list exposes the discount terms for display. Billing
+   * capability, like the rest of this service.
    */
   async listPromoCodes(actor: AuthenticatedUser) {
     await this.assertBilling(actor);
@@ -210,7 +211,9 @@ export class BillingService {
       orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
       select: {
         id: true, code: true, label: true, detail: true,
-        active: true, sortOrder: true,
+        active: true, sortOrder: true, discountType: true,
+        discountValue: true, serviceId: true, oncePerPet: true,
+        usageLimit: true, remainingUses: true, expiresAt: true,
       },
     });
   }
