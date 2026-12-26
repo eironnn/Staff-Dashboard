@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 
 export const metadata: Metadata = {
   title: 'Privacy Policy · CarePaws Staff Dashboard',
@@ -64,7 +65,7 @@ export default function PrivacyPage() {
             within a reasonable period.
           </p>
           <p>
-            <a href="/login">Back to sign in</a> · <a href="/terms">Terms of Use</a>
+            <Link href="/login">Back to sign in</Link> · <Link href="/terms">Terms of Use</Link>
           </p>
         </div>
       </article>

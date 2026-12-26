@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 
 export const metadata: Metadata = {
   title: 'Page not found · CarePaws Staff Dashboard',
@@ -16,12 +17,12 @@ export default function NotFound() {
           link, or head back to your workspace.
         </p>
         <p style={{ marginTop: 17 }}>
-          <a className="btn-primary" href="/" style={{ display: 'inline-flex', padding: '0 18px', minHeight: 45, alignItems: 'center', borderRadius: 12, textDecoration: 'none', fontWeight: 800 }}>
+          <Link className="btn-primary" href="/" style={{ display: 'inline-flex', padding: '0 18px', minHeight: 45, alignItems: 'center', borderRadius: 12, textDecoration: 'none', fontWeight: 800 }}>
             Open workspace
-          </a>
+          </Link>
         </p>
         <p className="login-hint">
-          <a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Use</a>
+          <Link href="/privacy">Privacy Policy</Link> · <Link href="/terms">Terms of Use</Link>
         </p>
       </section>
     </main>

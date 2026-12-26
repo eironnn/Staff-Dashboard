@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 
 export const metadata: Metadata = {
   title: 'Terms of Use · CarePaws Staff Dashboard',
@@ -48,7 +49,7 @@ export default function TermsPage() {
             through the clinic&apos;s usual backup process.
           </p>
           <p>
-            <a href="/login">Back to sign in</a> · <a href="/privacy">Privacy Policy</a>
+            <Link href="/login">Back to sign in</Link> · <Link href="/privacy">Privacy Policy</Link>
           </p>
         </div>
       </article>

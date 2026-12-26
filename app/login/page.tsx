@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { LoginForm } from './login-form';
 
 // /login — real credential sign-in (Module 7) in the HTML .login-screen
@@ -39,7 +40,7 @@ export default function LoginPage() {
             tools assigned to your role.
           </p>
           <p className="login-hint">
-            <a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Use</a>
+            <Link href="/privacy">Privacy Policy</Link> · <Link href="/terms">Terms of Use</Link>
           </p>
         </div>
       </section>
