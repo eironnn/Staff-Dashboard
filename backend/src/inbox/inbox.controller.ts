@@ -1,10 +1,12 @@
 import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import type { Thread, ThreadMessage } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { RequireCapability } from '../auth/decorators/capability.decorator';
 import {
   AssignThreadDto,
+  CreateThreadDto,
   RestoreAssignmentDto,
   RestoreReplyDto,
   SendReplyDto,
@@ -24,6 +26,25 @@ export class InboxController {
   @Get()
   list(): Promise<unknown[]> {
     return this.inbox.list();
+  }
+
+  /** Staff start a thread to a client (Slice B); throttled creation. */
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Post()
+  createThread(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() dto: CreateThreadDto,
+  ): Promise<unknown> {
+    return this.inbox.createThread(actor, dto);
+  }
+
+  /** Undo of create: only an unanswered opening message deletes. */
+  @Delete(':id')
+  deleteThread(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id') id: string,
+  ): Promise<{ ok: true }> {
+    return this.inbox.deleteThread(actor, id);
   }
 
   @RequireCapability('teamManage')

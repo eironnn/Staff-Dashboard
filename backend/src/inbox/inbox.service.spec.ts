@@ -50,18 +50,29 @@ function makeService() {
     thread: {
       findUnique: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),
+      create: jest.fn().mockImplementation(({ data }) =>
+        Promise.resolve({ id: 'th-new', badge: null, createdAt: new Date(), ...data })),
+      delete: jest.fn().mockResolvedValue({}),
       update: jest.fn().mockImplementation(({ where, data }) =>
         Promise.resolve({ ...thread(), id: where.id, ...data })),
     },
     threadMessage: {
       findUnique: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
       count: jest.fn().mockResolvedValue(2),
       create: jest.fn().mockImplementation(({ data }) =>
         Promise.resolve({ id: data.id ?? 'm-new', at: new Date(), ...data })),
       delete: jest.fn().mockResolvedValue({}),
     },
     user: { findUnique: jest.fn() },
-    pet: { findUnique: jest.fn().mockResolvedValue({ id: 'p1' }) },
+    pet: { findUnique: jest.fn().mockResolvedValue({ id: 'p1', name: 'Biscuit', ownerId: 'o1' }) },
+    client: {
+      findUnique: jest.fn().mockResolvedValue({ id: 'o1', name: 'Maria Santos' }),
+    },
+  };
+  const withTx = {
+    ...prisma,
+    $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(prisma)),
   };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const notifications = () => ({
@@ -73,7 +84,7 @@ function makeService() {
     checkStockCrossingSafe: jest.fn().mockResolvedValue(undefined),
   });
   return {
-    service: new InboxService(prisma as never, audit as never, notifications() as never),
+    service: new InboxService(withTx as never, audit as never, notifications() as never),
     prisma, audit,
   };
 }
@@ -239,6 +250,90 @@ describe('inbox', () => {
     expect(result).toHaveLength(1);
     expect(prisma.thread.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { assigneeId: 'staff1' } }),
+    );
+  });
+});
+
+describe('Slice B: staff-started threads', () => {
+  it('creates a thread to a client with opening staff message and assignee', async () => {
+    const { service, prisma, audit } = makeService();
+    prisma.thread.findUnique.mockResolvedValue({
+      id: 'th-new', title: 'Lab results', subtitle: 'Maria Santos · Biscuit',
+      badge: null, unread: false, petId: 'p1', clientId: 'o1', assigneeId: 'doc1',
+      createdAt: new Date(), updatedAt: new Date(),
+      messages: [message({ id: 'm-new', threadId: 'th-new', author: 'VET', authorUserId: 'doc1', sentByMe: false, text: 'Results are ready.' })],
+    });
+    const result = (await service.createThread(doctor, {
+      clientId: 'o1', petId: 'p1',
+      subject: ' Lab results ', message: ' Results are ready. ',
+    })) as Record<string, unknown>;
+    expect(prisma.thread.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        title: 'Lab results',
+        subtitle: 'Maria Santos · Biscuit',
+        clientId: 'o1',
+        petId: 'p1',
+        assigneeId: 'doc1',
+        unread: false,
+      }),
+    });
+    expect(prisma.threadMessage.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        author: 'VET', authorUserId: 'doc1', sentByMe: false,
+        text: 'Results are ready.',
+      }),
+    });
+    expect(result.id).toBe('th-new');
+    expect(audit.record).toHaveBeenCalled();
+  });
+
+  it('admin-started thread has no assignee; pet must belong to the client', async () => {
+    const { service, prisma } = makeService();
+    prisma.thread.findUnique.mockResolvedValue({
+      ...thread({ id: 'th-new' }), messages: [message({ sentByMe: false })],
+    });
+    await service.createThread(admin, {
+      clientId: 'o1', subject: 'Hello', message: 'Hi there.',
+    });
+    expect(prisma.thread.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ assigneeId: null, petId: null }),
+    });
+    prisma.pet.findUnique.mockResolvedValue({ id: 'p9', name: 'Coco', ownerId: 'o3' });
+    await expect(
+      service.createThread(doctor, {
+        clientId: 'o1', petId: 'p9', subject: 'X', message: 'Y',
+      }),
+    ).rejects.toThrow('does not belong to Maria Santos');
+    prisma.client.findUnique.mockResolvedValue(null);
+    await expect(
+      service.createThread(doctor, {
+        clientId: 'nope', subject: 'X', message: 'Y',
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('delete is undo-of-create only: replies or customer messages refuse', async () => {
+    const { service, prisma, audit } = makeService();
+    prisma.thread.findUnique.mockResolvedValue(thread({ id: 'th-new' }));
+    prisma.threadMessage.findMany.mockResolvedValue([
+      { id: 'm1', sentByMe: false },
+    ]);
+    await expect(service.deleteThread(doctor, 'th-new')).resolves.toEqual({ ok: true });
+    expect(prisma.thread.delete).toHaveBeenCalledWith({ where: { id: 'th-new' } });
+    expect(audit.record).toHaveBeenCalled();
+
+    prisma.threadMessage.findMany.mockResolvedValue([
+      { id: 'm1', sentByMe: false },
+      { id: 'm2', sentByMe: true },
+    ]);
+    await expect(service.deleteThread(doctor, 'th-new')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    prisma.threadMessage.findMany.mockResolvedValue([
+      { id: 'm1', sentByMe: true },
+    ]);
+    await expect(service.deleteThread(doctor, 'th-new')).rejects.toBeInstanceOf(
+      ConflictException,
     );
   });
 });

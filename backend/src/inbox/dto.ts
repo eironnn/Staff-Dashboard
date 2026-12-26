@@ -59,3 +59,30 @@ export class RestoreAssignmentDto {
   @IsString()
   assigneeId?: string | null;
 }
+
+/**
+ * Staff-started thread to a client (Slice B). The subject becomes the
+ * thread title; the first message is a staff message authored from the
+ * caller's clinical role, exactly like a reply. petId is optional and
+ * must belong to the client (checked server-side).
+ */
+export class CreateThreadDto {
+  @IsString()
+  @MinLength(1)
+  clientId!: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  petId?: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(120)
+  subject!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(4000)
+  message!: string;
+}

@@ -12,6 +12,7 @@ import { NotificationsService } from '../comms/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
   AssignThreadDto,
+  CreateThreadDto,
   RestoreAssignmentDto,
   RestoreReplyDto,
   SendReplyDto,
@@ -41,6 +42,12 @@ type ThreadWithLast = Thread & {
  * thread; assignment is a work-routing label. The API mirrors that.
  * getAssignedThreads is the exception: admin-only in the frontend
  * (reassignment prompt), enforced here too.
+ *
+ * Staff can also start a thread to a client (Slice B): subject ->
+ * title, subtitle snapshots the client (and pet) name, clientId links
+ * the client, and the creator is assignee when clinical. Deleting a
+ * thread is only the Undo of that create — refused once the thread
+ * has more than the opening staff message or any customer message.
  *
  * Reply authorship comes from the caller's clinical role (the frontend
  * passes a selectable author; the API derives it so nobody posts as
@@ -100,6 +107,106 @@ export class InboxService {
       include: THREAD_INCLUDE,
     });
     return threads.map((t) => this.withLastMessage(t as ThreadWithLast));
+  }
+
+  /**
+   * Start a thread to a client with an opening staff message. The pet,
+   * when named, must belong to that client. No notification: outbound
+   * staff messages generate none (same rule as replies); the customer
+   * sees it in their app.
+   */
+  async createThread(
+    actor: AuthenticatedUser,
+    dto: CreateThreadDto,
+  ): Promise<unknown> {
+    const client = await this.prisma.client.findUnique({
+      where: { id: dto.clientId },
+    });
+    if (!client) throw new NotFoundException('Client not found.');
+    const subject = dto.subject.trim();
+    if (!subject) throw new BadRequestException('Enter a subject.');
+    const text = dto.message.trim();
+    if (!text) throw new BadRequestException('Enter a message.');
+    let pet: { id: string; name: string } | null = null;
+    if (dto.petId) {
+      const found = await this.prisma.pet.findUnique({
+        where: { id: dto.petId },
+        select: { id: true, name: true, ownerId: true },
+      });
+      if (!found) throw new NotFoundException('Pet not found.');
+      if (found.ownerId !== client.id) {
+        throw new BadRequestException(
+          `${found.name} does not belong to ${client.name}.`,
+        );
+      }
+      pet = found;
+    }
+    const assigneeId = actor.clinicalRole ? actor.id : null;
+    const thread = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.thread.create({
+        data: {
+          title: subject,
+          subtitle: pet ? `${client.name} · ${pet.name}` : client.name,
+          unread: false,
+          petId: pet?.id ?? null,
+          clientId: client.id,
+          assigneeId,
+        },
+      });
+      await tx.threadMessage.create({
+        data: {
+          threadId: created.id,
+          author: this.authorFor(actor),
+          authorUserId: actor.id,
+          text,
+          kind: 'TEXT',
+          sentByMe: false,
+        },
+      });
+      return created;
+    });
+    await this.audit.record({
+      actorId: actor.id,
+      actorName: actor.name,
+      action: 'Started inbox thread',
+      target: subject,
+      detail: `Thread "${subject}" to ${client.name} started by ${actor.name}.`,
+    });
+    return this.get(thread.id);
+  }
+
+  /**
+   * Delete a thread — only the Undo of staff create. Refused once the
+   * conversation has grown beyond the opening staff message, so real
+   * customer conversation history can never be deleted here.
+   */
+  async deleteThread(
+    actor: AuthenticatedUser,
+    id: string,
+  ): Promise<{ ok: true }> {
+    const thread = await this.mustFindThread(id);
+    const messages = await this.prisma.threadMessage.findMany({
+      where: { threadId: id },
+      select: { id: true, sentByMe: true },
+    });
+    if (messages.length > 1 || messages.some((m) => m.sentByMe)) {
+      throw new ConflictException(
+        'That conversation has replies and cannot be deleted.',
+      );
+    }
+    await this.prisma.thread.delete({ where: { id } });
+    await this.audit.record({
+      actorId: actor.id,
+      actorName: actor.name,
+      action: 'Deleted inbox thread',
+      target: thread.title,
+      detail: `Thread "${thread.title}" deleted by ${actor.name}.`,
+    });
+    await this.notifications.retractSafe({
+      sourceRef: `thread:${id}`,
+      event: 'thread-assigned',
+    });
+    return { ok: true };
   }
 
   /** Append a staff reply and mark the thread read (frontend sendStaffReply). */

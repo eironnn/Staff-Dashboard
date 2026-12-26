@@ -1,11 +1,14 @@
 import { pageGate } from '@/lib/page-gate';
 import {
   getActiveTeamMembers,
+  getOwners,
+  getPets,
   getStaff,
   getThreadMessages,
   getThreads,
 } from '@/lib/data';
 import { InboxShell } from './inbox-shell';
+import { NewThreadForm } from './new-thread-form';
 import { ThreadView } from './[id]/thread-view';
 
 // Threads gain last messages from replies sent on /inbox/[id], so this
@@ -21,7 +24,9 @@ export default async function InboxPage() {
   const active = threads[0];
 
   return (
-    <InboxShell threads={threads} activeId={active?.id} mode="list">
+    <>
+      <NewThreadForm owners={getOwners()} pets={getPets()} />
+      <InboxShell threads={threads} activeId={active?.id} mode="list">
       {active ? (
         <ThreadView
           key={active.id}
@@ -40,6 +45,7 @@ export default async function InboxPage() {
           </div>
         </div>
       )}
-    </InboxShell>
+      </InboxShell>
+    </>
   );
 }
