@@ -4,6 +4,7 @@ import { AppointmentsService } from './appointments.service';
 
 @Module({
   controllers: [AppointmentsController],
+  exports: [AppointmentsService],
   providers: [AppointmentsService],
 })
 export class AppointmentsModule {}

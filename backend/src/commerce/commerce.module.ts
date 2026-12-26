@@ -18,6 +18,7 @@ import { OrdersService } from './orders.service';
     OrdersController,
     BillingController,
   ],
+  exports: [InventoryService, OrdersService, BillingService],
   providers: [InventoryService, OrdersService, BillingService],
 })
 export class CommerceModule {}

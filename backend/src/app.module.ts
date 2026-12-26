@@ -6,6 +6,7 @@ import { AdminModule } from './admin/admin.module';
 import { AppointmentsModule } from './appointments/appointments.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
+import { BootstrapModule } from './bootstrap/bootstrap.module';
 import { ClientsModule } from './clients/clients.module';
 import { CommsModule } from './comms/comms.module';
 import { CommerceModule } from './commerce/commerce.module';
@@ -38,6 +39,7 @@ import { TriageModule } from './triage/triage.module';
     CommerceModule,
     CommsModule,
     AdminModule,
+    BootstrapModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

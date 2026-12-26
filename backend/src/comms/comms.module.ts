@@ -10,7 +10,7 @@ import { TemplatesService } from './templates.service';
  * Global (like AuditModule) so every mutating module can inject
  * NotificationsService to generate notifications without import cycles:
  * comms itself imports no feature module, and feature modules must not
- * import comms. Only NotificationsService is exported.
+ * import comms. NotificationsService is exported for mutating modules; announcements/templates for the bootstrap aggregate.
  */
 @Global()
 @Module({
@@ -18,6 +18,6 @@ import { TemplatesService } from './templates.service';
     AnnouncementsController, NotificationsController, TemplatesController,
   ],
   providers: [AnnouncementsService, NotificationsService, TemplatesService],
-  exports: [NotificationsService],
+  exports: [NotificationsService, AnnouncementsService, TemplatesService],
 })
 export class CommsModule {}

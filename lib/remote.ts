@@ -1,5 +1,7 @@
-// Per-request hydration (Module 7): fetch every collection the signed-in
-// role may read from the API and replace the seed store's contents, so
+// Per-request hydration (Module 7, performance pass): fetch every
+// collection the signed-in role may read in ONE GET /bootstrap request
+// (the backend aggregates server-side; previously ~42 HTTP calls per
+// page load) and replace the seed store's contents, so
 // the existing sync getters in lib/data.ts (and every page/screen built
 // on them) serve live data. Collections the role cannot read (403, e.g.
 // triage/billing for Staff & Groomer) hydrate as empty — the UI gates
@@ -65,87 +67,134 @@ async function getOr<T>(path: string, fallback: T): Promise<T> {
 
 const list = (path: string) => getOr<Row[]>(path, []);
 
+interface BootstrapPayload {
+  staff: Row[];
+  pets: Row[];
+  petRecords: (Row | null)[];
+  appointments: Row[];
+  queue: Row[];
+  waitlist: Row[];
+  recurringRules: Row[];
+  clients: Row[];
+  reminders: Row[];
+  triage: Row[];
+  threads: Row[];
+  threadDetails: (Row | null)[];
+  products: Row[];
+  batches: Row[];
+  suppliers: Row[];
+  purchaseOrders: Row[];
+  orders: Row[];
+  invoices: Row[];
+  refunds: Row[];
+  dayClose: Row | null;
+  announcements: Row[];
+  notifications: Row[];
+  templates: Row[];
+  leaveRequests: Row[];
+  branches: Row[];
+  feedback: { feedback: Row[] } | Row[];
+  audit: { entries: Row[] } | Row[];
+  settings: Row | null;
+  permissions: Row | null;
+  notificationPrefs: Row | null;
+  profile: Row | null;
+  services: Row[];
+  promoCodes: Row[];
+  availability: { staffId: string; days: any[] }[]; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+
 /**
- * Hydrate once per request (React cache). Called from
- * getCurrentDemoUser() before any page reads the store.
+ * Legacy per-collection fan-out, kept only as a fallback while an older
+ * backend (without /bootstrap) is still deployed. New backends answer
+ * in one request.
  */
-export const hydrateFromApi = cache(async (user: DemoUser): Promise<void> => {
+async function fetchLegacy(): Promise<BootstrapPayload> {
   const [
-    staffRows,
-    petRows,
-    appointmentRows,
-    queueRows,
-    waitlistRows,
-    recurringRows,
-    clientRows,
-    reminderRows,
-    triageRows,
-    threadRows,
-    productRows,
-    batchRows,
-    supplierRows,
-    poRows,
-    orderRows,
-    invoiceRows,
-    refundRows,
-    dayCloseRow,
-    announcementRows,
-    notificationRows,
-    templateRows,
-    leaveRows,
-    branchRows,
-    feedbackRes,
-    auditRes,
-    settingsRow,
-    permissionsRes,
-    prefsRow,
-    profileRow,
-    serviceRows,
-    promoRows,
+    staff, pets, appointments, queue, waitlist, recurringRules, clients,
+    reminders, triage, threads, products, batches, suppliers,
+    purchaseOrders, orders, invoices, refunds, dayClose, announcements,
+    notifications, templates, leaveRequests, branches, feedback, audit,
+    settings, permissions, notificationPrefs, profile, services, promoCodes,
   ] = await Promise.all([
-    list('/staff'),
-    list('/pets'),
-    list('/appointments'),
-    list('/appointments/queue'),
-    list('/appointments/waitlist'),
-    list('/appointments/recurring-rules'),
-    list('/clients'),
-    list('/reminders'),
-    list('/triage'),
-    list('/inbox'),
-    list('/products'),
-    list('/products/batches'),
-    list('/suppliers'),
-    list('/purchase-orders'),
-    list('/orders'),
-    list('/billing/invoices'),
-    list('/billing/refunds'),
-    getOr<Row | null>('/billing/day-close', null),
-    list('/announcements'),
-    list('/notifications'),
-    list('/message-templates'),
-    list('/admin/leave-requests'),
-    list('/admin/branches'),
+    list('/staff'), list('/pets'), list('/appointments'),
+    list('/appointments/queue'), list('/appointments/waitlist'),
+    list('/appointments/recurring-rules'), list('/clients'),
+    list('/reminders'), list('/triage'), list('/inbox'), list('/products'),
+    list('/products/batches'), list('/suppliers'), list('/purchase-orders'),
+    list('/orders'), list('/billing/invoices'), list('/billing/refunds'),
+    getOr<Row | null>('/billing/day-close', null), list('/announcements'),
+    list('/notifications'), list('/message-templates'),
+    list('/admin/leave-requests'), list('/admin/branches'),
     getOr<{ feedback: Row[] } | Row[]>('/admin/feedback', []),
     getOr<{ entries: Row[] } | Row[]>('/admin/audit-log?limit=200', []),
     getOr<Row | null>('/admin/settings', null),
     getOr<Row | null>('/admin/permissions', null),
     getOr<Row | null>('/notifications/prefs', null),
     getOr<Row | null>('/admin/settings/profile', null),
-    list('/services'),
-    list('/billing/promo-codes'),
+    list('/services'), list('/billing/promo-codes'),
   ]);
+  const clinical = staff.filter((r) => r.role !== 'ADMIN');
+  const [petRecords, threadDetails, availability] = await Promise.all([
+    Promise.all(pets.map((pet) => getOr<Row | null>(`/pets/${pet.id}/record`, null))),
+    Promise.all(threads.map((t) => getOr<Row | null>(`/inbox/${t.id}`, null))),
+    Promise.all(
+      clinical.map(async (member) => {
+        const row = await getOr<Row | null>(`/staff/${member.id}/availability`, null);
+        return {
+          staffId: member.id as string,
+          days:
+            row?.days ??
+            Array.from({ length: 7 }, (_, day) => ({
+              day, enabled: false, blocks: [] as { start: string; end: string }[],
+            })),
+        };
+      }),
+    ),
+  ]);
+  return {
+    staff, pets, petRecords, appointments, queue, waitlist, recurringRules,
+    clients, reminders, triage, threads, threadDetails, products, batches,
+    suppliers, purchaseOrders, orders, invoices, refunds, dayClose,
+    announcements, notifications, templates, leaveRequests, branches,
+    feedback, audit, settings, permissions, notificationPrefs, profile,
+    services, promoCodes, availability,
+  };
+}
+
+/**
+ * Hydrate once per request (React cache). Called from
+ * getCurrentDemoUser() before any page reads the store.
+ */
+export const hydrateFromApi = cache(async (user: DemoUser): Promise<void> => {
+  let payload: BootstrapPayload;
+  try {
+    payload = await apiGet<BootstrapPayload>('/bootstrap');
+  } catch {
+    payload = await fetchLegacy();
+  }
+  const {
+    staff: staffRows, pets: petRows, petRecords: records,
+    appointments: appointmentRows, queue: queueRows, waitlist: waitlistRows,
+    recurringRules: recurringRows, clients: clientRows,
+    reminders: reminderRows, triage: triageRows, threads: threadRows,
+    threadDetails: details, products: productRows, batches: batchRows,
+    suppliers: supplierRows, purchaseOrders: poRows, orders: orderRows,
+    invoices: invoiceRows, refunds: refundRows, dayClose: dayCloseRow,
+    announcements: announcementRows, notifications: notificationRows,
+    templates: templateRows, leaveRequests: leaveRows, branches: branchRows,
+    feedback: feedbackRes, audit: auditRes, settings: settingsRow,
+    permissions: permissionsRes, notificationPrefs: prefsRow,
+    profile: profileRow, services: serviceRows, promoCodes: promoRows,
+    availability,
+  } = payload;
 
   // Staff/team: backend includes the admin row; frontend excludes it.
   const clinical = staffRows.filter((r) => r.role !== 'ADMIN');
   __store.staff = clinical.map(mapStaffMember);
   __store.teamMembers = clinical.map(mapTeamMember);
 
-  // Pets: list rows are scalars; fetch each record aggregate for the
-  // medical sub-records (N+1, small clinic scale; documented gap).
-  const records = await Promise.all(
-    petRows.map((p) => getOr<Row | null>(`/pets/${p.id}/record`, null)),
-  );
+  // Pets: record aggregates arrive with the bootstrap payload.
   __store.pets = petRows.map((p, i) => mapPet(records[i] ?? p));
 
   __store.appointments = appointmentRows.map(mapAppointment);
@@ -156,11 +205,8 @@ export const hydrateFromApi = cache(async (user: DemoUser): Promise<void> => {
   __store.reminders = reminderRows.map(mapReminder);
   __store.triageQueue = triageRows.map(mapTriageCase);
 
-  // Threads + their messages (detail per thread; inbox is small).
+  // Threads + their messages (details arrive with the payload).
   __store.threads = threadRows.map(mapThread);
-  const details = await Promise.all(
-    threadRows.map((t) => getOr<Row | null>(`/inbox/${t.id}`, null)),
-  );
   __store.threadMessages = details.flatMap((d) =>
     d ? (d.messages ?? []).map(mapThreadMessage) : [],
   );
@@ -226,22 +272,7 @@ export const hydrateFromApi = cache(async (user: DemoUser): Promise<void> => {
     __store.userProfiles[user.role] = mapProfile(profileRow);
   }
 
-  // Availability: one call per staff member; 404 -> empty week.
-  const availability = await Promise.all(
-    clinical.map(async (s) => {
-      const row = await getOr<Row | null>(`/staff/${s.id}/availability`, null);
-      return {
-        staffId: s.id as string,
-        days:
-          row?.days ??
-          Array.from({ length: 7 }, (_, day) => ({
-            day,
-            enabled: false,
-            blocks: [] as { start: string; end: string }[],
-          })),
-      };
-    }),
-  );
+  // Availability arrives with the payload (empty week when unset).
   __store.availability.splice(0, __store.availability.length, ...availability);
 
   // Services catalog from the API when it returns rows. On fetch error

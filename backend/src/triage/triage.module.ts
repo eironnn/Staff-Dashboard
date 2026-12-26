@@ -4,6 +4,7 @@ import { TriageService } from './triage.service';
 
 @Module({
   controllers: [TriageController],
+  exports: [TriageService],
   providers: [TriageService],
 })
 export class TriageModule {}

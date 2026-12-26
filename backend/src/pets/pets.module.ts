@@ -4,6 +4,7 @@ import { PetsService } from './pets.service';
 
 @Module({
   controllers: [PetsController],
+  exports: [PetsService],
   providers: [PetsService],
 })
 export class PetsModule {}

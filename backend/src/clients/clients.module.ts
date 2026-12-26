@@ -4,6 +4,7 @@ import { ClientsService } from './clients.service';
 
 @Module({
   controllers: [ClientsController],
+  exports: [ClientsService],
   providers: [ClientsService],
 })
 export class ClientsModule {}
