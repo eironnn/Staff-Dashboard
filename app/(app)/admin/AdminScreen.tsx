@@ -72,6 +72,7 @@ const SHORTCUTS: { href: string; icon: IconName; title: string; sub: string }[] 
   { href: '/availability', icon: 'clock', title: 'Availability', sub: 'Edit any team member’s hours' },
   { href: '/analytics', icon: 'sparkle', title: 'Analytics', sub: 'Review clinic performance' },
   { href: '/inventory', icon: 'cart', title: 'Inventory', sub: 'Manage products and stock' },
+  { href: '/admin/services', icon: 'clipboard', title: 'Services', sub: 'Edit the bookable catalog and prices' },
   { href: '/orders', icon: 'bag', title: 'Orders', sub: 'Oversee pickups and refunds' },
 ];
 

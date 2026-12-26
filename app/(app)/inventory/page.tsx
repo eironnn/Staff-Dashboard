@@ -29,6 +29,7 @@ export default async function InventoryPage({
   return (
     <InventoryScreen
       maySignOff={can(user.role, 'inventorySignoff')}
+      mayManageSuppliers={can(user.role, 'settingsClinic')}
       initialProducts={getProducts()}
       initialBatches={getProductBatches()}
       suppliers={getSuppliers()}

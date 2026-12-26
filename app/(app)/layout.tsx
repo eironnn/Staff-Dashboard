@@ -1,5 +1,6 @@
 import { BottomNav, DesktopTopBar, SideNav, TopBar } from '@/components/nav';
 import { UndoProvider } from '@/components/UndoProvider';
+import { AppearanceSync } from '@/components/theme';
 import { getCurrentDemoUser } from '@/lib/session';
 import { unreadNotificationCount, visibleNav } from '@/lib/access';
 import { buildSearchEntries } from '@/lib/search';
@@ -9,6 +10,7 @@ import {
   getServices,
   getThreads,
   getTriageQueue,
+  getUserProfile,
 } from '@/lib/data';
 import { tasksFor } from './my-work/tasks';
 
@@ -57,6 +59,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const lastChange = getLastChange();
   return (
     <UndoProvider initialLast={lastChange ? { label: lastChange.label } : null}>
+      <AppearanceSync appearance={getUserProfile(user.role).appearance} />
       <div className="min-h-dvh md:grid md:grid-cols-[76px_minmax(0,1fr)] lg:grid-cols-[248px_minmax(0,1fr)]">
         <SideNav user={user} counts={counts} navItems={navItems} />
         <div className="min-w-0">

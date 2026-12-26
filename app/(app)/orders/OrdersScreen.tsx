@@ -180,6 +180,11 @@ function OrderCard({
           );
         })}
       </div>
+      {o.promoCode ? (
+        <p className="mb-0 mt-2 text-[10px] font-[700] text-[var(--green)]">
+          Promo {o.promoCode} applied · {peso(o.discount ?? 0)} off
+        </p>
+      ) : null}
       <div className="mt-[11px] grid grid-cols-2 gap-2 min-[621px]:grid-cols-3">
         <div className="rounded-[10px] border border-[var(--line)] bg-[var(--raised)] p-[9px]">
           <span className="block text-[9px] text-[var(--muted)]">Total</span>
@@ -437,6 +442,7 @@ function NewOrderForm({
   const [open, setOpen] = useState(false);
   const [clientId, setClientId] = useState('');
   const [lines, setLines] = useState<DraftLine[]>([{ productId: '', qty: 1 }]);
+  const [promoCode, setPromoCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -456,6 +462,7 @@ function NewOrderForm({
     const r = await createOrder({
       clientId: clientId || undefined,
       lines: chosen,
+      promoCode: promoCode.trim() || undefined,
     });
     setBusy(false);
     if (!r.ok) {
@@ -464,6 +471,7 @@ function NewOrderForm({
     }
     onCreated(r.order);
     setLines([{ productId: '', qty: 1 }]);
+    setPromoCode('');
     setClientId('');
     setOpen(false);
   }
@@ -562,8 +570,21 @@ function NewOrderForm({
           />
           <span className="text-[11px] font-[800] text-[var(--title)]">
             Total {peso(total)}
+            {promoCode.trim() ? ' before promo discount' : ''}
           </span>
         </div>
+        <label className={FIELD10} htmlFor="order-promo">
+          Promo code (optional)
+          <input
+            id="order-promo"
+            type="text"
+            value={promoCode}
+            onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
+            placeholder="Discount is computed on save; invalid codes stop the order"
+            autoComplete="off"
+            className={CONTROL15}
+          />
+        </label>
         {error ? (
           <p className="m-0 text-[11px] font-[700] text-[var(--red)]" role="alert">
             {error}
@@ -650,7 +671,11 @@ export default function OrdersScreen({
         onCreated={(o) => {
           setOrders((prev) => [o, ...prev]);
           setToast({
-            message: `Order ${o.pickupCode} created — record payment to proceed.`,
+            message: `Order ${o.pickupCode} created${
+              o.promoCode
+                ? ` — promo ${o.promoCode} applied: ${peso(o.discount ?? 0)} off, ${peso(orderTotal(o))} to pay`
+                : ''
+            }. Record payment to proceed.`,
             undo: async () => {
               const r = await deleteOrder(o.id);
               if (r.ok) setOrders((prev) => prev.filter((x) => x.id !== o.id));

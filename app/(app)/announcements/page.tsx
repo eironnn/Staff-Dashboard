@@ -1,5 +1,5 @@
 import { pageGate } from '@/lib/page-gate';
-import { getAnnouncements } from '@/lib/data';
+import { getAnnouncements, getOrders, getOwners } from '@/lib/data';
 import AnnouncementsScreen from './AnnouncementsScreen';
 
 // Announcements are sent/scheduled/deleted here and drafted on /admin,
@@ -12,5 +12,15 @@ export const instant = false;
 export default async function AnnouncementsPage() {
   const denied = await pageGate('announcements', 'Announcements are for clinic staff.');
   if (denied) return denied;
-  return <AnnouncementsScreen initialItems={getAnnouncements()} />;
+  const awaitingPickup = new Set(
+    getOrders()
+      .filter((o) => o.status === 'readyForPickup' && o.clientId)
+      .map((o) => o.clientId),
+  ).size;
+  return (
+    <AnnouncementsScreen
+      initialItems={getAnnouncements()}
+      audienceCounts={{ all: getOwners().length, awaitingPickup }}
+    />
+  );
 }

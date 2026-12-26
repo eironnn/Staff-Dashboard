@@ -21,6 +21,7 @@ import {
   signOut,
   updateBookingPrefs,
   updateClinicProfile,
+  updateAppearance,
   updateNotificationPref,
   updateOwnProfile,
 } from '@/lib/actions';
@@ -143,6 +144,25 @@ export default function SettingsScreen({
 }) {
   const { appearance, setAppearance } = useTheme();
   const [error, setError] = useState<string | null>(null);
+
+  // Appearance persists to the account profile (Slice C) so it follows
+  // the user across devices; localStorage is only the pre-paint cache.
+  // Apply locally first, revert if the save fails.
+  async function chooseAppearance(next: 'system' | 'light' | 'dark') {
+    const prev = appearance;
+    setAppearance(next);
+    setError(null);
+    try {
+      await updateAppearance(next);
+    } catch (e) {
+      setAppearance(prev);
+      setError(
+        e instanceof Error
+          ? `Appearance not saved: ${e.message}`
+          : 'Appearance not saved.',
+      );
+    }
+  }
   const [toast, setToast] = useState<Toast | null>(null);
 
   // --- Notifications (role-scoped)
@@ -340,7 +360,7 @@ export default function SettingsScreen({
         <article className="card pad" id="settings-appearance">
           {sectionHead(
             'Appearance',
-            'Changes apply immediately across every dashboard section.',
+            'Saved to your account — applies on every device you sign in on.',
           )}
           <div
             className="cp-appearance-options"
@@ -355,7 +375,7 @@ export default function SettingsScreen({
                   type="button"
                   role="radio"
                   aria-checked={active}
-                  onClick={() => setAppearance(a.id)}
+                  onClick={() => void chooseAppearance(a.id)}
                   className={`cp-appearance-option pressable${active ? ' active' : ''}`}
                 >
                   <Icon name={a.icon} size={20} />

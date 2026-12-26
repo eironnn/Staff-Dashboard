@@ -385,6 +385,7 @@ function NewAppointmentForm({
   const [staffId, setStaffId] = useState('');
   const [start, setStart] = useState('');
   const [notes, setNotes] = useState('');
+  const [promoCode, setPromoCode] = useState('');
   const [sickPet, setSickPet] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -409,6 +410,7 @@ function NewAppointmentForm({
       start,
       notes: notes.trim() || undefined,
       sickPet,
+      promoCode: promoCode.trim() || undefined,
     });
     setBusy(false);
     if (!r.ok) {
@@ -417,10 +419,15 @@ function NewAppointmentForm({
     }
     onCreated(r.appointment);
     setNotes('');
+    setPromoCode('');
     setSickPet(false);
     setOpen(false);
     notify(
-      `Booking request created for ${r.appointment.petName ?? 'the pet'} — it now needs a confirm/decline decision in Requests.`,
+      `Booking request created for ${r.appointment.petName ?? 'the pet'}${
+        r.appointment.promoCode
+          ? ` — promo ${r.appointment.promoCode} applied: ${peso(r.appointment.discount ?? 0)} off, ${peso(r.appointment.price)} to pay`
+          : ''
+      }. It now needs a confirm/decline decision in Requests.`,
       async () => {
         const back = await deleteAppointment(r.appointment.id);
         if (!back.ok) throw new Error(back.error);
@@ -504,11 +511,13 @@ function NewAppointmentForm({
               aria-label="Service for the new appointment"
             >
               <option value="">Choose a service…</option>
-              {services.map((svc) => (
-                <option key={svc.id} value={svc.id}>
-                  {svc.name} · {svc.durationMinutes} min · {peso(svc.price)}
-                </option>
-              ))}
+              {services
+                .filter((svc) => svc.active !== false)
+                .map((svc) => (
+                  <option key={svc.id} value={svc.id}>
+                    {svc.name} · {svc.durationMinutes} min · {peso(svc.price)}
+                  </option>
+                ))}
             </select>
           </label>
           <label className={FIELD10} htmlFor="na-staff">
@@ -553,6 +562,18 @@ function NewAppointmentForm({
             Sick pet — flag for triage attention
           </label>
         </div>
+        <label className={FIELD10} htmlFor="na-promo">
+          Promo code (optional)
+          <input
+            id="na-promo"
+            type="text"
+            value={promoCode}
+            onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
+            placeholder="e.g. PAWELCOME10 — discount is computed on save"
+            autoComplete="off"
+            className={CONTROL15}
+          />
+        </label>
         <label className={FIELD10} htmlFor="na-notes">
           Notes (optional)
           <textarea
@@ -612,9 +633,10 @@ function NewRecurringForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const serviceOptions = canDecideClinical
-    ? services
-    : services.filter((svc) => svc.role === 'groomer');
+  const serviceOptions = services.filter(
+    (svc) =>
+      svc.active !== false && (canDecideClinical || svc.role === 'groomer'),
+  );
   const service = services.find((x) => x.id === serviceId);
   const staffPool = staffForService(staff, service);
   const ownerName = (pet: Pet) =>

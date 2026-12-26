@@ -10,7 +10,7 @@ import {
   type Owner,
   type Species,
 } from '@/lib/data';
-import { registerClient, undoRegisterClient } from '@/lib/actions';
+import { registerClient, undoRegisterClient, updateClient } from '@/lib/actions';
 import { Icon, PrimaryButton, SecondaryButton } from '@/components/ui';
 import { UndoToast } from '@/components/UndoToast';
 import {
@@ -74,11 +74,56 @@ function OwnerCard({
   owner,
   invoices,
   fresh,
+  onUpdated,
+  notify,
 }: {
   owner: Owner;
   invoices: Invoice[];
   fresh: boolean;
+  onUpdated: (o: Owner) => void;
+  notify: (t: Toast) => void;
 }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState({ name: '', phone: '', email: '', address: '' });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function startEdit() {
+    setDraft({
+      name: owner.name,
+      phone: owner.phone,
+      email: owner.email ?? '',
+      address: owner.address ?? '',
+    });
+    setError(null);
+    setEditing(true);
+  }
+
+  async function save() {
+    const prev = {
+      name: owner.name,
+      phone: owner.phone,
+      email: owner.email ?? '',
+      address: owner.address ?? '',
+    };
+    setBusy(true);
+    setError(null);
+    const res = await updateClient(owner.id, draft);
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    setEditing(false);
+    onUpdated(res.owner);
+    notify({
+      message: `Client ${res.owner.name} updated.`,
+      undo: async () => {
+        const back = await updateClient(owner.id, prev);
+        if (back.ok) onUpdated(back.owner);
+      },
+    });
+  }
   const due = ownerOutstanding(owner.id, invoices);
   const linkedPets = (
     owner.petSummaries ??
@@ -163,11 +208,79 @@ function OwnerCard({
           Repeat no-shows — confirm the next booking by phone before reserving a slot.
         </p>
       ) : null}
-      <div className={ACTION_ROW}>
-        <Link href="/inbox" className={BTN_SECONDARY} aria-label={`Message ${owner.name}'s family`}>
-          Message family
-        </Link>
-      </div>
+      {editing ? (
+        <div className="mt-3">
+          <div className="grid gap-[10px] min-[621px]:grid-cols-2">
+            <label className={FIELD} htmlFor={`edit-name-${owner.id}`}>
+              Owner name
+              <input
+                id={`edit-name-${owner.id}`}
+                type="text"
+                value={draft.name}
+                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                autoComplete="name"
+                className={CONTROL}
+              />
+            </label>
+            <label className={FIELD} htmlFor={`edit-phone-${owner.id}`}>
+              Phone number
+              <input
+                id={`edit-phone-${owner.id}`}
+                type="tel"
+                value={draft.phone}
+                onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
+                autoComplete="tel"
+                className={CONTROL}
+              />
+            </label>
+            <label className={FIELD} htmlFor={`edit-email-${owner.id}`}>
+              Email
+              <input
+                id={`edit-email-${owner.id}`}
+                type="email"
+                value={draft.email}
+                onChange={(e) => setDraft({ ...draft, email: e.target.value })}
+                autoComplete="email"
+                className={CONTROL}
+              />
+            </label>
+            <label className={FIELD} htmlFor={`edit-address-${owner.id}`}>
+              Address
+              <input
+                id={`edit-address-${owner.id}`}
+                type="text"
+                value={draft.address}
+                onChange={(e) => setDraft({ ...draft, address: e.target.value })}
+                autoComplete="street-address"
+                className={CONTROL}
+              />
+            </label>
+          </div>
+          {error ? (
+            <p role="alert" className="mb-0 mt-2 text-[10px] font-[700] text-[var(--red)]">
+              {error}
+            </p>
+          ) : null}
+          <div className="mt-[13px] flex flex-wrap gap-[7px]">
+            <PrimaryButton label="Save client" disabled={busy} onClick={() => void save()} />
+            <SecondaryButton
+              label="Cancel"
+              disabled={busy}
+              onClick={() => {
+                setError(null);
+                setEditing(false);
+              }}
+            />
+          </div>
+        </div>
+      ) : (
+        <div className={ACTION_ROW}>
+          <Link href="/inbox" className={BTN_SECONDARY} aria-label={`Message ${owner.name}'s family`}>
+            Message family
+          </Link>
+          <SecondaryButton label="Edit client" onClick={startEdit} />
+        </div>
+      )}
     </article>
   );
 }
@@ -414,7 +527,19 @@ export default function ClientsScreen({
               id={`client-${o.id}`}
               className={`scroll-mt-40 md:scroll-mt-24 ${focusedOwner?.id === o.id ? 'search-focus' : ''}`}
             >
-              <OwnerCard owner={o} invoices={invoices} fresh={freshIds.has(o.id)} />
+              <OwnerCard
+                owner={o}
+                invoices={invoices}
+                fresh={freshIds.has(o.id)}
+                onUpdated={(next) =>
+                  setOwners((prev) =>
+                    prev
+                      .map((x) => (x.id === next.id ? next : x))
+                      .sort((a, b) => a.name.localeCompare(b.name)),
+                  )
+                }
+                notify={setToast}
+              />
             </div>
           ))}
         </div>

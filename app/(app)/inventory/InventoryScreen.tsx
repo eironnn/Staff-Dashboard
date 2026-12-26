@@ -19,11 +19,14 @@ import {
   type PurchaseOrder,
   type StaffMember,
   type Supplier,
+  type SupplierInput,
 } from '@/lib/data';
 import {
   addProduct,
   adjustStock,
   createPurchaseOrder,
+  createSupplier,
+  deleteSupplier,
   deleteProduct,
   deletePurchaseOrder,
   markPurchaseOrderReceived,
@@ -33,6 +36,7 @@ import {
   unmarkPurchaseOrderReceived,
   unsendPurchaseOrder,
   updateProduct,
+  updateSupplier,
 } from '@/lib/actions';
 import {
   FadeIn,
@@ -747,7 +751,8 @@ function NewPurchaseOrderForm({
   onCreated: (po: PurchaseOrder) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [supplierId, setSupplierId] = useState(suppliers[0]?.id ?? '');
+  const activeSuppliers = suppliers.filter((x) => x.active !== false);
+  const [supplierId, setSupplierId] = useState(activeSuppliers[0]?.id ?? '');
   const [lines, setLines] = useState<LineDraft[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -810,7 +815,7 @@ function NewPurchaseOrderForm({
             onChange={(e) => setSupplierId(e.target.value)}
             className={`${CONTROL15} mt-[5px]`}
           >
-            {suppliers.map((s) => (
+            {activeSuppliers.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>
@@ -887,6 +892,330 @@ function NewPurchaseOrderForm({
   );
 }
 
+interface SupplierDraft {
+  name: string;
+  contact: string;
+  phone: string;
+  email: string;
+  productIds: string[];
+}
+
+const EMPTY_SUPPLIER: SupplierDraft = {
+  name: '',
+  contact: '',
+  phone: '',
+  email: '',
+  productIds: [],
+};
+
+function SupplierFields({
+  idPrefix,
+  draft,
+  setDraft,
+  products,
+}: {
+  idPrefix: string;
+  draft: SupplierDraft;
+  setDraft: (d: SupplierDraft) => void;
+  products: Product[];
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-3 min-[621px]:grid-cols-2">
+      <label className={FIELD10} htmlFor={`${idPrefix}-name`}>
+        Supplier name
+        <input
+          id={`${idPrefix}-name`}
+          value={draft.name}
+          onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+          maxLength={120}
+          className={CONTROL15}
+        />
+      </label>
+      <label className={FIELD10} htmlFor={`${idPrefix}-contact`}>
+        Contact person
+        <input
+          id={`${idPrefix}-contact`}
+          value={draft.contact}
+          onChange={(e) => setDraft({ ...draft, contact: e.target.value })}
+          maxLength={120}
+          className={CONTROL15}
+        />
+      </label>
+      <label className={FIELD10} htmlFor={`${idPrefix}-phone`}>
+        Phone
+        <input
+          id={`${idPrefix}-phone`}
+          value={draft.phone}
+          onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
+          maxLength={40}
+          className={CONTROL15}
+        />
+      </label>
+      <label className={FIELD10} htmlFor={`${idPrefix}-email`}>
+        Email
+        <input
+          id={`${idPrefix}-email`}
+          type="email"
+          value={draft.email}
+          onChange={(e) => setDraft({ ...draft, email: e.target.value })}
+          maxLength={160}
+          className={CONTROL15}
+        />
+      </label>
+      <fieldset className="min-[621px]:col-span-2">
+        <legend className="text-[10px] font-[720] text-[var(--muted)]">
+          Products they supply (optional)
+        </legend>
+        <div className="mt-[5px] flex flex-wrap gap-1.5">
+          {products.map((prod) => {
+            const checked = draft.productIds.includes(prod.id);
+            return (
+              <label
+                key={prod.id}
+                className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full px-[10px] py-[6px] text-[10px] font-[760] ${
+                  checked
+                    ? 'bg-[var(--brand-soft)] text-[var(--brand-strong)]'
+                    : 'bg-[var(--chip-bg)] text-[var(--chip-text)]'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      productIds: e.target.checked
+                        ? [...draft.productIds, prod.id]
+                        : draft.productIds.filter((x) => x !== prod.id),
+                    })
+                  }
+                  className="accent-[var(--brand)]"
+                />
+                {prod.name}
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
+    </div>
+  );
+}
+
+function SupplierCard({
+  sup,
+  products,
+  mayManage,
+  onUpdated,
+  toast,
+}: {
+  sup: Supplier;
+  products: Product[];
+  mayManage: boolean;
+  onUpdated: (s: Supplier) => void;
+  toast: (message: string, undo?: () => Promise<void>) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<SupplierDraft>(EMPTY_SUPPLIER);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const active = sup.active !== false;
+
+  function startEdit() {
+    setDraft({
+      name: sup.name,
+      contact: sup.contact,
+      phone: sup.phone,
+      email: sup.email,
+      productIds: [...sup.productIds],
+    });
+    setError(null);
+    setEditing(true);
+  }
+
+  async function save() {
+    const prev: SupplierInput = {
+      name: sup.name,
+      contact: sup.contact,
+      phone: sup.phone,
+      email: sup.email,
+      productIds: [...sup.productIds],
+      active,
+    };
+    setBusy(true);
+    setError(null);
+    const res = await updateSupplier(sup.id, draft);
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    setEditing(false);
+    onUpdated(res.supplier);
+    toast(`Supplier ${res.supplier.name} updated.`, async () => {
+      const back = await updateSupplier(sup.id, prev);
+      if (back.ok) onUpdated(back.supplier);
+    });
+  }
+
+  async function toggleActive() {
+    setBusy(true);
+    setError(null);
+    const res = active
+      ? await deleteSupplier(sup.id)
+      : await updateSupplier(sup.id, { active: true });
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    onUpdated(res.supplier);
+    toast(
+      active
+        ? `Supplier ${sup.name} deactivated.`
+        : `Supplier ${sup.name} reactivated.`,
+      async () => {
+        const back = active
+          ? await updateSupplier(sup.id, { active: true })
+          : await deleteSupplier(sup.id);
+        if (back.ok) onUpdated(back.supplier);
+      },
+    );
+  }
+
+  return (
+    <div className={REQUEST_CARD}>
+      <div className="flex items-start justify-between gap-[10px]">
+        <strong className="block text-[12px] font-[700] text-[var(--title)]">
+          {sup.name}
+        </strong>
+        <span className={`${BADGE} ${active ? BADGE_TONE.green : BADGE_TONE.amber} shrink-0`}>
+          <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+          {active ? 'Active' : 'Inactive'}
+        </span>
+      </div>
+      <p className="mb-0 mt-[2px] text-[9.5px] text-[var(--muted)]">
+        {sup.contact} · {sup.phone}
+      </p>
+      <p className="mb-0 mt-[2px] break-all text-[9.5px] text-[var(--muted)]">
+        {sup.email}
+      </p>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {sup.productIds.map((pid) => {
+          const prod = products.find((x) => x.id === pid);
+          return (
+            <a
+              key={pid}
+              href={`#product-${pid}`}
+              className="inline-flex min-h-[44px] items-center rounded-full bg-[var(--brand-soft)] px-[9px] py-[6px] text-[10px] font-[850] text-[var(--brand-strong)]"
+              aria-label={`Go to ${prod?.name ?? 'product'} in inventory`}
+            >
+              {prod?.name ?? pid}
+            </a>
+          );
+        })}
+      </div>
+      {mayManage && !editing ? (
+        <div className="mt-3 flex flex-wrap gap-[7px]">
+          <SecondaryButton label="Edit supplier" disabled={busy} onClick={startEdit} />
+          <SecondaryButton
+            label={active ? 'Deactivate' : 'Reactivate'}
+            disabled={busy}
+            onClick={() => void toggleActive()}
+          />
+        </div>
+      ) : null}
+      {mayManage && editing ? (
+        <div className="mt-3">
+          <SupplierFields
+            idPrefix={`sup-${sup.id}`}
+            draft={draft}
+            setDraft={setDraft}
+            products={products}
+          />
+          <div className="mt-3 flex gap-2">
+            <PrimaryButton label="Save supplier" disabled={busy} onClick={() => void save()} />
+            <SecondaryButton
+              label="Cancel"
+              disabled={busy}
+              onClick={() => {
+                setError(null);
+                setEditing(false);
+              }}
+            />
+          </div>
+        </div>
+      ) : null}
+      {error ? (
+        <p className="mb-0 mt-3 text-[11px] font-[700] text-[var(--red)]" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function NewSupplierForm({
+  products,
+  onCreated,
+  toast,
+}: {
+  products: Product[];
+  onCreated: (s: Supplier) => void;
+  toast: (message: string, undo?: () => Promise<void>) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<SupplierDraft>(EMPTY_SUPPLIER);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit() {
+    setBusy(true);
+    setError(null);
+    const res = await createSupplier(draft);
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    setDraft(EMPTY_SUPPLIER);
+    setOpen(false);
+    onCreated(res.supplier);
+    toast(`Supplier ${res.supplier.name} added.`, async () => {
+      const back = await deleteSupplier(res.supplier.id);
+      if (back.ok) onCreated(back.supplier);
+    });
+  }
+
+  if (!open) {
+    return (
+      <div className="mt-3">
+        <SecondaryButton label="Add supplier" onClick={() => setOpen(true)} />
+      </div>
+    );
+  }
+  return (
+    <section className={`${CARD} mt-3 p-[17px]`} aria-label="Add supplier">
+      <Head title="Add supplier" sub="Admin only. Deactivated suppliers keep PO history." />
+      <SupplierFields
+        idPrefix="sup-new"
+        draft={draft}
+        setDraft={setDraft}
+        products={products}
+      />
+      {error ? (
+        <p className="mb-0 mt-3 text-[11px] font-[700] text-[var(--red)]" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="mt-3 flex gap-2">
+        <PrimaryButton label="Add supplier" disabled={busy} onClick={() => void submit()} />
+        <SecondaryButton label="Cancel" disabled={busy} onClick={() => setOpen(false)} />
+      </div>
+    </section>
+  );
+}
+
+
 function sortPOs(pos: PurchaseOrder[]): PurchaseOrder[] {
   return [...pos].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
@@ -895,6 +1224,8 @@ export interface InventoryScreenProps {
   /** Server-computed (overrides included): client can() would read the
    *  seed store copy and never see roles-editor changes. */
   maySignOff: boolean;
+  /** Admin catalog control (settingsClinic), server-computed. */
+  mayManageSuppliers: boolean;
   initialProducts: Product[];
   initialBatches: ProductBatch[];
   suppliers: Supplier[];
@@ -909,6 +1240,7 @@ export interface InventoryScreenProps {
 // page's own mutations (add product, PO send/receive).
 export default function InventoryScreen({
   maySignOff,
+  mayManageSuppliers,
   initialProducts,
   initialBatches,
   suppliers,
@@ -917,6 +1249,12 @@ export default function InventoryScreen({
   focusId,
 }: InventoryScreenProps) {
   const [products, setProducts] = useState<Product[]>(initialProducts);
+  const [supplierList, setSupplierList] = useState<Supplier[]>(suppliers);
+  const [prevSuppliers, setPrevSuppliers] = useState(suppliers);
+  if (prevSuppliers !== suppliers) {
+    setPrevSuppliers(suppliers);
+    setSupplierList(suppliers);
+  }
   const [batches, setBatches] = useState<ProductBatch[]>(initialBatches);
   const [pos, setPOs] = useState<PurchaseOrder[]>(initialPOs);
   // Fresh server props on navigation / revalidation replace local state
@@ -1183,36 +1521,35 @@ export default function InventoryScreen({
       <div className="mt-[17px]">
         <Head title="Suppliers" sub="Who each product comes from." />
       </div>
-      <div className="grid gap-[10px]">
-        {suppliers.map((sup) => (
-          <div key={sup.id} className={REQUEST_CARD}>
-            <strong className="block text-[12px] font-[700] text-[var(--title)]">
-              {sup.name}
-            </strong>
-            <p className="mb-0 mt-[2px] text-[9.5px] text-[var(--muted)]">
-              {sup.contact} · {sup.phone}
-            </p>
-            <p className="mb-0 mt-[2px] break-all text-[9.5px] text-[var(--muted)]">
-              {sup.email}
-            </p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {sup.productIds.map((pid) => {
-                const prod = products.find((x) => x.id === pid);
-                return (
-                  <a
-                    key={pid}
-                    href={`#product-${pid}`}
-                    className="inline-flex min-h-[44px] items-center rounded-full bg-[var(--brand-soft)] px-[9px] py-[6px] text-[10px] font-[850] text-[var(--brand-strong)]"
-                    aria-label={`Go to ${prod?.name ?? 'product'} in inventory`}
-                  >
-                    {prod?.name ?? pid}
-                  </a>
-                );
-              })}
-            </div>
-          </div>
+      <div className="grid gap-[10px] min-[901px]:grid-cols-2">
+        {supplierList.map((sup) => (
+          <SupplierCard
+            key={sup.id}
+            sup={sup}
+            products={products}
+            mayManage={mayManageSuppliers}
+            onUpdated={(next) =>
+              setSupplierList((prev) =>
+                prev.map((x) => (x.id === next.id ? next : x)),
+              )
+            }
+            toast={showToast}
+          />
         ))}
       </div>
+      {mayManageSuppliers ? (
+        <NewSupplierForm
+          products={products}
+          onCreated={(next) =>
+            setSupplierList((prev) =>
+              prev.some((x) => x.id === next.id)
+                ? prev.map((x) => (x.id === next.id ? next : x))
+                : [...prev, next],
+            )
+          }
+          toast={showToast}
+        />
+      ) : null}
 
       <div className="mt-[17px]">
         <Head
@@ -1225,7 +1562,7 @@ export default function InventoryScreen({
           <PurchaseOrderCard
             key={po.id}
             po={po}
-            supplier={suppliers.find((sup) => sup.id === po.supplierId)}
+            supplier={supplierList.find((sup) => sup.id === po.supplierId)}
             products={products}
             onChanged={replacePO}
             onProducts={applyProducts}
@@ -1236,7 +1573,7 @@ export default function InventoryScreen({
 
       <div className="mt-4 pb-2">
         <NewPurchaseOrderForm
-          suppliers={suppliers}
+          suppliers={supplierList}
           products={products}
           onCreated={(po) => {
             setPOs((prev) => sortPOs([...prev, po]));

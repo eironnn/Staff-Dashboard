@@ -10,12 +10,16 @@ interface ThemeCtx {
   appearance: Appearance;
   resolved: 'light' | 'dark';
   setAppearance: (a: Appearance) => void;
+  /** Apply the account-synced preference (login/navigation). Updates
+   *  state + localStorage cache only; never writes back to the API. */
+  applyServerAppearance: (a: Appearance) => void;
 }
 
 const Ctx = createContext<ThemeCtx>({
   appearance: 'system',
   resolved: 'light',
   setAppearance: () => {},
+  applyServerAppearance: () => {},
 });
 
 export function useTheme(): ThemeCtx {
@@ -52,11 +56,34 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [appearance]);
 
   function setAppearance(a: Appearance) {
+    // localStorage is only the pre-paint cache; the account profile is
+    // the synced source of truth (Settings writes it via the API).
     localStorage.setItem(STORAGE_KEY, a);
     setAppearanceState(a);
   }
 
-  return <Ctx.Provider value={{ appearance, resolved, setAppearance }}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider
+      value={{ appearance, resolved, setAppearance, applyServerAppearance: setAppearance }}
+    >
+      {children}
+    </Ctx.Provider>
+  );
+}
+
+/**
+ * Applies the signed-in user's saved appearance when the shell mounts
+ * or the server value changes (e.g. changed on another device, then
+ * this device navigates). Keyed on the prop value, so a local change
+ * in Settings is never reverted by a stale prop.
+ */
+export function AppearanceSync({ appearance }: { appearance: Appearance }) {
+  const { applyServerAppearance } = useTheme();
+  useEffect(() => {
+    applyServerAppearance(appearance);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appearance]);
+  return null;
 }
 
 /** Sun/moon quick toggle: flips between light and dark. */

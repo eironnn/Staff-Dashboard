@@ -8,8 +8,10 @@
 
 import { useState } from 'react';
 import {
+  ANNOUNCEMENT_CHANNEL_LABEL,
   formatDateTime,
   type Announcement,
+  type AnnouncementChannel,
 } from '@/lib/data';
 import {
   deleteAnnouncement,
@@ -71,7 +73,15 @@ const TEMPLATES = [
 const AUDIENCE_TEXT: Record<Announcement['audience'], string> = {
   all: 'All customers',
   'app-users': 'Customers with appointments',
+  'awaiting-pickup': 'Customers awaiting pickup',
 };
+
+/** Honest delivery copy: only the in-app banner is delivered today. */
+function channelNote(channel: AnnouncementChannel): string {
+  return channel === 'in-app'
+    ? 'Delivered as a customer app banner.'
+    : `Recorded in-app; ${ANNOUNCEMENT_CHANNEL_LABEL[channel]} delivery provider not connected.`;
+}
 
 interface Toast {
   message: string;
@@ -83,7 +93,9 @@ type ConfirmKind = 'send' | 'schedule' | 'delete';
 function timeLine(a: Announcement): string {
   if (a.status === 'sent' && a.sentAt) {
     const count =
-      a.audienceCount != null ? ` · ${a.audienceCount.toLocaleString()} app users` : '';
+      a.audienceCount != null
+        ? ` · ${a.audienceCount.toLocaleString()} recipient${a.audienceCount === 1 ? '' : 's'}`
+        : '';
     return `Sent ${formatDateTime(a.sentAt)}${count}`;
   }
   if (a.status === 'scheduled' && a.scheduledFor) {
@@ -160,7 +172,7 @@ function AnnouncementRow({
             {a.title}
           </strong>
           <p className="mb-0 mt-[3px] text-[10px] text-[var(--muted)]">
-            {AUDIENCE_TEXT[a.audience]} · {timeLine(a)}
+            {AUDIENCE_TEXT[a.audience]} · {ANNOUNCEMENT_CHANNEL_LABEL[a.channel ?? 'in-app']} · {timeLine(a)}
           </p>
           <p className="mb-0 mt-[3px] whitespace-pre-wrap text-[10px] text-[var(--muted)] [overflow-wrap:anywhere]">
             {a.body}
@@ -210,7 +222,7 @@ function AnnouncementRow({
           </strong>
           <p className="mb-0 mt-[3px] text-[10px] text-[var(--muted)]">
             {confirm === 'send'
-              ? `Goes to ${AUDIENCE_TEXT[a.audience]}. Recorded in the system. You have 8 seconds to undo.`
+              ? `Goes to ${AUDIENCE_TEXT[a.audience]} via ${ANNOUNCEMENT_CHANNEL_LABEL[a.channel ?? 'in-app']}. ${channelNote(a.channel ?? 'in-app')} You have 8 seconds to undo.`
               : confirm === 'schedule'
                 ? 'Pick when it should go out. You can unschedule it any time before then.'
                 : 'Drafts and scheduled announcements can be deleted. Sent ones stay in the record.'}
@@ -262,8 +274,10 @@ function AnnouncementRow({
 
 export default function AnnouncementsScreen({
   initialItems,
+  audienceCounts,
 }: {
   initialItems: Announcement[];
+  audienceCounts?: { all: number; awaitingPickup: number };
 }) {
   const [items, setItems] = useState<Announcement[]>(initialItems);
   // Fresh server props on navigation / revalidation replace local state
@@ -279,6 +293,7 @@ export default function AnnouncementsScreen({
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [audience, setAudience] = useState<Announcement['audience']>('all');
+  const [channel, setChannel] = useState<AnnouncementChannel>('in-app');
   const [scheduleAt, setScheduleAt] = useState('');
   const [confirmSend, setConfirmSend] = useState(false);
   const [previewed, setPreviewed] = useState(false);
@@ -347,14 +362,14 @@ export default function AnnouncementsScreen({
   }
 
   const doSaveDraft = () =>
-    run(() => saveAnnouncementDraft({ title, body, audience }), (a) => {
+    run(() => saveAnnouncementDraft({ title, body, audience, channel }), (a) => {
       clearForm();
       addItem(a);
     });
 
   const doComposerSchedule = () =>
     run(async () => {
-      const a = await saveAnnouncementDraft({ title, body, audience });
+      const a = await saveAnnouncementDraft({ title, body, audience, channel });
       return scheduleAnnouncement(a.id, scheduleAt);
     }, (scheduled) => {
       clearForm();
@@ -367,7 +382,7 @@ export default function AnnouncementsScreen({
 
   const doComposerSend = () =>
     run(async () => {
-      const a = await saveAnnouncementDraft({ title, body, audience });
+      const a = await saveAnnouncementDraft({ title, body, audience, channel });
       return sendAnnouncement(a.id);
     }, (sent) => {
       clearForm();
@@ -436,11 +451,7 @@ export default function AnnouncementsScreen({
               >
                 <option value="all">All customers</option>
                 <option value="app-users">Customers with appointments</option>
-                <option
-                  value="awaiting-pickup"
-                  disabled
-                  title="Not available yet — announcements can only go to all customers or customers with appointments."
-                >
+                <option value="awaiting-pickup">
                   Customers awaiting pickup
                 </option>
               </select>
@@ -449,16 +460,24 @@ export default function AnnouncementsScreen({
               Channel
               <select
                 id="an-channel"
-                value="banner"
-                disabled
-                title="Channel choice is not available yet — announcements go out as a customer app banner."
-                className={`${CONTROL15} opacity-60`}
+                value={channel}
+                onChange={(e) => setChannel(e.target.value as AnnouncementChannel)}
+                className={CONTROL15}
               >
-                <option value="banner">Customer app banner</option>
+                <option value="in-app">Customer app banner</option>
+                <option value="sms">SMS</option>
+                <option value="email">Email</option>
                 <option value="push">Push notification</option>
-                <option value="both">Banner and push</option>
               </select>
             </label>
+            <p className="mb-0 text-[10px] text-[var(--muted)] min-[621px]:col-span-2" aria-live="polite">
+              {audience === 'awaiting-pickup' && audienceCounts
+                ? `${audienceCounts.awaitingPickup} customer${audienceCounts.awaitingPickup === 1 ? '' : 's'} with an order ready for pickup. `
+                : audience === 'all' && audienceCounts
+                  ? `${audienceCounts.all} registered customers. `
+                  : ''}
+              {channelNote(channel)}
+            </p>
             <label className={`${FIELD10} min-[621px]:col-span-2`} htmlFor="an-title">
               Title
               <input
@@ -511,7 +530,7 @@ export default function AnnouncementsScreen({
               label="Clear"
               disabled={busy || (!title && !body && !scheduleAt)}
               onClick={() => {
-                const snapshot = { title, body, audience, scheduleAt };
+                const snapshot = { title, body, audience, channel, scheduleAt };
                 clearForm();
                 setToast({
                   message: 'Composer cleared.',
@@ -519,6 +538,7 @@ export default function AnnouncementsScreen({
                     setTitle(snapshot.title);
                     setBody(snapshot.body);
                     setAudience(snapshot.audience);
+                    setChannel(snapshot.channel);
                     setScheduleAt(snapshot.scheduleAt);
                   },
                 });
@@ -544,8 +564,9 @@ export default function AnnouncementsScreen({
                 Send this announcement now?
               </strong>
               <p className="mb-0 mt-[3px] text-[10px] text-[var(--muted)]">
-                Goes to {AUDIENCE_TEXT[audience]}. Recorded in the system. You
-                have 8 seconds to undo.
+                Goes to {AUDIENCE_TEXT[audience]} via{' '}
+                {ANNOUNCEMENT_CHANNEL_LABEL[channel]}. {channelNote(channel)}{' '}
+                You have 8 seconds to undo.
               </p>
               <div className="mt-3 flex flex-wrap gap-[7px]">
                 <PrimaryButton label="Send now" disabled={busy} onClick={doComposerSend} />
@@ -576,7 +597,7 @@ export default function AnnouncementsScreen({
               aria-live="polite"
             >
               <div className="text-[9px] font-[800] uppercase tracking-[.06em] text-[var(--taupe)]">
-                Customer app banner
+                {ANNOUNCEMENT_CHANNEL_LABEL[channel]}
               </div>
               <div className="mt-2 break-words text-[15px] font-[820] text-[var(--title)]">
                 {title.trim() || 'Your announcement preview will appear here'}
@@ -588,6 +609,9 @@ export default function AnnouncementsScreen({
                 <span className={`${BADGE} ${BADGE_TONE.blue}`}>
                   <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
                   {AUDIENCE_TEXT[audience]}
+                </span>
+                <span className={`${BADGE} ${BADGE_TONE.blue}`}>
+                  {ANNOUNCEMENT_CHANNEL_LABEL[channel]}
                 </span>
                 {scheduleAt ? (
                   <span className={`${BADGE} ${BADGE_TONE.blue}`}>
