@@ -24,6 +24,8 @@ export class RolesGuard implements CanActivate {
       .switchToHttp()
       .getRequest<{ user?: AuthenticatedUser }>();
     const user = request.user;
+    // The super admin passes any @Roles list (full access role).
+    if (user?.role === 'SUPER_ADMIN') return true;
     if (!user || !required.includes(user.role)) {
       throw new ForbiddenException(
         'You do not have permission to perform this action.',

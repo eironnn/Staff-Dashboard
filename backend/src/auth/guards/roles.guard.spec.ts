@@ -19,6 +19,16 @@ describe('RolesGuard', () => {
     expect(guard.canActivate(contextFor({ role: 'ADMIN' }))).toBe(true);
   });
 
+  it('super admin passes any @Roles list', () => {
+    for (const required of [['ADMIN'], ['DOCTOR'], ['STAFF_GROOMER'], ['DOCTOR', 'STAFF_GROOMER']]) {
+      const reflector = {
+        getAllAndOverride: jest.fn().mockReturnValue(required),
+      } as unknown as Reflector;
+      const guard = new RolesGuard(reflector);
+      expect(guard.canActivate(contextFor({ role: 'SUPER_ADMIN' }))).toBe(true);
+    }
+  });
+
   it('denies an unlisted role (Staff & Groomer on admin route)', () => {
     const reflector = {
       getAllAndOverride: jest.fn().mockReturnValue(['ADMIN', 'DOCTOR']),

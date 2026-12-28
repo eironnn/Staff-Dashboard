@@ -1,6 +1,6 @@
 import { ForbiddenException, type ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { can, normalizeOverrides } from '../../access/capabilities';
+import { can, CAPABILITIES, normalizeOverrides } from '../../access/capabilities';
 import { CapabilityGuard } from './capability.guard';
 
 function contextFor(user: unknown): ExecutionContext {
@@ -80,6 +80,17 @@ describe('CapabilityGuard (live permission overrides)', () => {
     ).resolves.toBe(true);
   });
 
+  it('super admin passes locked admin-only and vet-only cells', async () => {
+    for (const cap of ['auditLog', 'triageConfirm', 'availabilityOwn']) {
+      const guard = guardFor(cap, {
+        [cap]: { vet: false, staffGroomer: false },
+      });
+      await expect(
+        guard.canActivate(contextFor({ role: 'SUPER_ADMIN' })),
+      ).resolves.toBe(true);
+    }
+  });
+
   it('passes through routes without capability metadata', async () => {
     const guard = guardFor(undefined, null);
     await expect(
@@ -97,6 +108,25 @@ describe('can() / normalizeOverrides', () => {
         inbox: 'x',
       }),
     ).toEqual({ billing: { DOCTOR: false, STAFF_GROOMER: true } });
+  });
+
+  it('super admin holds every capability, incl. availabilityOwn', () => {
+    for (const cap of CAPABILITIES) {
+      expect(can('SUPER_ADMIN', cap)).toBe(true);
+    }
+  });
+
+  it('overrides never apply to super admin or admin', () => {
+    const denyAll = Object.fromEntries(
+      CAPABILITIES.map((cap) => [cap, { DOCTOR: false, STAFF_GROOMER: false }]),
+    );
+    for (const cap of CAPABILITIES) {
+      expect(can('SUPER_ADMIN', cap, denyAll)).toBe(true);
+    }
+    // Admin row stays as the matrix says (availabilityOwn false) even
+    // with overrides present.
+    expect(can('ADMIN', 'availabilityOwn', denyAll)).toBe(false);
+    expect(can('ADMIN', 'teamManage', denyAll)).toBe(true);
   });
 
   it('ordersCancelRefund can be granted to Doctor by override', () => {

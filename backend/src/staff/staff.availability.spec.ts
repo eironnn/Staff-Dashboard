@@ -11,6 +11,10 @@ const doctor: AuthenticatedUser = {
   id: 'doc1', email: 'rafael.alvarez@carepaws.test', name: 'Dr. Rafael Alvarez',
   role: 'DOCTOR', clinicalRole: 'VET', status: 'ACTIVE',
 };
+const superAdmin: AuthenticatedUser = {
+  id: 'sa1', email: 'super@carepaws.test', name: 'Super Admin',
+  role: 'SUPER_ADMIN', clinicalRole: null, status: 'ACTIVE',
+};
 const groomer: AuthenticatedUser = {
   id: 'groom1', email: 'miguel.cruz@carepaws.test', name: 'Miguel Cruz',
   role: 'STAFF_GROOMER', clinicalRole: 'GROOMER', status: 'ACTIVE',
@@ -28,7 +32,11 @@ function makeService() {
   const prisma = {
     user: {
       findUnique: jest.fn().mockImplementation(({ where }) =>
-        Promise.resolve({ id: where.id, name: 'Target', role: 'DOCTOR', status: 'ACTIVE' })),
+        Promise.resolve({
+          id: where.id, name: 'Target', status: 'ACTIVE',
+          role: where.id === 'sa1' ? 'SUPER_ADMIN'
+            : where.id === 'admin1' ? 'ADMIN' : 'DOCTOR',
+        })),
     },
     staffAvailability: {
       findUnique: jest.fn().mockResolvedValue({ staffId: 'doc1', days: week() }),
@@ -84,6 +92,30 @@ describe('availability self-vs-admin rule', () => {
     await expect(
       service.updateWeeklyHours(admin, 'groom1', week()),
     ).resolves.toBeDefined();
+  });
+
+  it('super admin can edit anyone’s hours, including their own', async () => {
+    const { service } = makeService();
+    await expect(
+      service.updateWeeklyHours(superAdmin, 'doc1', week()),
+    ).resolves.toBeDefined();
+    await expect(
+      service.updateWeeklyHours(superAdmin, 'admin1', week()),
+    ).resolves.toBeDefined();
+    await expect(
+      service.updateWeeklyHours(superAdmin, 'sa1', week()),
+    ).resolves.toBeDefined();
+  });
+
+  it('nobody else can edit the super admin’s hours', async () => {
+    const { service, prisma } = makeService();
+    await expect(
+      service.updateWeeklyHours(admin, 'sa1', week()),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.updateWeeklyHours(doctor, 'sa1', week()),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.staffAvailability.upsert).not.toHaveBeenCalled();
   });
 
   it('getWeeklyHours returns stored days', async () => {

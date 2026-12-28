@@ -12,6 +12,7 @@ function makeService() {
     },
     staff: {
       list: list([
+        { id: 'sa1', role: 'SUPER_ADMIN' },
         { id: 'admin1', role: 'ADMIN' },
         { id: 'doc1', role: 'DOCTOR' },
       ]),
@@ -117,16 +118,31 @@ describe('BootstrapService', () => {
   it('aggregates every collection plus former per-item fan-outs', async () => {
     const { svc } = makeService();
     const out = await svc.bootstrap(actor('ADMIN'));
-    expect(out.staff).toHaveLength(2);
+    expect(out.staff).toHaveLength(3);
     expect(out.petRecords).toEqual([{ id: 'pet1', visits: [] }]);
     expect(out.threadDetails).toEqual([{ id: 'th1', messages: [] }]);
-    // Availability only for clinical staff (admin excluded).
+    // Availability only for clinical staff (admin + super admin excluded).
     expect(out.availability).toEqual([{ staffId: 'doc1', days: [] }]);
     expect(out.triage).toHaveLength(1);
     expect(out.invoices).toHaveLength(1);
     expect(out.leaveRequests).toHaveLength(1);
     expect(out.permissions).toEqual({ overrides: {} });
     expect(out.services).toHaveLength(1);
+  });
+
+  it('super admin gets every gated collection', async () => {
+    const { svc, deps } = makeService();
+    const out = await svc.bootstrap(actor('SUPER_ADMIN'));
+    expect(out.availability).toEqual([{ staffId: 'doc1', days: [] }]);
+    expect(out.triage).toHaveLength(1);
+    expect(out.invoices).toHaveLength(1);
+    expect(out.leaveRequests).toHaveLength(1);
+    expect(out.feedback).toEqual({ feedback: [], summary: {} });
+    expect(out.audit).toEqual({ entries: [] });
+    expect(out.permissions).toEqual({ overrides: {} });
+    expect(deps.admin.listLeaveFor).toHaveBeenCalledWith(
+      expect.objectContaining({ role: 'SUPER_ADMIN' }), true,
+    );
   });
 
   it('staff role gets empty gated collections (403 parity)', async () => {

@@ -40,6 +40,21 @@ Required env: `DATABASE_URL` + `DIRECT_URL` (Supabase), `JWT_SECRET`
 (32+ chars, `openssl rand -base64 48`), `SEED_*_PASSWORD` for seeding.
 Secrets go in `.env` / secure credential entry only — never in chat or git.
 
+Super admin (optional): set `SUPER_ADMIN_EMAIL` + `SUPER_ADMIN_PASSWORD`
+(≥12 chars; `SUPER_ADMIN_NAME` optional, default "Super Admin") in the
+Render dashboard / `.env` to seed the single `SUPER_ADMIN` account. It
+holds every capability (incl. `availabilityOwn`), passes any `@Roles`
+list, sees all notifications (incl. `recipientRole: ADMIN` rows), and is
+the only actor who may deactivate/reactivate or change the clinical
+role of the single admin. It is created **only** by this env-gated seed
+— invites refuse `admin`/`superAdmin` on every spelling, and nobody
+(including the super admin) can deactivate/reactivate it or change its
+clinical role. Exactly one admin still exists; there is never more than
+one super admin. Leave both vars blank to skip; exactly one set, a weak
+password, an email already owned by another account, or a different
+existing super admin logs an error and skips without failing the deploy.
+Re-seeding with the same email resets its password to the env value.
+
 Login bot check (Cloudflare Turnstile): set `TURNSTILE_SECRET_KEY` here
 (Render) and `NEXT_PUBLIC_TURNSTILE_SITE_KEY` on the frontend (Vercel).
 Until the secret is set, `POST /auth/login` skips verification and logs
@@ -51,7 +66,8 @@ the credential).
 
 ```bash
 npx prisma migrate dev --name phase1_core
-npm run seed        # exactly one admin (Joanne) + doctor + staff/groomer,
+npm run seed        # exactly one admin (Joanne) + optional env super admin
+                    # + doctor + staff/groomer,
                     # invited groomer (Ana), services/promos, and the full
                     # demo dataset mirroring every frontend screen
 ```
@@ -122,14 +138,14 @@ DIRECT_URL=postgresql://u:p@localhost:5432/db \
 | POST | `/appointments/recurring-rules/:id/pause` · `/resume` | Staff & Groomer grooming schedules only |
 | GET | `/staff` | teamView capability (all roles; override-aware) |
 | GET | `/staff/:id/availability` | authenticated |
-| PUT | `/staff/:id/availability`, POST `/staff/:id/availability/restore` | own hours: Doctor/Staff; others': Admin only |
-| POST | `/staff/:id/deactivate` · `/reactivate` | Admin only; admin cannot be deactivated |
+| PUT | `/staff/:id/availability`, POST `/staff/:id/availability/restore` | own hours: Doctor/Staff; others': Admin only; Super Admin edits anyone's, nobody else edits the Super Admin's |
+| POST | `/staff/:id/deactivate` · `/reactivate` | Admin/Super Admin (teamManage); Super Admin target always refused; Admin target only by Super Admin |
 | GET | `/triage` (`?reviewStatus=NEW\|REVIEWED`), `/triage/:id`, `/triage/agreement` | Admin/Doctor only; queue sorted unreviewed-by-urgency then reviewed newest |
 | POST | `/triage`, DELETE `/triage/:id` | Admin/Doctor only, create throttled 30/min; staff-entered case, delete is undo-of-create |
 | POST | `/triage/:id/verdict` · `/override-urgency` · `/escalate` · `/undo-verdict` | Admin/Doctor only; one review per case, undo restores urgency + removes escalation booking |
 | GET | `/inbox`, `/inbox/:id` | authenticated (inbox capability, all roles, no assignee scoping) |
 | POST | `/inbox`, DELETE `/inbox/:id` | authenticated, create throttled 30/min; new thread for a client/pet, delete is undo-of-create |
-| GET | `/inbox/assigned/:staffId` | Admin only |
+| GET | `/inbox/assigned/:staffId` | Admin/Super Admin only |
 | POST | `/inbox/:id/replies`, DELETE `/inbox/:id/replies/:messageId`, POST `/inbox/:id/replies/restore` | authenticated; author derived from caller's clinical role |
 | POST | `/inbox/:id/assign` · `/unassign` · `/restore-assignment` | authenticated; assignee must be active clinical staff |
 | GET | `/products`, `/products/:id`, `/products/batches` | authenticated (inventoryManage, all roles); low-stock/out-of-stock + batch expiry derived |
@@ -155,8 +171,8 @@ DIRECT_URL=postgresql://u:p@localhost:5432/db \
 | POST | `/notifications/:id/read` · `/:id/unread`, `/notifications/mark-all-read`, `/notifications/restore-unread` | visible-to-role only |
 | GET/PATCH | `/notifications/prefs`, POST `/notifications/prefs/reset` · `/prefs/restore` | own per-user prefs (settingsSelf) |
 | GET/POST | `/message-templates`, PATCH/DELETE `/message-templates/:id`, POST `/message-templates/restore` | reminders capability (all roles); `{{petName}}` required, `{ok:false}` contract |
-| POST | `/admin/staff/invite`, `/admin/staff/:id/resend-invite`, `/admin/staff/:id/revoke-invite` | Admin only (teamManage); Doctor/Staff & Groomer only, never admin; groomer direct via `clinicalRole: 'groomer'`; invite/resend return the one-time accept token once |
-| PATCH | `/admin/staff/:id/clinical-role` | Admin only; single admin target refused |
+| POST | `/admin/staff/invite`, `/admin/staff/:id/resend-invite`, `/admin/staff/:id/revoke-invite` | Admin/Super Admin (teamManage); Doctor/Staff & Groomer only, never admin/super admin (env-seeded only); resend/revoke refuse admin/super-admin targets; groomer direct via `clinicalRole: 'groomer'`; invite/resend return the one-time accept token once |
+| PATCH | `/admin/staff/:id/clinical-role` | Admin/Super Admin; super admin target always refused, admin target only by super admin |
 | GET/PUT | `/admin/permissions` | Admin only (rolesEditor); editable cells only, last-holder guard, returns previous for undo |
 | GET | `/admin/leave-requests` | Admin only; pending first |
 | POST | `/admin/leave-requests`, DELETE `/admin/leave-requests/:id` | authenticated own leave/shift-swap creation (throttled 30/min), delete is undo-of-create |
@@ -221,8 +237,9 @@ locks nothing, exactly as in the frontend.
 
 Permission overrides (roles editor) enforce live: the capability guard
 and capability-aware service asserts read the ClinicSettings singleton on
-every guarded request, applying frontend `can()` semantics — admin row
-fixed, locked cells (admin-only / vet-only) ignore stored overrides.
+every guarded request, applying frontend `can()` semantics — super admin
+row full (every capability) and admin row fixed, overrides never apply
+to either; locked cells (admin-only / vet-only) ignore stored overrides.
 Guarded capabilities wired so far: triageConfirm/triageOverride,
 billing, inventorySignoff, ordersCancelRefund, patientsMedicalEdit,
 teamView/teamManage, announcements, notifications, reminders
@@ -251,8 +268,8 @@ are "<kind>:<event>:<entityId>" plus a discriminator only where a
 repeat is a new event no undo retracts (reschedule target time, team
 status flips). Transactional mutations pass their tx client (errors
 propagate, rollback together); others emit after mutation + audit
-via `emitSafe` (log-and-swallow). Visibility: admin sees all
-(including own actions — oversight); `recipientUserId` = that user
+via `emitSafe` (log-and-swallow). Visibility: super admin and admin see all
+(including own actions and `recipientRole: ADMIN` rows — oversight); `recipientUserId` = that user
 + admin; `recipientRole` = that role + admin (grooming bookings
 reach Staff & Groomer); else the legacy kind table (doctor booking
 + urgent triage + inbox + clinical reminders; staff inbox + order +
@@ -280,5 +297,5 @@ Migrations are additive; latest: `20261227000000_order_client_payment`
 (Slice A), `20261227010000_creation_slice_b`,
 `20261227020000_creation_slice_c` (catalog active flags, promo terms +
 `PromoRedemption`, announcement channel/awaiting-pickup, user
-appearance). The frontend runs against this API (module 7 swap done);
+appearance), `20261229000000_super_admin` (`AccessRole` += `SUPER_ADMIN`). The frontend runs against this API (module 7 swap done);
 seed mode remains for tests/demo.

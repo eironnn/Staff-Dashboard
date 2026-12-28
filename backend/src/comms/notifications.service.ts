@@ -50,10 +50,11 @@ type VisibleFields = Pick<
 
 /**
  * Visibility (lib/access.ts notificationVisible mirror, slice C):
- * - Admin sees everything, including their own actions — the single
- *   admin is the oversight surface (leave decisions, order cancels and
+ * - Super admin and admin see everything, including their own actions —
+ *   they are the oversight surface (leave decisions, order cancels and
  *   announcements are admin-only actions whose notifications would
- *   otherwise be invisible to everyone but the recipient).
+ *   otherwise be invisible to everyone but the recipient). In particular
+ *   recipientRole 'ADMIN' rows are also visible to the super admin.
  * - recipientUserId set: only that user (plus admin). This wins over
  *   the kind table, so e.g. a TEAM leave decision reaches the
  *   requester even though team rows are otherwise admin-only.
@@ -70,7 +71,7 @@ export function notificationVisible(
   viewer: NotificationViewer,
   n: VisibleFields,
 ): boolean {
-  if (viewer.role === 'ADMIN') return true;
+  if (viewer.role === 'SUPER_ADMIN' || viewer.role === 'ADMIN') return true;
   if (n.recipientUserId) return n.recipientUserId === viewer.id;
   if (n.actorId && n.actorId === viewer.id) return false;
   if (n.recipientRole) return n.recipientRole === viewer.role;
@@ -98,11 +99,13 @@ export function notificationVisible(
 
 /** Backend AccessRole -> frontend AccessRole (lib/access.ts). */
 export function frontendRole(role: AccessRole): string {
-  return role === 'ADMIN'
-    ? 'admin'
-    : role === 'DOCTOR'
-      ? 'vet'
-      : 'staffGroomer';
+  return role === 'SUPER_ADMIN'
+    ? 'superAdmin'
+    : role === 'ADMIN'
+      ? 'admin'
+      : role === 'DOCTOR'
+        ? 'vet'
+        : 'staffGroomer';
 }
 
 export function mapNotification(n: ClinicNotification) {

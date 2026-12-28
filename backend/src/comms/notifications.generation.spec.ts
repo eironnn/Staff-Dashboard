@@ -9,7 +9,7 @@ import { RemindersService } from '../reminders/reminders.service';
 import { TriageService } from '../triage/triage.service';
 import { AnnouncementsService } from './announcements.service';
 import {
-  notificationVisible, NotificationsService,
+  frontendRole, notificationVisible, NotificationsService,
 } from './notifications.service';
 
 /**
@@ -22,6 +22,10 @@ import {
 const admin: AuthenticatedUser = {
   id: 'admin1', email: 'joanne@carepaws.test', name: 'Joanne',
   role: 'ADMIN', clinicalRole: null, status: 'ACTIVE',
+};
+const superAdmin: AuthenticatedUser = {
+  id: 'sa1', email: 'super@carepaws.test', name: 'Super Admin',
+  role: 'SUPER_ADMIN', clinicalRole: null, status: 'ACTIVE',
 };
 const doctor: AuthenticatedUser = {
   id: 'doc1', email: 'rafael@carepaws.test', name: 'Dr. Rafael Alvarez',
@@ -298,6 +302,24 @@ describe('visibility: recipient / role / actor', () => {
       ...base, kind: 'BOOKING', recipientUserId: null,
       recipientRole: 'STAFF_GROOMER', actorId: 'doc1',
     })).toBe(false);
+  });
+
+  it('super admin sees everything, incl. recipientRole ADMIN rows', () => {
+    const teamForAdmin = {
+      kind: 'TEAM' as const, urgent: null, reminderScope: null,
+      actorId: 'doc1', recipientUserId: null,
+      recipientRole: 'ADMIN' as const,
+    };
+    expect(notificationVisible(superAdmin, teamForAdmin)).toBe(true);
+    expect(notificationVisible(admin, teamForAdmin)).toBe(true);
+    expect(notificationVisible(doctor, teamForAdmin)).toBe(false);
+    // Own actions and other users' addressed rows too (oversight).
+    expect(notificationVisible(superAdmin, {
+      ...teamForAdmin, actorId: 'sa1', recipientUserId: 'staff1',
+      recipientRole: null,
+    })).toBe(true);
+    expect(frontendRole('SUPER_ADMIN')).toBe('superAdmin');
+    expect(frontendRole('ADMIN')).toBe('admin');
   });
 });
 

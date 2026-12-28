@@ -23,6 +23,7 @@ import type {
 } from './dto';
 
 const ROLE_LABEL: Record<string, string> = {
+  SUPER_ADMIN: 'Super Admin',
   ADMIN: 'Admin', DOCTOR: 'Doctor', STAFF_GROOMER: 'Staff & Groomer',
 };
 const CLINICAL_LABEL: Record<ClinicalRole, string> = {
@@ -33,12 +34,14 @@ const LEAVE_KIND_LABEL: Record<string, string> = {
 };
 
 /**
- * Invite role combos. Admin is refused on every path:
+ * Invite role combos. Admin and super admin are refused on every path
+ * (the super admin is created only by the env-gated seed):
  * - vet (+ clinicalRole absent/'vet')        -> DOCTOR / VET
  * - staffGroomer (+ absent/'vetAssistant')   -> STAFF_GROOMER / VET_ASSISTANT
  * - staffGroomer + 'groomer', or the accessRole 'groomer' alias
  *                                            -> STAFF_GROOMER / GROOMER
- * Anything else (vet+groomer, staffGroomer+vet, admin, unknown) throws.
+ * Anything else (vet+groomer, staffGroomer+vet, admin, superAdmin,
+ * unknown) throws.
  */
 function resolveInviteRole(
   accessRole: string,
@@ -50,6 +53,16 @@ function resolveInviteRole(
   label: string;
 } {
   const bad = (msg: string) => new BadRequestException(msg);
+  if (
+    accessRole === 'superAdmin' || accessRole === 'SUPER_ADMIN' ||
+    accessRole === 'super_admin' || accessRole === 'admin' ||
+    accessRole === 'ADMIN'
+  ) {
+    throw bad(
+      'Role must be Doctor or Staff & Groomer — the admin/super admin ' +
+        'role cannot be granted.',
+    );
+  }
   if (accessRole === 'vet') {
     if (clinicalRole && clinicalRole !== 'vet') {
       throw bad('A Doctor invite must have the Veterinarian clinical role.');
@@ -79,7 +92,8 @@ function resolveInviteRole(
     );
   }
   throw bad(
-    'Role must be Doctor or Staff & Groomer — the admin role cannot be granted.',
+    'Role must be Doctor or Staff & Groomer — the admin/super admin ' +
+      'role cannot be granted.',
   );
 }
 
@@ -132,7 +146,7 @@ export class AdminService {
 
   /**
    * Invite a team member. Access role is Doctor or Staff & Groomer only —
-   * admin can never be granted. A groomer can be invited directly
+   * admin and super admin can never be granted (super admin is env-seeded). A groomer can be invited directly
    * (staffGroomer + clinicalRole 'groomer', or accessRole 'groomer' as an
    * alias) instead of inviting as staff and patching the clinical role
    * afterwards. No email is sent: the response carries the one-time
@@ -194,6 +208,7 @@ export class AdminService {
    */
   async resendInvite(actor: AuthenticatedUser, id: string) {
     const target = await this.mustFindUser(id);
+    this.assertNotPrivilegedInviteTarget(target);
     if (target.status !== 'INVITED') {
       throw new BadRequestException('Only pending invites can be resent.');
     }
@@ -229,6 +244,7 @@ export class AdminService {
 
   async revokeInvite(actor: AuthenticatedUser, id: string) {
     const target = await this.mustFindUser(id);
+    this.assertNotPrivilegedInviteTarget(target);
     if (target.status !== 'INVITED') {
       throw new BadRequestException('Only pending invites can be revoked.');
     }
@@ -258,9 +274,14 @@ export class AdminService {
       );
     }
     const target = await this.mustFindUser(id);
-    if (target.role === 'ADMIN') {
+    if (target.role === 'SUPER_ADMIN') {
       throw new ForbiddenException(
-        'The single admin account cannot be changed here.',
+        'The super admin account cannot be changed here.',
+      );
+    }
+    if (target.role === 'ADMIN' && actor.role !== 'SUPER_ADMIN') {
+      throw new ForbiddenException(
+        'The single admin account can only be changed by the super admin.',
       );
     }
     const prev = target.clinicalRole;
@@ -710,6 +731,19 @@ export class AdminService {
       event: 'invite-pending',
       dedupeKey: `team:invite:${userId}`,
     });
+  }
+
+  /**
+   * Defensive: admin/super admin rows are never INVITED (seed-created,
+   * invite cannot grant them), so resend/revoke must never touch them
+   * even if a row somehow ended up in that state.
+   */
+  private assertNotPrivilegedInviteTarget(target: User): void {
+    if (target.role === 'SUPER_ADMIN' || target.role === 'ADMIN') {
+      throw new ForbiddenException(
+        'Admin and super admin accounts cannot be invited or revoked here.',
+      );
+    }
   }
 
   private async mustFindUser(id: string): Promise<User> {

@@ -15,6 +15,10 @@ const admin: AuthenticatedUser = {
   id: 'admin1', email: 'joanne@carepaws.test', name: 'Joanne',
   role: 'ADMIN', clinicalRole: null, status: 'ACTIVE',
 };
+const superAdmin: AuthenticatedUser = {
+  id: 'sa1', email: 'super@carepaws.test', name: 'Super Admin',
+  role: 'SUPER_ADMIN', clinicalRole: null, status: 'ACTIVE',
+};
 const staff: AuthenticatedUser = {
   id: 'staff1', email: 'miguel.cruz@carepaws.test', name: 'Miguel Cruz',
   role: 'STAFF_GROOMER', clinicalRole: 'VET_ASSISTANT', status: 'ACTIVE',
@@ -248,6 +252,9 @@ describe('inbox', () => {
       Record<string, unknown>
     >;
     expect(result).toHaveLength(1);
+    // Super admin may read assigned threads too.
+    await expect(service.assignedTo(superAdmin, 'staff1'))
+      .resolves.toHaveLength(1);
     expect(prisma.thread.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { assigneeId: 'staff1' } }),
     );

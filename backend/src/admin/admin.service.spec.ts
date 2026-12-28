@@ -13,6 +13,10 @@ const admin: AuthenticatedUser = {
   id: 'admin1', email: 'joanne@carepaws.test', name: 'Joanne',
   role: 'ADMIN', clinicalRole: null, status: 'ACTIVE',
 };
+const superAdmin: AuthenticatedUser = {
+  id: 'sa1', email: 'super@carepaws.test', name: 'Super Admin',
+  role: 'SUPER_ADMIN', clinicalRole: null, status: 'ACTIVE',
+};
 const doctor: AuthenticatedUser = {
   id: 'doc1', email: 'rafael@carepaws.test', name: 'Dr. Rafael Alvarez',
   role: 'DOCTOR', clinicalRole: 'VET', status: 'ACTIVE',
@@ -233,6 +237,54 @@ describe('team invite / revoke / clinical role', () => {
     prisma.user.findUnique.mockResolvedValue(userRow({ status: 'ACTIVE' }));
     await expect(service.resendInvite(admin, 'u1'))
       .rejects.toThrow('Only pending invites can be resent.');
+  });
+
+  it('invite as super admin is refused on every spelling', async () => {
+    const { service, prisma } = makeAdmin();
+    for (const accessRole of ['superAdmin', 'SUPER_ADMIN', 'admin', 'ADMIN']) {
+      await expect(service.invite(admin, {
+        name: 'X', email: 'x@carepaws.test', accessRole,
+      })).rejects.toThrow('admin/super admin role cannot be granted');
+      await expect(service.invite(superAdmin, {
+        name: 'X', email: 'x@carepaws.test', accessRole,
+      })).rejects.toThrow('cannot be granted');
+    }
+    expect(prisma.user.create).not.toHaveBeenCalled();
+  });
+
+  it('resend/revoke refuse admin and super admin targets defensively', async () => {
+    const { service, prisma } = makeAdmin();
+    for (const role of ['SUPER_ADMIN', 'ADMIN']) {
+      prisma.user.findUnique.mockResolvedValue(
+        userRow({ id: 'sa1', role, clinicalRole: null, status: 'INVITED' }),
+      );
+      await expect(service.resendInvite(superAdmin, 'sa1'))
+        .rejects.toBeInstanceOf(ForbiddenException);
+      await expect(service.revokeInvite(superAdmin, 'sa1'))
+        .rejects.toBeInstanceOf(ForbiddenException);
+    }
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(prisma.user.delete).not.toHaveBeenCalled();
+  });
+
+  it('clinical role: super admin target always refused; super admin may change the admin', async () => {
+    const { service, prisma } = makeAdmin();
+    prisma.user.findUnique.mockResolvedValue(
+      userRow({ id: 'sa1', role: 'SUPER_ADMIN', clinicalRole: null, status: 'ACTIVE' }),
+    );
+    await expect(service.updateClinicalRole(superAdmin, 'sa1', 'vet'))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.updateClinicalRole(admin, 'sa1', 'vet'))
+      .rejects.toBeInstanceOf(ForbiddenException);
+
+    prisma.user.findUnique.mockResolvedValue(
+      userRow({ id: 'admin1', role: 'ADMIN', clinicalRole: null, status: 'ACTIVE' }),
+    );
+    await expect(service.updateClinicalRole(admin, 'admin1', 'vet'))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    const updated = await service.updateClinicalRole(superAdmin, 'admin1', 'vet');
+    expect(updated.clinicalRole).toBe('VET');
+    expect(updated.previousClinicalRole).toBeNull();
   });
 
   it('clinical role change refuses the single admin target', async () => {

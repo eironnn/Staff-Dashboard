@@ -160,7 +160,12 @@ export class BootstrapService {
     ]);
 
     // Former per-item fan-outs, now server-side parallel queries.
-    const clinical = staff.filter((s) => s.role !== 'ADMIN');
+    // Availability fan-out is clinical staff only: admin and super admin
+    // are non-clinical and excluded (super admin still gets every
+    // capability-gated collection above via can()).
+    const clinical = staff.filter(
+      (s) => s.role !== 'ADMIN' && s.role !== 'SUPER_ADMIN',
+    );
     const [petRecords, threadDetails, availability] = await Promise.all([
       Promise.all(
         petRows.map((p) =>

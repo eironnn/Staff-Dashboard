@@ -34,6 +34,15 @@ services:
         value: miguel.cruz@carepaws.test
       - key: SEED_STAFF_PASSWORD
         sync: false
+      # Optional single super admin (env-seeded only, never invited).
+      # Leave unset to skip; set email + password (>=12 chars) in the
+      # Render dashboard to create/reset it on deploy seed. Name optional.
+      - key: SUPER_ADMIN_EMAIL
+        sync: false
+      - key: SUPER_ADMIN_PASSWORD
+        sync: false
+      - key: SUPER_ADMIN_NAME
+        sync: false
       # Cloudflare Turnstile secret key (login bot check). Set in the
       # Render dashboard; pair with NEXT_PUBLIC_TURNSTILE_SITE_KEY on Vercel.
       - key: TURNSTILE_SECRET_KEY

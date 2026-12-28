@@ -93,12 +93,12 @@ export class InboxService {
     };
   }
 
-  /** Threads assigned to a staff member. Admin only (frontend assertAdmin). */
+  /** Threads assigned to a staff member. Admin/super admin only. */
   async assignedTo(
     actor: AuthenticatedUser,
     staffId: string,
   ): Promise<unknown[]> {
-    if (actor.role !== 'ADMIN') {
+    if (actor.role !== 'SUPER_ADMIN' && actor.role !== 'ADMIN') {
       throw new ForbiddenException('Admin only');
     }
     const threads = await this.prisma.thread.findMany({

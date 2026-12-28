@@ -12,16 +12,18 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
-/// Access role (lib/access.ts AccessRole). Exactly one ADMIN exists (Joanne);
-/// enforced in the seed and service layer — there is no role-change endpoint.
+/// Access role (lib/access.ts AccessRole). Exactly one ADMIN exists (Joanne)
+/// and at most one SUPER_ADMIN (env-seeded only, never invited); enforced in
+/// the seed and service layer — there is no role-change endpoint.
 enum AccessRole {
+  SUPER_ADMIN
   ADMIN
   DOCTOR
   STAFF_GROOMER
 }
 
-/// Clinical role (lib/data.ts StaffRole). Null for the admin, who is not
-/// clinical staff.
+/// Clinical role (lib/data.ts StaffRole). Null for the admin and the super
+/// admin, who are not clinical staff.
 enum ClinicalRole {
   VET
   VET_ASSISTANT

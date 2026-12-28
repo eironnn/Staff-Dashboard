@@ -12,6 +12,15 @@ const admin: AuthenticatedUser = {
   status: 'ACTIVE',
 };
 
+const superAdmin: AuthenticatedUser = {
+  id: 'sa1',
+  email: 'super@carepaws.test',
+  name: 'Super Admin',
+  role: 'SUPER_ADMIN',
+  clinicalRole: null,
+  status: 'ACTIVE',
+};
+
 function userRow(overrides: Record<string, unknown> = {}) {
   return {
     id: 'u2',
@@ -132,5 +141,77 @@ describe('StaffService deactivate/reactivate', () => {
     const result = await service.reactivate(admin, 'u2');
     expect(result.status).toBe('ACTIVE');
     expect(audit.record).toHaveBeenCalled();
+  });
+});
+
+describe('super admin protections', () => {
+  function prismaFor(target: Record<string, unknown>) {
+    return {
+      user: {
+        findUnique: jest.fn().mockResolvedValue(target),
+        update: jest.fn().mockImplementation(({ data }) =>
+          Promise.resolve({ ...target, ...data })),
+      },
+      refreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    };
+  }
+  const saRow = () => userRow({
+    id: 'sa1', role: 'SUPER_ADMIN', clinicalRole: null, name: 'Super Admin',
+  });
+  const adminRow = (status = 'ACTIVE') => userRow({
+    id: 'admin1', role: 'ADMIN', clinicalRole: null, name: 'Joanne', status,
+  });
+
+  it('nobody deactivates the super admin (admin, self, another super admin)', async () => {
+    for (const actor of [admin, superAdmin, { ...superAdmin, id: 'sa2' }]) {
+      const prisma = prismaFor(saRow());
+      const { service } = makeService(prisma);
+      await expect(service.deactivate(actor, 'sa1'))
+        .rejects.toBeInstanceOf(ForbiddenException);
+      expect(prisma.user.update).not.toHaveBeenCalled();
+      expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
+    }
+  });
+
+  it('nobody reactivates the super admin', async () => {
+    for (const actor of [admin, superAdmin]) {
+      const prisma = prismaFor({ ...saRow(), status: 'DEACTIVATED' });
+      const { service } = makeService(prisma);
+      await expect(service.reactivate(actor, 'sa1'))
+        .rejects.toBeInstanceOf(ForbiddenException);
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('admin cannot deactivate or reactivate the admin (self or other)', async () => {
+    const prisma = prismaFor(adminRow());
+    const { service } = makeService(prisma);
+    await expect(service.deactivate(admin, 'admin1'))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    const prisma2 = prismaFor(adminRow('DEACTIVATED'));
+    const { service: service2 } = makeService(prisma2);
+    await expect(service2.reactivate(admin, 'admin1'))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(prisma2.user.update).not.toHaveBeenCalled();
+  });
+
+  it('super admin deactivates the admin and revokes sessions', async () => {
+    const prisma = prismaFor(adminRow());
+    const { service, audit } = makeService(prisma);
+    const result = await service.deactivate(superAdmin, 'admin1');
+    expect(result.status).toBe('DEACTIVATED');
+    expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({
+      where: { userId: 'admin1', revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(audit.record).toHaveBeenCalled();
+  });
+
+  it('super admin reactivates the admin', async () => {
+    const prisma = prismaFor(adminRow('DEACTIVATED'));
+    const { service } = makeService(prisma);
+    const result = await service.reactivate(superAdmin, 'admin1');
+    expect(result.status).toBe('ACTIVE');
   });
 });

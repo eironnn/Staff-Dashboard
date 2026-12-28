@@ -6,7 +6,7 @@ import {
 export class InviteStaffDto {
   @IsString() @MaxLength(120) name!: string;
   @IsString() @MaxLength(200) email!: string;
-  /** Frontend access role: 'vet' | 'staffGroomer' (never admin).
+  /** Frontend access role: 'vet' | 'staffGroomer' (never admin/superAdmin).
    *  'groomer' is accepted as an alias for staffGroomer + groomer. */
   @IsString() accessRole!: string;
   /** Optional clinical role: 'vet' | 'vetAssistant' | 'groomer'.

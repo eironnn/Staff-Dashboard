@@ -3,6 +3,9 @@
  * passwords from env (never hard-coded), the services catalog + promo
  * codes, and the full demo dataset (demo-seed.ts) mirroring every
  * frontend screen's collections. Refuses to create a second admin.
+ * Optionally also seeds the single super admin from SUPER_ADMIN_EMAIL /
+ * SUPER_ADMIN_PASSWORD (see resolveSuperAdminSeed) — the only way that
+ * role is ever created; it cannot be invited or granted in the app.
  * Idempotent: safe on every deploy (see demo-seed.ts header).
  *
  * Run: npm run seed   (requires DATABASE_URL + SEED_*_PASSWORD in .env)
@@ -27,6 +30,107 @@ export function assertSingleAdmin(
   }
 }
 
+export interface SuperAdminSeedEnv {
+  SUPER_ADMIN_EMAIL?: string;
+  SUPER_ADMIN_PASSWORD?: string;
+  SUPER_ADMIN_NAME?: string;
+}
+
+export interface SuperAdminSeedExisting {
+  /** Email of the SUPER_ADMIN row already in the DB, if any. */
+  superAdminEmail: string | null;
+  /** Role of the account that already owns the env email, if any. */
+  emailOwnerRole: AccessRole | null;
+}
+
+export type SuperAdminSeedDecision =
+  | { action: 'skip'; level: 'info' | 'error'; message: string }
+  | { action: 'upsert'; email: string; password: string; name: string };
+
+/**
+ * Pure env-gating decision for the optional super admin seed, so the
+ * rules are unit-testable without a DB. Never throws: every problem is a
+ * skip, because the seed runs in the Render start command and a super
+ * admin misconfiguration must not fail the deploy.
+ * - Both email+password absent/blank (or .env.example placeholders):
+ *   skip (info) — super admin simply not configured.
+ * - Exactly one set, invalid email, or password < 12 chars: skip (error).
+ * - A SUPER_ADMIN already exists under a different email: skip (error);
+ *   never create a second one.
+ * - The env email already belongs to a non-super-admin account (e.g. the
+ *   single admin): skip (error); never hijack that account.
+ * - Otherwise upsert: same-email re-seed resets the password to env.
+ */
+export function resolveSuperAdminSeed(
+  env: SuperAdminSeedEnv,
+  existing: SuperAdminSeedExisting,
+): SuperAdminSeedDecision {
+  const clean = (v: string | undefined): string => {
+    const t = (v ?? '').trim();
+    return t.startsWith('<') ? '' : t;
+  };
+  const email = clean(env.SUPER_ADMIN_EMAIL).toLowerCase();
+  const password = env.SUPER_ADMIN_PASSWORD ?? '';
+  const hasPassword = clean(password) !== '';
+  if (!email && !hasPassword) {
+    return {
+      action: 'skip', level: 'info',
+      message:
+        'Super admin not configured ' +
+        '(SUPER_ADMIN_EMAIL/SUPER_ADMIN_PASSWORD unset) — skipping.',
+    };
+  }
+  if (!email || !hasPassword) {
+    return {
+      action: 'skip', level: 'error',
+      message:
+        'Super admin seed skipped: SUPER_ADMIN_EMAIL and ' +
+        'SUPER_ADMIN_PASSWORD must both be set (only one is).',
+    };
+  }
+  if (!/^\S+@\S+\.\S+$/.test(email)) {
+    return {
+      action: 'skip', level: 'error',
+      message:
+        'Super admin seed skipped: SUPER_ADMIN_EMAIL is not a valid ' +
+        'email address.',
+    };
+  }
+  if (password.length < 12) {
+    return {
+      action: 'skip', level: 'error',
+      message:
+        'Super admin seed skipped: SUPER_ADMIN_PASSWORD must be at ' +
+        'least 12 characters.',
+    };
+  }
+  if (
+    existing.superAdminEmail &&
+    existing.superAdminEmail.toLowerCase() !== email
+  ) {
+    return {
+      action: 'skip', level: 'error',
+      message:
+        `Super admin seed skipped: ${existing.superAdminEmail} is ` +
+        'already the single super admin; refusing to create a second.',
+    };
+  }
+  if (existing.emailOwnerRole && existing.emailOwnerRole !== 'SUPER_ADMIN') {
+    return {
+      action: 'skip', level: 'error',
+      message:
+        `Super admin seed skipped: ${email} already belongs to a ` +
+        `${existing.emailOwnerRole} account; refusing to hijack it.`,
+    };
+  }
+  return {
+    action: 'upsert',
+    email,
+    password,
+    name: clean(env.SUPER_ADMIN_NAME).slice(0, 120) || 'Super Admin',
+  };
+}
+
 function required(name: string): string {
   const value = process.env[name];
   if (!value || value.startsWith('<')) {
@@ -39,6 +143,9 @@ function required(name: string): string {
 }
 
 interface SeedAccount {
+  /** Also refresh name/role/clinicalRole/initials on re-seed (super admin
+   *  only; demo accounts keep in-app edits). */
+  syncProfile?: boolean;
   email: string;
   password: string;
   name: string;
@@ -54,7 +161,15 @@ async function upsertAccount(account: SeedAccount) {
   const passwordHash = await bcrypt.hash(account.password, 12);
   return prisma.user.upsert({
     where: { email: account.email.toLowerCase() },
-    update: { passwordHash, status: 'ACTIVE', deactivatedAt: null },
+    update: {
+      passwordHash, status: 'ACTIVE', deactivatedAt: null,
+      ...(account.syncProfile
+        ? {
+            name: account.name, role: account.role,
+            clinicalRole: account.clinicalRole, initials: account.initials,
+          }
+        : {}),
+    },
     create: {
       email: account.email.toLowerCase(),
       passwordHash,
@@ -153,6 +268,47 @@ async function main(): Promise<void> {
       update: { ...fields, active: true },
       create: { code, ...fields, active: true },
     });
+  }
+
+  // Optional single super admin, env-only. Runs after every seed/demo
+  // account exists so an env email colliding with one of them (incl. the
+  // single admin) is detected and skipped instead of hijacking it. Any
+  // misconfiguration logs and skips — it never fails the deploy.
+  const superAdminEnvEmail = (process.env.SUPER_ADMIN_EMAIL ?? '')
+    .trim().toLowerCase();
+  const [existingSuperAdmin, superAdminEmailOwner] = await Promise.all([
+    prisma.user.findFirst({
+      where: { role: 'SUPER_ADMIN' },
+      select: { email: true },
+    }),
+    superAdminEnvEmail && !superAdminEnvEmail.startsWith('<')
+      ? prisma.user.findUnique({
+          where: { email: superAdminEnvEmail },
+          select: { role: true },
+        })
+      : Promise.resolve(null),
+  ]);
+  const superAdminDecision = resolveSuperAdminSeed(process.env, {
+    superAdminEmail: existingSuperAdmin?.email ?? null,
+    emailOwnerRole: superAdminEmailOwner?.role ?? null,
+  });
+  if (superAdminDecision.action === 'skip') {
+    if (superAdminDecision.level === 'error') {
+      console.error(superAdminDecision.message);
+    } else {
+      console.log(superAdminDecision.message);
+    }
+  } else {
+    const superAdmin = await upsertAccount({
+      email: superAdminDecision.email,
+      password: superAdminDecision.password,
+      name: superAdminDecision.name,
+      role: 'SUPER_ADMIN',
+      clinicalRole: null,
+      initials: 'SA',
+      syncProfile: true,
+    });
+    console.log(`Seeded super admin=${superAdmin.email} (exactly one).`);
   }
 
   console.log(

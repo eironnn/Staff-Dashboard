@@ -47,17 +47,25 @@ export class StaffService {
   }
 
   /**
-   * Admin-only (enforced by @Roles on the controller). The single admin can
-   * never be deactivated — including by herself.
+   * teamManage capability (admin + super admin). The super admin can never
+   * be deactivated by anyone (including themselves or another super
+   * admin); the single admin can be deactivated only by the super admin
+   * (admin self/other still refused, keeping exactly-one-admin intact
+   * until the super admin acts).
    */
   async deactivate(
     actor: AuthenticatedUser,
     id: string,
   ): Promise<StaffMemberView> {
     const target = await this.mustFind(id);
-    if (target.role === 'ADMIN') {
+    if (target.role === 'SUPER_ADMIN') {
       throw new ForbiddenException(
-        'The single admin account cannot be deactivated.',
+        'The super admin account cannot be deactivated.',
+      );
+    }
+    if (target.role === 'ADMIN' && actor.role !== 'SUPER_ADMIN') {
+      throw new ForbiddenException(
+        'The single admin account can only be deactivated by the super admin.',
       );
     }
     if (target.status === 'DEACTIVATED') {
@@ -93,6 +101,17 @@ export class StaffService {
     id: string,
   ): Promise<StaffMemberView> {
     const target = await this.mustFind(id);
+    // Mirror of deactivate: super admin never, admin only by super admin.
+    if (target.role === 'SUPER_ADMIN') {
+      throw new ForbiddenException(
+        'The super admin account cannot be reactivated.',
+      );
+    }
+    if (target.role === 'ADMIN' && actor.role !== 'SUPER_ADMIN') {
+      throw new ForbiddenException(
+        'The single admin account can only be reactivated by the super admin.',
+      );
+    }
     if (target.status === 'ACTIVE') {
       throw new BadRequestException(`${target.name} is already active.`);
     }
@@ -156,15 +175,16 @@ export class StaffService {
    * restoreWeeklyHours is the same write with a caller snapshot).
    * Rule (lib/access.ts): own hours need availabilityOwn (Doctor/Staff),
    * anyone else's need availabilityOthers (Admin only). The admin is not
-   * clinical staff, so admin always takes the "others" branch.
+   * clinical staff, so admin always takes the "others" branch. The super
+   * admin edits anyone's hours; nobody else edits the super admin's.
    */
   async updateWeeklyHours(
     actor: AuthenticatedUser,
     staffId: string,
     days: DayHoursDto[],
   ): Promise<{ staffId: string; days: DayHoursDto[] }> {
-    this.assertCanEditAvailability(actor, staffId);
     const target = await this.mustFind(staffId);
+    this.assertCanEditAvailability(actor, staffId, target.role);
     const normalized = normalizeDays(days);
     await this.prisma.staffAvailability.upsert({
       where: { staffId },
@@ -184,7 +204,14 @@ export class StaffService {
   private assertCanEditAvailability(
     actor: AuthenticatedUser,
     staffId: string,
+    targetRole: User['role'],
   ): void {
+    if (actor.role === 'SUPER_ADMIN') return; // full access, incl. own
+    if (targetRole === 'SUPER_ADMIN') {
+      throw new ForbiddenException(
+        'Only the super admin can edit the super admin’s hours.',
+      );
+    }
     if (actor.role === 'ADMIN') return; // availabilityOthers
     if (actor.id === staffId) return; // availabilityOwn
     throw new ForbiddenException(

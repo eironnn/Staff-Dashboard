@@ -5,7 +5,8 @@ import type { AuthenticatedUser } from '../auth/authenticated-user';
 /**
  * Capability model mirrored from frontend lib/access.ts (plan §1.2).
  * The roles editor saves sparse overrides for the two clinical roles;
- * the admin row is fixed and overrides never apply to it. Locked cells
+ * the super admin row is full (every capability, incl. availabilityOwn)
+ * and the admin row is fixed — overrides never apply to either. Locked cells
  * (admin-only / vet-only) are never editable, and the guard ignores any
  * stored override for them defensively.
  */
@@ -46,34 +47,34 @@ export const PERMISSION_MATRIX: Record<
   Capability,
   Record<AccessRole, boolean>
 > = {
-  overview: { ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
-  myWork: { ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
-  notifications: { ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
-  bookings: { ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
-  schedule: { ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
-  checkin: { ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
-  patients: { ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
-  patientsMedicalEdit: { ADMIN: true, DOCTOR: true, STAFF_GROOMER: false },
-  clients: { ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
-  triageConfirm: { ADMIN: true, DOCTOR: true, STAFF_GROOMER: false },
-  triageOverride: { ADMIN: true, DOCTOR: true, STAFF_GROOMER: false },
-  inbox: { ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
-  ordersAdvance: { ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
-  ordersCancelRefund: { ADMIN: true, DOCTOR: false, STAFF_GROOMER: false },
-  billing: { ADMIN: true, DOCTOR: true, STAFF_GROOMER: false },
-  inventoryManage: { ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
-  inventorySignoff: { ADMIN: true, DOCTOR: true, STAFF_GROOMER: false },
-  availabilityOwn: { ADMIN: false, DOCTOR: true, STAFF_GROOMER: true },
-  availabilityOthers: { ADMIN: true, DOCTOR: false, STAFF_GROOMER: false },
-  reminders: { ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
-  announcements: { ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
-  analytics: { ADMIN: true, DOCTOR: true, STAFF_GROOMER: false },
-  teamView: { ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
-  teamManage: { ADMIN: true, DOCTOR: false, STAFF_GROOMER: false },
-  rolesEditor: { ADMIN: true, DOCTOR: false, STAFF_GROOMER: false },
-  auditLog: { ADMIN: true, DOCTOR: false, STAFF_GROOMER: false },
-  settingsClinic: { ADMIN: true, DOCTOR: false, STAFF_GROOMER: false },
-  settingsSelf: { ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
+  overview: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
+  myWork: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
+  notifications: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
+  bookings: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
+  schedule: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
+  checkin: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
+  patients: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
+  patientsMedicalEdit: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: true, STAFF_GROOMER: false },
+  clients: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
+  triageConfirm: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: true, STAFF_GROOMER: false },
+  triageOverride: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: true, STAFF_GROOMER: false },
+  inbox: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
+  ordersAdvance: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
+  ordersCancelRefund: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: false, STAFF_GROOMER: false },
+  billing: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: true, STAFF_GROOMER: false },
+  inventoryManage: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
+  inventorySignoff: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: true, STAFF_GROOMER: false },
+  availabilityOwn: { SUPER_ADMIN: true, ADMIN: false, DOCTOR: true, STAFF_GROOMER: true },
+  availabilityOthers: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: false, STAFF_GROOMER: false },
+  reminders: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
+  announcements: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
+  analytics: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: true, STAFF_GROOMER: false },
+  teamView: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
+  teamManage: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: false, STAFF_GROOMER: false },
+  rolesEditor: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: false, STAFF_GROOMER: false },
+  auditLog: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: false, STAFF_GROOMER: false },
+  settingsClinic: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: false, STAFF_GROOMER: false },
+  settingsSelf: { SUPER_ADMIN: true, ADMIN: true, DOCTOR: true, STAFF_GROOMER: true },
 };
 
 export const CAPABILITY_LABEL: Record<Capability, string> = {
@@ -152,7 +153,7 @@ export function normalizeOverrides(raw: unknown): PermissionOverrides {
   return out;
 }
 
-/** Frontend can(): overrides first for clinical roles, admin row fixed. */
+/** Frontend can(): overrides first for clinical roles; super admin/admin rows fixed. */
 export function can(
   role: AccessRole,
   capability: Capability,
