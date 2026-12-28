@@ -302,6 +302,10 @@ export function mapStaffMember(r: Row): StaffMember {
 export function mapTeamMember(r: Row): TeamMember {
   return {
     ...mapStaffMember(r),
+    // Access tier maps distinctly: SUPER_ADMIN/ADMIN rows must never
+    // collapse into a clinical role. Their clinical `role` (from a null
+    // clinicalRole) is a placeholder; accessRole is authoritative.
+    accessRole: recipientRoleOf(r.role),
     status: String(r.status ?? 'ACTIVE').toLowerCase() as TeamMember['status'],
     invitedAt: toManilaWallOpt(r.invitedAt),
     deactivatedAt: toManilaWallOpt(r.deactivatedAt),
@@ -565,10 +569,13 @@ export function mapNotification(r: Row): ClinicNotification {
   };
 }
 
-/** Backend AccessRole (ADMIN/DOCTOR/STAFF_GROOMER) or an already-mapped
- *  frontend role -> frontend AccessRole; absent stays absent. */
+/** Backend AccessRole (SUPER_ADMIN/ADMIN/DOCTOR/STAFF_GROOMER) or an
+ *  already-mapped frontend role -> frontend AccessRole; absent stays absent. */
 function recipientRoleOf(v: unknown): AccessRole | undefined {
   switch (v) {
+    case 'SUPER_ADMIN':
+    case 'superAdmin':
+      return 'superAdmin';
     case 'ADMIN':
     case 'admin':
       return 'admin';

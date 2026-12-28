@@ -93,6 +93,7 @@ import {
 } from './data';
 import {
   ACCESS_ROLE_LABEL,
+  canManageTeamMember,
   CAPABILITY_LABEL,
   CRITICAL_CAPABILITIES,
   can,
@@ -2098,22 +2099,41 @@ export async function changePassword(
 // ---------------------------------------------------------------- admin workspace (Phase G)
 
 // Every admin action re-checks the demo role and throws 'Admin only'
-// otherwise. The single admin (Joanne) has no TeamMember row, so she can
-// never appear in the roster or be deactivated — guardNotAdminTarget
-// enforces the identity edge defensively.
+// otherwise (Admin and Super Admin both pass requireAdmin). Target rules
+// mirror the backend: the Super Admin row is protected from everyone,
+// and the single Admin (Joanne) row is manageable only by the Super
+// Admin — guardTeamTarget enforces both, plus the legacy identity edge.
 
-/** Admin guard for all actions below. Resolves the acting user from the
- * demo session cookie (same as currentActor) and throws 'Admin only'
- * otherwise — so a forged or non-admin cookie can never pass in production. */
+/** Admin-tier guard for all actions below (Admin or Super Admin).
+ * Resolves the acting user from the demo session cookie (same as
+ * currentActor) and throws 'Admin only' otherwise — so a forged or
+ * clinical-role cookie can never pass in production. */
 async function assertAdmin(): Promise<DemoUser> {
   const u = await currentActor();
   requireAdmin(u);
   return u;
 }
 
-/** The admin identity can never be a team-management target. */
-function guardNotAdminTarget(me: DemoUser, m: TeamMember): void {
-  if (me.role === 'admin' && (m.name === me.name || m.id === me.staffId)) {
+/** Team-target guard mirroring the backend: Super Admin row untouchable
+ *  by anyone; Admin row Super-Admin-only; clinical rows Admin/Super
+ *  Admin. The legacy identity edge (a clinical row colliding with the
+ *  signed-in Admin/Super Admin identity) stays refused defensively. */
+function guardTeamTarget(me: DemoUser, m: TeamMember): void {
+  if (m.accessRole === 'superAdmin') {
+    throw new Error(
+      'The Super Admin account is protected and cannot be changed here.',
+    );
+  }
+  if (!canManageTeamMember(me.role, m.accessRole)) {
+    throw new Error(
+      'The single admin account can only be changed by the Super Admin.',
+    );
+  }
+  if (
+    (me.role === 'admin' || me.role === 'superAdmin') &&
+    m.accessRole !== 'admin' &&
+    (m.name === me.name || (me.staffId !== null && m.id === me.staffId))
+  ) {
     throw new Error('The single admin account cannot be changed here.');
   }
 }
@@ -2155,8 +2175,9 @@ let inviteSeq = 0;
 
 /**
  * Invite a team member. `accessRole` is Doctor or Staff & Groomer only —
- * the admin role can never be granted. Returns the created member so the
- * UI can Undo (revokeInvite) without re-reading the store.
+ * the admin and super admin roles can never be granted. Returns the
+ * created member so the UI can Undo (revokeInvite) without re-reading
+ * the store.
  */
 async function seed_inviteStaffMember(input: {
   name: string;
@@ -2172,7 +2193,7 @@ async function seed_inviteStaffMember(input: {
     throw new Error('Enter a valid email address.');
   if (input.accessRole !== 'vet' && input.accessRole !== 'staffGroomer')
     throw new Error(
-      'Role must be Doctor or Staff & Groomer — the admin role cannot be granted.',
+      'Role must be Doctor or Staff & Groomer — the admin and super admin roles cannot be granted.',
     );
   if (input.accessRole === 'vet' && input.clinicalRole && input.clinicalRole !== 'vet')
     throw new Error('A Doctor invite must have the Veterinarian clinical role.');
@@ -2190,6 +2211,7 @@ async function seed_inviteStaffMember(input: {
     id: `s-inv-${++inviteSeq}`,
     name,
     role,
+    accessRole: input.accessRole,
     initials: initialsFor(name),
     focus:
       role === 'vet'
@@ -2225,6 +2247,7 @@ async function seed_inviteStaffMember(input: {
 async function seed_resendInvite(id: string): Promise<InviteResult> {
   const me = await assertAdmin();
   const m = findTeamMember(id);
+  guardTeamTarget(me, m);
   if (m.status !== 'invited')
     throw new Error('Only pending invites can be resent.');
   m.invitedAt = nowManilaISO();
@@ -2245,6 +2268,7 @@ async function seed_revokeInvite(id: string): Promise<void> {
   const i = __store.teamMembers.findIndex((m) => m.id === id);
   if (i < 0) throw new Error(`Unknown team member ${id}`);
   const m = __store.teamMembers[i];
+  guardTeamTarget(me, m);
   if (m.status !== 'invited')
     throw new Error('Only pending invites can be revoked.');
   __store.teamMembers.splice(i, 1);
@@ -2265,7 +2289,7 @@ async function seed_revokeInvite(id: string): Promise<void> {
 async function seed_deactivateStaffMember(id: string): Promise<void> {
   const me = await assertAdmin();
   const m = findTeamMember(id);
-  guardNotAdminTarget(me, m);
+  guardTeamTarget(me, m);
   if (m.status === 'deactivated')
     throw new Error(`${m.name} is already deactivated.`);
   if (m.status === 'invited')
@@ -2298,7 +2322,7 @@ async function seed_deactivateStaffMember(id: string): Promise<void> {
 async function seed_reactivateStaffMember(id: string): Promise<void> {
   const me = await assertAdmin();
   const m = findTeamMember(id);
-  guardNotAdminTarget(me, m);
+  guardTeamTarget(me, m);
   if (m.status !== 'deactivated')
     throw new Error(`${m.name} is not deactivated.`);
   m.status = 'active';
@@ -2311,7 +2335,8 @@ async function seed_reactivateStaffMember(id: string): Promise<void> {
   refresh('/availability');
 }
 
-/** Change a member's clinical role (vet/vetAssistant/groomer — never admin). */
+/** Change a member's clinical role (vet/vetAssistant/groomer — never
+ *  admin/super admin; Admin row only when the actor is Super Admin). */
 async function seed_updateStaffClinicalRole(
   id: string,
   role: StaffRole,
@@ -2334,10 +2359,10 @@ async function applyStaffClinicalRole(
 ): Promise<{ member: TeamMember; prev: StaffRole }> {
   const me = await assertAdmin();
   const m = findTeamMember(id);
-  guardNotAdminTarget(me, m);
+  guardTeamTarget(me, m);
   if (role !== 'vet' && role !== 'vetAssistant' && role !== 'groomer')
     throw new Error(
-      'Clinical role must be Veterinarian, Vet Assistant, or Groomer — never admin.',
+      'Clinical role must be Veterinarian, Vet Assistant, or Groomer — never admin or super admin.',
     );
   const prev = m.role;
   m.role = role;
@@ -4038,7 +4063,8 @@ async function seed_createLeaveRequest(
   }
   const reason = input.reason.trim();
   if (!reason) return { ok: false, error: 'Add a reason for the request.' };
-  const memberId = me.staffId ?? 'admin';
+  const memberId =
+    me.staffId ?? (me.role === 'superAdmin' ? 'super-admin' : 'admin');
   const overlapping = __store.leaveRequests.some(
     (r) =>
       r.memberId === memberId &&
@@ -4091,7 +4117,8 @@ async function seed_deleteLeaveRequest(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   await requireCapability('myWork');
   const me = await currentActor();
-  const memberId = me.staffId ?? 'admin';
+  const memberId =
+    me.staffId ?? (me.role === 'superAdmin' ? 'super-admin' : 'admin');
   const i = __store.leaveRequests.findIndex((r) => r.id === id);
   if (i < 0 || __store.leaveRequests[i].memberId !== memberId) {
     return { ok: false, error: `Unknown request ${id}.` };

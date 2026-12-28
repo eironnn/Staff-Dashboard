@@ -22,12 +22,14 @@ function isActive(pathname: string, href: string) {
 
 /** Role color for the chip (text+color: the label carries the meaning). */
 const ROLE_COLOR: Record<AccessRole, string> = {
+  superAdmin: 'var(--title)',
   admin: 'var(--title)',
   vet: 'var(--title)',
   staffGroomer: 'var(--title)',
 };
 
 const ROLE_ICON = {
+  superAdmin: 'shield',
   admin: 'shield',
   vet: 'stethoscope',
   staffGroomer: 'scissors',

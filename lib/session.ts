@@ -17,6 +17,7 @@ import type { AccessRole } from './access';
 export const DEMO_ROLE_COOKIE = 'cp-demo-role';
 
 export function accessRoleFor(dto: PublicUserDto): AccessRole {
+  if (dto.role === 'SUPER_ADMIN') return 'superAdmin';
   if (dto.role === 'ADMIN') return 'admin';
   if (dto.role === 'DOCTOR') return 'vet';
   return 'staffGroomer';
@@ -25,8 +26,8 @@ export function accessRoleFor(dto: PublicUserDto): AccessRole {
 export function demoUserForDto(dto: PublicUserDto): DemoUser {
   return {
     role: accessRoleFor(dto),
-    // Admin has no clinical staff row (single-admin model).
-    staffId: dto.role === 'ADMIN' ? null : dto.id,
+    // Super Admin/Admin have no clinical staff row (oversight accounts).
+    staffId: dto.role === 'ADMIN' || dto.role === 'SUPER_ADMIN' ? null : dto.id,
     name: dto.name,
     photoUrl: dto.photoUrl ?? undefined,
   };
@@ -39,15 +40,19 @@ export const getSessionUser = cache(
       const user = getCurrentUser();
       return {
         dto: {
-          id: user.staffId ?? 'seed-admin',
+          id:
+            user.staffId ??
+            (user.role === 'superAdmin' ? 'seed-super-admin' : 'seed-admin'),
           email: '',
           name: user.name,
           role:
-            user.role === 'admin'
-              ? 'ADMIN'
-              : user.role === 'vet'
-                ? 'DOCTOR'
-                : 'STAFF_GROOMER',
+            user.role === 'superAdmin'
+              ? 'SUPER_ADMIN'
+              : user.role === 'admin'
+                ? 'ADMIN'
+                : user.role === 'vet'
+                  ? 'DOCTOR'
+                  : 'STAFF_GROOMER',
           clinicalRole: null,
           status: 'ACTIVE',
           initials: null,

@@ -277,7 +277,7 @@ export default function MyWorkList({
         <div>
           <h1 className={HERO_TITLE}>My work</h1>
           <p className={HERO_SUB}>
-            {role === 'admin'
+            {role === 'admin' || role === 'superAdmin'
               ? 'Clinic-level priorities that need oversight.'
               : `A focused list of work assigned to ${name ?? ACCESS_ROLE_LABEL[role]}.`}
           </p>

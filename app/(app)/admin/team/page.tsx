@@ -1,4 +1,5 @@
 import { getTeamMembers } from '@/lib/data';
+import { getCurrentDemoUser } from '@/lib/session';
 import TeamScreen from './TeamScreen';
 
 // /admin/team — invite, deactivate/reactivate, change clinical role. The
@@ -9,5 +10,6 @@ import TeamScreen from './TeamScreen';
 export const instant = false;
 
 export default async function AdminTeamPage() {
-  return <TeamScreen initialMembers={getTeamMembers()} />;
+  const user = await getCurrentDemoUser();
+  return <TeamScreen initialMembers={getTeamMembers()} actorRole={user.role} />;
 }

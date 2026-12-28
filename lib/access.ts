@@ -3,7 +3,8 @@
 //
 // Pure and client-safe: no server APIs, no next/headers, no Date. Safe to
 // import from client components, server components, and unit tests.
-// The permission matrix mirrors the admin-role plan §1.2 (3-role model).
+// The permission matrix mirrors the admin-role plan §1.2, plus the
+// Super Admin role above the single Admin (full capabilities, protected).
 // ---------------------------------------------------------------------------
 
 import type { IconName } from '@/components/ui/icons';
@@ -18,12 +19,19 @@ import {
 } from './data';
 import type { DemoUser } from './data';
 
-export type AccessRole = 'admin' | 'vet' | 'staffGroomer';
+export type AccessRole = 'superAdmin' | 'admin' | 'vet' | 'staffGroomer';
 
-export const ACCESS_ROLES: readonly AccessRole[] = ['admin', 'vet', 'staffGroomer'];
+/** Highest first: Super Admin sits above the single Admin (Joanne). */
+export const ACCESS_ROLES: readonly AccessRole[] = [
+  'superAdmin',
+  'admin',
+  'vet',
+  'staffGroomer',
+];
 
 /** Display label per access role. Doctor = the vet login, Staff & Groomer = merged role. */
 export const ACCESS_ROLE_LABEL: Record<AccessRole, string> = {
+  superAdmin: 'Super Admin',
   admin: 'Admin',
   vet: 'Doctor',
   staffGroomer: 'Staff & Groomer',
@@ -67,41 +75,44 @@ export type Capability =
  * - staffGroomer decides grooming bookings only; the capability stays true and the
  *   service-line restriction is enforced in the booking server actions.
  * - availabilityOwn is false for admin: the admin is not clinical staff (plan §1.1).
+ * - superAdmin holds every capability, including availabilityOwn and the
+ *   locked admin-only/clinical-authority cells.
  */
 export const PERMISSION_MATRIX: Record<Capability, Record<AccessRole, boolean>> = {
-  overview: { admin: true, vet: true, staffGroomer: true },
-  myWork: { admin: true, vet: true, staffGroomer: true },
-  notifications: { admin: true, vet: true, staffGroomer: true },
-  bookings: { admin: true, vet: true, staffGroomer: true },
-  schedule: { admin: true, vet: true, staffGroomer: true },
-  checkin: { admin: true, vet: true, staffGroomer: true },
-  patients: { admin: true, vet: true, staffGroomer: true },
-  patientsMedicalEdit: { admin: true, vet: true, staffGroomer: false },
-  clients: { admin: true, vet: true, staffGroomer: true },
-  triageConfirm: { admin: true, vet: true, staffGroomer: false },
-  triageOverride: { admin: true, vet: true, staffGroomer: false },
-  inbox: { admin: true, vet: true, staffGroomer: true },
-  ordersAdvance: { admin: true, vet: true, staffGroomer: true },
-  ordersCancelRefund: { admin: true, vet: false, staffGroomer: false },
-  billing: { admin: true, vet: true, staffGroomer: false },
-  inventoryManage: { admin: true, vet: true, staffGroomer: true },
-  inventorySignoff: { admin: true, vet: true, staffGroomer: false },
-  availabilityOwn: { admin: false, vet: true, staffGroomer: true },
-  availabilityOthers: { admin: true, vet: false, staffGroomer: false },
-  reminders: { admin: true, vet: true, staffGroomer: true },
-  announcements: { admin: true, vet: true, staffGroomer: true },
-  analytics: { admin: true, vet: true, staffGroomer: false },
-  teamView: { admin: true, vet: true, staffGroomer: true },
-  teamManage: { admin: true, vet: false, staffGroomer: false },
-  rolesEditor: { admin: true, vet: false, staffGroomer: false },
-  auditLog: { admin: true, vet: false, staffGroomer: false },
-  settingsClinic: { admin: true, vet: false, staffGroomer: false },
-  settingsSelf: { admin: true, vet: true, staffGroomer: true },
+  overview: { superAdmin: true, admin: true, vet: true, staffGroomer: true },
+  myWork: { superAdmin: true, admin: true, vet: true, staffGroomer: true },
+  notifications: { superAdmin: true, admin: true, vet: true, staffGroomer: true },
+  bookings: { superAdmin: true, admin: true, vet: true, staffGroomer: true },
+  schedule: { superAdmin: true, admin: true, vet: true, staffGroomer: true },
+  checkin: { superAdmin: true, admin: true, vet: true, staffGroomer: true },
+  patients: { superAdmin: true, admin: true, vet: true, staffGroomer: true },
+  patientsMedicalEdit: { superAdmin: true, admin: true, vet: true, staffGroomer: false },
+  clients: { superAdmin: true, admin: true, vet: true, staffGroomer: true },
+  triageConfirm: { superAdmin: true, admin: true, vet: true, staffGroomer: false },
+  triageOverride: { superAdmin: true, admin: true, vet: true, staffGroomer: false },
+  inbox: { superAdmin: true, admin: true, vet: true, staffGroomer: true },
+  ordersAdvance: { superAdmin: true, admin: true, vet: true, staffGroomer: true },
+  ordersCancelRefund: { superAdmin: true, admin: true, vet: false, staffGroomer: false },
+  billing: { superAdmin: true, admin: true, vet: true, staffGroomer: false },
+  inventoryManage: { superAdmin: true, admin: true, vet: true, staffGroomer: true },
+  inventorySignoff: { superAdmin: true, admin: true, vet: true, staffGroomer: false },
+  availabilityOwn: { superAdmin: true, admin: false, vet: true, staffGroomer: true },
+  availabilityOthers: { superAdmin: true, admin: true, vet: false, staffGroomer: false },
+  reminders: { superAdmin: true, admin: true, vet: true, staffGroomer: true },
+  announcements: { superAdmin: true, admin: true, vet: true, staffGroomer: true },
+  analytics: { superAdmin: true, admin: true, vet: true, staffGroomer: false },
+  teamView: { superAdmin: true, admin: true, vet: true, staffGroomer: true },
+  teamManage: { superAdmin: true, admin: true, vet: false, staffGroomer: false },
+  rolesEditor: { superAdmin: true, admin: true, vet: false, staffGroomer: false },
+  auditLog: { superAdmin: true, admin: true, vet: false, staffGroomer: false },
+  settingsClinic: { superAdmin: true, admin: true, vet: false, staffGroomer: false },
+  settingsSelf: { superAdmin: true, admin: true, vet: true, staffGroomer: true },
 };
 
 /** Action-level check shared by nav, pages, and (later) server actions.
  *  Consults the admin-set permission overrides (roles editor) before the
- *  base matrix. The admin row is fixed — overrides never apply to it. */
+ *  base matrix. The Super Admin and Admin rows are fixed — overrides
+ *  never apply to them (only vet/staffGroomer consult overrides). */
 export function can(role: AccessRole, capability: Capability): boolean {
   if (role === 'vet' || role === 'staffGroomer') {
     const o = __store.permissionOverrides[capability]?.[role];
@@ -152,7 +163,7 @@ export const CRITICAL_CAPABILITIES: readonly Capability[] = [
   'ordersCancelRefund',
 ];
 
-/** Capabilities only the single admin holds — never editable for clinical roles. */
+/** Capabilities only Super Admin/Admin hold — never editable for clinical roles. */
 const ADMIN_ONLY_CAPABILITIES: readonly Capability[] = [
   'teamManage',
   'rolesEditor',
@@ -170,8 +181,8 @@ const VET_ONLY_CAPABILITIES: readonly Capability[] = [
 ];
 
 /**
- * Whether the roles editor may change this cell. The Admin column is
- * always fixed (the single admin is not editable).
+ * Whether the roles editor may change this cell. The Super Admin and
+ * Admin columns are always fixed (neither is editable).
  */
 export function isPermissionEditable(
   capability: Capability,
@@ -261,9 +272,31 @@ export function visibleNav(role: AccessRole): NavItem[] {
   );
 }
 
-/** Guard for admin-only server actions and routes. Throws 'Admin only' otherwise. */
+/** Guard for admin-tier server actions and routes. Despite the legacy
+ *  name, this accepts BOTH the single Admin and the Super Admin above
+ *  her; it throws 'Admin only' for clinical roles. Target-level rules
+ *  (Super Admin row untouchable, Admin row Super-Admin-only) are enforced
+ *  separately where a team row is the target. */
 export function requireAdmin(user: DemoUser): void {
-  if (user.role !== 'admin') throw new Error('Admin only');
+  if (user.role !== 'admin' && user.role !== 'superAdmin')
+    throw new Error('Admin only');
+}
+
+/**
+ * Whether an actor may manage (deactivate/reactivate/clinical-role/invite
+ * actions on) a team row with the given access role. The Super Admin row
+ * is protected from everyone, including the Super Admin; the single
+ * Admin row is manageable only by the Super Admin; clinical rows are
+ * manageable by Admin and Super Admin. An absent target role is a legacy
+ * clinical row.
+ */
+export function canManageTeamMember(
+  actorRole: AccessRole,
+  targetRole: AccessRole | undefined,
+): boolean {
+  if (targetRole === 'superAdmin') return false;
+  if (targetRole === 'admin') return actorRole === 'superAdmin';
+  return actorRole === 'admin' || actorRole === 'superAdmin';
 }
 
 /** Type guard for role strings coming from outside (cookie, form input). */
@@ -277,8 +310,8 @@ export function isAccessRole(value: unknown): value is AccessRole {
 // ---------------------------------------------------------------------------
 // Notification-center scoping (Phase H, plan §1.2).
 //
-// Pure and client-safe. Admin sees every type (including their own
-// actions — the single admin is the oversight surface); the vet sees
+// Pure and client-safe. Super Admin and Admin see every type (including
+// their own actions — they are the oversight surface); the vet sees
 // bookings, urgent triage, inbox, and clinical reminders; Staff &
 // Groomer sees inbox, orders, inventory, and grooming reminders.
 // Announcement notifications reach every role since all roles share
@@ -289,14 +322,14 @@ export function isAccessRole(value: unknown): value is AccessRole {
 // recipient; recipientRole -> only that role (+ admin) instead of
 // the kind table (grooming bookings reach Staff & Groomer this way).
 /** Whether one notification is visible to a viewer. viewerId is the
- *  signed-in user's staff id (null for admin); omit only for legacy
+ *  signed-in user's staff id (null for Super Admin/Admin); omit only for legacy
  *  seed rows, which carry no recipient/actor fields. */
 export function notificationVisible(
   role: AccessRole,
   n: ClinicNotification,
   viewerId?: string | null,
 ): boolean {
-  if (role === 'admin') return true;
+  if (role === 'admin' || role === 'superAdmin') return true;
   if (n.recipientUserId) return n.recipientUserId === viewerId;
   if (n.actorId && viewerId && n.actorId === viewerId) return false;
   if (n.recipientRole) return n.recipientRole === role;
@@ -349,7 +382,7 @@ export function unreadNotificationCount(
 // Phase I: per-role notification preferences.
 //
 // The toggles on /settings use the same kinds as notificationVisible above:
-// - admin: every kind
+// - superAdmin/admin: every kind
 // - vet: booking requests, urgent triage, inbox, clinical reminders
 // - staffGroomer: inbox, orders, inventory, grooming reminders
 // ---------------------------------------------------------------------------
@@ -369,7 +402,7 @@ const KIND_LABEL: Record<NotificationKind, string> = {
 export function notificationPrefKinds(
   role: AccessRole,
 ): { kind: NotificationKind; label: string }[] {
-  if (role === 'admin') {
+  if (role === 'admin' || role === 'superAdmin') {
     return NOTIFICATION_KINDS.map((kind) => ({ kind, label: KIND_LABEL[kind] }));
   }
   if (role === 'vet') {

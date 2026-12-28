@@ -10,6 +10,7 @@ import {
   apiPost,
   apiPut,
   ApiError,
+  type PublicUserDto,
 } from './api';
 import {
   __store,
@@ -1783,6 +1784,32 @@ export async function updateOwnProfile(patch: {
 
 // -------------------------------------------------------------------- team
 
+/**
+ * Frontend mirror of the backend team-target rules (the backend remains
+ * authoritative): the Super Admin row is protected from everyone, and
+ * the single Admin row is manageable only by the Super Admin. The target
+ * is read from the hydrated roster; an unknown target (cold store) is
+ * left for the backend to refuse. The actor check for an Admin target
+ * resolves /auth/me rather than trusting the warm store's currentUser.
+ */
+async function guardTeamTargetViaApi(id: string): Promise<void> {
+  const target = __store.teamMembers.find((m) => m.id === id);
+  if (!target) return;
+  if (target.accessRole === 'superAdmin') {
+    throw new Error(
+      'The Super Admin account is protected and cannot be changed here.',
+    );
+  }
+  if (target.accessRole === 'admin') {
+    const me = await apiGet<PublicUserDto>('/auth/me');
+    if (me.role !== 'SUPER_ADMIN') {
+      throw new Error(
+        'The single admin account can only be changed by the Super Admin.',
+      );
+    }
+  }
+}
+
 export async function inviteStaffMember(input: {
   name: string;
   email: string;
@@ -1790,6 +1817,13 @@ export async function inviteStaffMember(input: {
   /** Direct groomer invites: accessRole 'staffGroomer' + 'groomer'. */
   clinicalRole?: StaffRole;
 }): Promise<InviteResult> {
+  // Invite UI offers Doctor/Staff & Groomer only; refuse anything else
+  // (admin/super admin can never be granted) before it reaches the API.
+  if (input.accessRole !== 'vet' && input.accessRole !== 'staffGroomer') {
+    throw new Error(
+      'Role must be Doctor or Staff & Groomer — the admin and super admin roles cannot be granted.',
+    );
+  }
   const row = await apiPost<Row>('/admin/staff/invite', input);
   const member = mapTeamMember(row);
   recordInverse(
@@ -1812,6 +1846,7 @@ export async function inviteStaffMember(input: {
 
 /** Rotate a pending invite's accept link; returns the new token once. */
 export async function resendInvite(id: string): Promise<InviteResult> {
+  await guardTeamTargetViaApi(id);
   const row = await apiPost<Row>(`/admin/staff/${id}/resend-invite`);
   refresh('/admin/team');
   refresh('/team');
@@ -1823,12 +1858,14 @@ export async function resendInvite(id: string): Promise<InviteResult> {
 }
 
 export async function revokeInvite(id: string): Promise<void> {
+  await guardTeamTargetViaApi(id);
   await apiPost(`/admin/staff/${id}/revoke-invite`);
   refresh('/admin/team');
   refresh('/team');
 }
 
 export async function deactivateStaffMember(id: string): Promise<void> {
+  await guardTeamTargetViaApi(id);
   const m = mapTeamMember(await apiPost<Row>(`/staff/${id}/deactivate`));
   recordInverse(
     `${m.name} deactivated.`,
@@ -1844,6 +1881,7 @@ export async function deactivateStaffMember(id: string): Promise<void> {
 }
 
 export async function reactivateStaffMember(id: string): Promise<void> {
+  await guardTeamTargetViaApi(id);
   const m = mapTeamMember(await apiPost<Row>(`/staff/${id}/reactivate`));
   recordInverse(
     `${m.name} reactivated.`,
@@ -1862,6 +1900,7 @@ export async function updateStaffClinicalRole(
   id: string,
   role: StaffRole,
 ): Promise<void> {
+  await guardTeamTargetViaApi(id);
   const prev = __store.teamMembers.find((m) => m.id === id)?.role;
   const r = await apiPatch<Row>(`/admin/staff/${id}/clinical-role`, { role });
   const name = r.name ?? __store.teamMembers.find((m) => m.id === id)?.name ?? 'Member';
@@ -1882,6 +1921,7 @@ export async function restoreStaffClinicalRole(
   id: string,
   prevRole: StaffRole,
 ): Promise<void> {
+  await guardTeamTargetViaApi(id);
   await apiPatch(`/admin/staff/${id}/clinical-role`, { role: prevRole });
   refresh('/admin/team');
   refresh('/team');

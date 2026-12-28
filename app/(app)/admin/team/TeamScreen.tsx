@@ -17,7 +17,11 @@ import {
   revokeInvite,
   updateStaffClinicalRole,
 } from '@/lib/actions';
-import { ACCESS_ROLE_LABEL } from '@/lib/access';
+import {
+  ACCESS_ROLE_LABEL,
+  canManageTeamMember,
+  type AccessRole,
+} from '@/lib/access';
 import type { ClinicalRole } from '@/lib/data';
 import {
   PrimaryButton,
@@ -40,13 +44,40 @@ import {
 } from '@/components/ui/html';
 
 // /admin/team — invite, deactivate/reactivate, change clinical role.
-// The single admin (Joanne) has no TeamMember row and never appears here.
+// The protected Super Admin row and the single Admin (Joanne) row appear
+// at the top: Super Admin is untouchable by anyone; the Admin row's
+// actions are enabled only for a Super Admin actor.
 //
 // Client screen: the roster is read per request on the server (see page.tsx)
 // so invites/deactivations stay visible across reloads and in other pages;
 // this page's own mutations still apply via the actions' return values.
 export interface TeamScreenProps {
   initialMembers: TeamMember[];
+  /** Signed-in actor's access role — drives protected-row controls. */
+  actorRole: AccessRole;
+}
+
+/** Display order: Super Admin above Admin above clinical rows. */
+const ACCESS_RANK: Record<AccessRole, number> = {
+  superAdmin: 0,
+  admin: 1,
+  vet: 2,
+  staffGroomer: 3,
+};
+
+function AccessBadge({ role }: { role: 'superAdmin' | 'admin' }) {
+  const superAdmin = role === 'superAdmin';
+  return (
+    <span
+      className="inline-flex shrink-0 items-center gap-[5px] rounded-full px-[9px] py-[6px] text-[10px] font-[850]"
+      style={{
+        color: superAdmin ? 'var(--brand-strong)' : 'var(--blue)',
+        background: superAdmin ? 'var(--brand-soft)' : 'var(--blue-bg)',
+      }}
+    >
+      {ACCESS_ROLE_LABEL[role]}
+    </span>
+  );
 }
 
 const STATUS_STYLE: Record<
@@ -74,7 +105,8 @@ function StatusBadge({ status }: { status: TeamMember['status'] }) {
 const CLINICAL_ROLES: StaffRole[] = ['vet', 'vetAssistant', 'groomer'];
 
 /** Invite choices: Doctor, Staff & Groomer (vet assistant), or a groomer
- *  invited directly (Staff & Groomer access + groomer clinical role). */
+ *  invited directly (Staff & Groomer access + groomer clinical role).
+ *  Admin and Super Admin are deliberately never offered. */
 type InviteRoleChoice = ClinicalRole | 'groomer';
 const INVITE_ROLES: Array<{ value: InviteRoleChoice; label: string }> = [
   { value: 'vet', label: ACCESS_ROLE_LABEL.vet },
@@ -264,7 +296,7 @@ function DeactivateConfirm({
   );
 }
 
-export default function TeamScreen({ initialMembers }: TeamScreenProps) {
+export default function TeamScreen({ initialMembers, actorRole }: TeamScreenProps) {
   const [members, setMembers] = useState<TeamMember[]>(initialMembers);
   // Fresh server props on navigation / revalidation replace local state
   // (own mutations already match server truth via return values).
@@ -477,7 +509,18 @@ export default function TeamScreen({ initialMembers }: TeamScreenProps) {
     }
   }
 
-  const activeCount = members.filter((m) => m.status === 'active').length;
+  // Clinical actives only — protected oversight rows are not team pool.
+  const activeCount = members.filter(
+    (m) =>
+      m.status === 'active' &&
+      m.accessRole !== 'superAdmin' &&
+      m.accessRole !== 'admin',
+  ).length;
+  const displayMembers = [...members].sort(
+    (a, b) =>
+      ACCESS_RANK[a.accessRole ?? 'staffGroomer'] -
+      ACCESS_RANK[b.accessRole ?? 'staffGroomer'],
+  );
   return (
     <>
       <div className={HERO}>
@@ -493,7 +536,8 @@ export default function TeamScreen({ initialMembers }: TeamScreenProps) {
           <div>
             <h2 className={SECTION_TITLE}>New team account</h2>
             <p className={SECTION_SUB}>
-              Joanne is the single admin — the admin role cannot be granted or transferred.
+              Joanne is the single Admin and the Super Admin sits above her —
+              neither role can be granted or transferred here.
             </p>
           </div>
         </div>
@@ -548,8 +592,8 @@ export default function TeamScreen({ initialMembers }: TeamScreenProps) {
         </div>
         <p className="mb-0 mt-3 text-[10px] leading-[1.45] text-[var(--muted)]">
           No email is sent. You get a one-time accept link to share yourself; it expires in 7
-          days. Invited members appear below as Invited until they join. The admin role is never
-          offered here.
+          days. Invited members appear below as Invited until they join. Admin and Super Admin
+          are never offered here.
         </p>
         {inviteLink ? (
           <InviteLinkPanel invite={inviteLink} onDismiss={() => setInviteLink(null)} />
@@ -564,8 +608,17 @@ export default function TeamScreen({ initialMembers }: TeamScreenProps) {
           </div>
         </div>
         <div>
-          {members.map((m) => {
-            const others = members.filter((o) => o.id !== m.id && o.status === 'active');
+          {displayMembers.map((m) => {
+            const isSuperAdminRow = m.accessRole === 'superAdmin';
+            const isAdminRow = m.accessRole === 'admin';
+            const manageable = canManageTeamMember(actorRole, m.accessRole);
+            const others = members.filter(
+              (o) =>
+                o.id !== m.id &&
+                o.status === 'active' &&
+                o.accessRole !== 'superAdmin' &&
+                o.accessRole !== 'admin',
+            );
             const assigned =
               confirmId === m.id && assignedFor?.id === m.id ? assignedFor.threads : [];
             return (
@@ -573,9 +626,14 @@ export default function TeamScreen({ initialMembers }: TeamScreenProps) {
                 <div className="grid grid-cols-[38px_minmax(0,1fr)_auto] items-center gap-3 py-[13px] min-[861px]:grid-cols-[40px_minmax(150px,1fr)_minmax(130px,.55fr)_auto]">
                   <Avatar src={m.photoUrl} name={m.name} initials={m.initials} size={38} decorative />
                   <div className="min-w-0">
-                    <strong className="block truncate text-[11px] font-[700] leading-[1.35] text-[var(--title)]">
-                      {m.name}
-                    </strong>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <strong className="block truncate text-[11px] font-[700] leading-[1.35] text-[var(--title)]">
+                        {m.name}
+                      </strong>
+                      {isSuperAdminRow || isAdminRow ? (
+                        <AccessBadge role={m.accessRole as 'superAdmin' | 'admin'} />
+                      ) : null}
+                    </span>
                     <span className="mt-[2px] block text-[9px] leading-[1.4] text-[var(--muted)]">
                       {m.status === 'active'
                         ? 'Active'
@@ -585,25 +643,49 @@ export default function TeamScreen({ initialMembers }: TeamScreenProps) {
                       {m.loginEmail ? ` · ${m.loginEmail}` : ''}
                     </span>
                   </div>
-                  <label className={`${FIELD} col-span-2 min-[861px]:col-span-1`} htmlFor={`role-${m.id}`}>
-                    <span className="sr-only">Role for {m.name}</span>
-                    <select
-                      id={`role-${m.id}`}
-                      value={m.role}
-                      onChange={(e) => doRoleChange(m, e.target.value as StaffRole)}
-                      className={CONTROL}
-                      aria-label={`Change clinical role for ${m.name}`}
-                    >
-                      {CLINICAL_ROLES.map((r) => (
-                        <option key={r} value={r}>
-                          {ROLE_LABEL[r]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  {isSuperAdminRow ? (
+                    <span className="col-span-2 flex min-h-[44px] items-center text-[10px] font-[700] leading-[1.4] text-[var(--muted)] min-[861px]:col-span-1">
+                      Super Admin — protected
+                    </span>
+                  ) : (
+                    <label className={`${FIELD} col-span-2 min-[861px]:col-span-1`} htmlFor={`role-${m.id}`}>
+                      <span className="sr-only">Role for {m.name}</span>
+                      <select
+                        id={`role-${m.id}`}
+                        value={m.role}
+                        disabled={!manageable}
+                        onChange={(e) => doRoleChange(m, e.target.value as StaffRole)}
+                        className={CONTROL}
+                        aria-label={
+                          isAdminRow && !manageable
+                            ? `Clinical role for ${m.name} — only the Super Admin can change the Admin account`
+                            : `Change clinical role for ${m.name}`
+                        }
+                        title={
+                          isAdminRow && !manageable
+                            ? 'Only the Super Admin can change the Admin account'
+                            : undefined
+                        }
+                      >
+                        {CLINICAL_ROLES.map((r) => (
+                          <option key={r} value={r}>
+                            {ROLE_LABEL[r]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                   <span className="flex flex-wrap items-center gap-[7px]">
                     <StatusBadge status={m.status} />
-                    {m.status === 'invited' ? (
+                    {isSuperAdminRow ? (
+                      <span className="inline-flex shrink-0 items-center rounded-full bg-[var(--field)] px-[9px] py-[6px] text-[10px] font-[850] text-[var(--muted)]">
+                        Protected
+                      </span>
+                    ) : !manageable ? (
+                      <span className="inline-flex shrink-0 items-center rounded-full bg-[var(--field)] px-[9px] py-[6px] text-[10px] font-[850] text-[var(--muted)]">
+                        Super Admin only
+                      </span>
+                    ) : m.status === 'invited' ? (
                       <>
                         <SecondaryButton label="Resend link" disabled={busy} onClick={() => doResend(m)} />
                         <SecondaryButton label="Revoke invite" disabled={busy} onClick={() => doRevoke(m)} />

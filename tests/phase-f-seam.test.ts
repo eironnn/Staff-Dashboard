@@ -36,13 +36,20 @@ describe('demo session seam', () => {
 });
 
 describe('team members', () => {
-  it('seeds the three staff with active status', () => {
+  it('seeds the three staff plus protected Super Admin/Admin rows', () => {
     const team = getTeamMembers();
-    expect(team).toHaveLength(3);
-    expect(team.map((m) => m.id).sort()).toEqual(['s1', 's2', 's3']);
+    expect(team).toHaveLength(5);
+    expect(team.map((m) => m.id).sort()).toEqual([
+      's1',
+      's2',
+      's3',
+      'seed-admin',
+      'seed-super-admin',
+    ]);
     expect(team.every((m) => m.status === 'active')).toBe(true);
-    // Admin (Joanne) is not a team row.
-    expect(team.some((m) => m.name === 'Joanne')).toBe(false);
+    // Exactly one Admin (Joanne), under one protected Super Admin.
+    expect(team.filter((m) => m.accessRole === 'admin')).toHaveLength(1);
+    expect(team.filter((m) => m.accessRole === 'superAdmin')).toHaveLength(1);
   });
 });
 

@@ -19,7 +19,8 @@ import type { IconName } from '@/components/ui/icons';
 // My Work task derivation (Phase H) — role-aware task list derived from the
 // seed data. Server-safe: called per request from page.tsx so the queue
 // reflects mutations made on other pages (booking decisions, triage verdicts,
-// order advances, thread reads). Admin: approvals + team tasks; vet:
+// order advances, thread reads). Super Admin/Admin: approvals + team
+// tasks; vet:
 // triage/booking/inbox; staffGroomer: orders/inbox/grooming bookings.
 
 export interface Task {
@@ -74,7 +75,7 @@ function inboxTasks(role: AccessRole): Task[] {
 }
 
 export function tasksFor(role: AccessRole): Task[] {
-  if (role === 'admin') {
+  if (role === 'admin' || role === 'superAdmin') {
     const invites = getTeamMembers()
       .filter((m) => m.status === 'invited')
       .map((m) => ({

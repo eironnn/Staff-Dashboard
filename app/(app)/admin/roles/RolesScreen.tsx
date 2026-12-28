@@ -30,8 +30,9 @@ import {
 } from '@/components/ui/html';
 
 // /admin/roles — role & permission editor for clinical roles.
-// Rows: capabilities (plan §1.2). Columns: Admin (locked), Doctor,
-// Staff & Groomer (editable where allowed). The single admin is fixed.
+// Rows: capabilities (plan §1.2). Columns: Super Admin (locked, full),
+// Admin (locked), Doctor, Staff & Groomer (editable where allowed).
+// The Super Admin and the single Admin are fixed.
 // The draft is seeded per request by page.tsx from the server store:
 // can() in the client bundle reads a seed copy and would never show
 // saved overrides (2026-12-22 audit item 4).
@@ -157,20 +158,20 @@ export default function RolesScreen({ initialDraft }: { initialDraft: Draft }) {
             combined.
           </p>
         </div>
-        <span className={SNAPSHOT}>1 protected admin account</span>
+        <span className={SNAPSHOT}>Super Admin + 1 protected admin</span>
       </div>
 
       <div className={SECTION_HEAD}>
         <div>
           <h2 className={SECTION_TITLE}>Permission matrix</h2>
           <p className={SECTION_SUB}>
-            Edit what Doctor and Staff &amp; Groomer can do. The Admin column is fixed — Joanne is
-            the single admin.
+            Edit what Doctor and Staff &amp; Groomer can do. The Super Admin and Admin columns are
+            fixed — Joanne is the single admin, under the protected Super Admin.
           </p>
         </div>
       </div>
       <div className="overflow-x-auto rounded-[20px] border border-[var(--line)] bg-[var(--card)] shadow-[var(--glass-sheen),var(--shadow)] [backdrop-filter:var(--glass-blur)] [scrollbar-width:thin]">
-        <table className="w-full min-w-[520px] border-collapse text-left min-[560px]:min-w-[600px]">
+        <table className="w-full min-w-[620px] border-collapse text-left min-[560px]:min-w-[720px]">
           <thead>
             <tr
               className="text-[9px] leading-[1.4] text-[var(--muted)]"
@@ -178,6 +179,15 @@ export default function RolesScreen({ initialDraft }: { initialDraft: Draft }) {
             >
               <th scope="col" className="sticky left-0 z-10 bg-[var(--bg)] px-4 py-3 font-semibold shadow-[1px_0_0_var(--line)]">
                 Capability
+              </th>
+              <th scope="col" className="px-3 py-3 text-center font-semibold">
+                <span className="inline-flex items-center justify-center gap-1">
+                  <Icon name="lock" size={13} aria-hidden="true" />
+                  Super Admin
+                </span>
+                <span className="text-[9px] leading-[1.4] text-[var(--muted)] block pt-0.5 font-medium">
+                  Protected — full access
+                </span>
               </th>
               <th scope="col" className="px-3 py-3 text-center font-semibold">
                 <span className="inline-flex items-center justify-center gap-1">
@@ -220,6 +230,17 @@ export default function RolesScreen({ initialDraft }: { initialDraft: Draft }) {
                       </span>
                     ) : null}
                   </th>
+                  <td className="px-3 py-2 text-center">
+                    <span
+                      className="relative"
+                      style={{ color: 'var(--brand-strong)' }}
+                      aria-label={`${CAPABILITY_LABEL[cap]} for Super Admin: locked — full access`}
+                      title="Super Admin — protected, full access"
+                    >
+                      <Icon name="check" size={17} strokeWidth={2.4} />
+                      <span className="sr-only">Allowed (locked)</span>
+                    </span>
+                  </td>
                   <td className="px-3 py-2 text-center">
                     {PERMISSION_MATRIX[cap].admin ? (
                       <span
@@ -351,7 +372,8 @@ export default function RolesScreen({ initialDraft }: { initialDraft: Draft }) {
       </div>
       <ul className="grid gap-[10px] rounded-[12px] bg-[var(--blue-bg)] px-3 py-[10px] text-[11px] leading-[1.55] text-[var(--blue)]">
         <li>Clinical authority: vet only — triage and medical decisions stay with the Doctor role.</li>
-        <li>Admin only — team management, the roles editor, the audit log, and clinic settings are the single admin&apos;s.</li>
+        <li>Super Admin holds every capability, including editing own availability, and its column is locked.</li>
+        <li>Admin only — team management, the roles editor, the audit log, and clinic settings stay with the Super Admin and the single admin; clinical roles cannot be granted them here.</li>
         <li>Critical permissions need at least one clinical-role holder; saving is blocked otherwise.</li>
       </ul>
 

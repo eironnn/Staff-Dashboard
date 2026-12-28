@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Avatar, StatStrip } from '@/components/ui';
 import { Icon, type IconName } from '@/components/ui/icons';
+import { ACCESS_ROLE_LABEL, canManageTeamMember, type AccessRole } from '@/lib/access';
 import {
   LEAVE_KIND_LABEL,
   ROLE_LABEL,
@@ -33,7 +34,7 @@ import {
 } from '@/components/ui/html';
 
 // Admin home — exact-HTML view-admin: hero, 4 .stat cards,
-// .admin-overview (Admin account owner-card / Role policies /
+// .admin-overview (protected Super Admin/Admin accounts / Role policies /
 // Team access beside Clinic controls shortcuts / Data export /
 // Branches / Activity log / Leave & shift swaps). Editing lives
 // on the subpages; rows here link to them.
@@ -120,6 +121,9 @@ export default function AdminScreen({
   initialAudit,
   adminName,
   adminPhotoUrl,
+  superAdminName,
+  superAdminPhotoUrl,
+  actorRole = 'admin',
 }: {
   initialTeam: TeamMember[];
   initialAnnouncements?: unknown[];
@@ -129,14 +133,29 @@ export default function AdminScreen({
   initialAudit?: AuditEntry[];
   adminName?: string;
   adminPhotoUrl?: string;
+  superAdminName?: string;
+  superAdminPhotoUrl?: string;
+  actorRole?: AccessRole;
 }) {
-  const team = initialTeam;
-  const active = team.filter((m) => m.status === 'active');
+  const team = [...initialTeam].sort((a, b) => {
+    const rank = (m: TeamMember) =>
+      m.accessRole === 'superAdmin' ? 0 : m.accessRole === 'admin' ? 1 : 2;
+    return rank(a) - rank(b);
+  });
+  // Clinical pool only — protected oversight rows are not team members
+  // for counts/assignment purposes.
+  const active = team.filter(
+    (m) =>
+      m.status === 'active' &&
+      m.accessRole !== 'superAdmin' &&
+      m.accessRole !== 'admin',
+  );
   const doctors = active.filter((m) => m.role === 'vet').length;
   const staff = active.length - doctors;
   const pendingLeave = initialLeave.filter((r) => r.status === 'pending');
   const audit = (initialAudit ?? []).slice(0, 4);
   const name = adminName ?? 'Joanne';
+  const superName = superAdminName ?? 'Super Admin';
 
   return (
     <div>
@@ -147,12 +166,16 @@ export default function AdminScreen({
             Manage clinic access, roles, and the controls that shape daily work.
           </p>
         </div>
-        <span className={SNAPSHOT}>1 protected admin account</span>
+        <span className={SNAPSHOT}>Super Admin + 1 protected admin</span>
       </div>
 
       <StatStrip
         stats={[
-          { value: '1', label: 'Admin accounts', hint: `${name} · protected` },
+          {
+            value: '2',
+            label: 'Protected accounts',
+            hint: `Super Admin · ${name} (Admin)`,
+          },
           {
             value: String(active.length),
             label: 'Active team members',
@@ -167,25 +190,50 @@ export default function AdminScreen({
         <div className="grid gap-[17px]">
           <article className={CARD_PAD}>
             <Head
-              title="Admin account"
-              sub="The only account with full clinic control."
+              title="Protected accounts"
+              sub="The Super Admin sits above the single Admin."
               trailing={<Pill tone="green" label="Protected" />}
             />
-            <div className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-[11px] rounded-[14px] bg-[image:var(--grad-tint)] p-[13px]">
-              <Avatar src={adminPhotoUrl} name={name} size={44} decorative />
-              <div className="min-w-0">
-                <strong className="block text-[12px] font-[700] leading-[1.35] text-[var(--title)]">
-                  {name}
-                </strong>
-                <p className="mb-0 mt-[2px] text-[9px] leading-[1.4] text-[var(--muted)]">
-                  Admin · full dashboard access
-                </p>
+            <div className="grid gap-[10px]">
+              <div className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-[11px] rounded-[14px] bg-[image:var(--grad-tint)] p-[13px]">
+                <Avatar src={superAdminPhotoUrl} name={superName} size={44} decorative />
+                <div className="min-w-0">
+                  <strong className="block text-[12px] font-[700] leading-[1.35] text-[var(--title)]">
+                    {superName}
+                  </strong>
+                  <p className="mb-0 mt-[2px] text-[9px] leading-[1.4] text-[var(--muted)]">
+                    Super Admin · full dashboard access
+                  </p>
+                </div>
+                <Pill tone="blue" label="Cannot deactivate" />
               </div>
-              <Pill tone="blue" label="Cannot deactivate" />
+              <div className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-[11px] rounded-[14px] bg-[image:var(--grad-tint)] p-[13px]">
+                <Avatar src={adminPhotoUrl} name={name} size={44} decorative />
+                <div className="min-w-0">
+                  <strong className="block text-[12px] font-[700] leading-[1.35] text-[var(--title)]">
+                    {name}
+                  </strong>
+                  <p className="mb-0 mt-[2px] text-[9px] leading-[1.4] text-[var(--muted)]">
+                    Admin · full dashboard access
+                  </p>
+                </div>
+                {actorRole === 'superAdmin' ? (
+                  <Link
+                    href="/admin/team"
+                    className={BTN_SECONDARY}
+                    aria-label={`Manage access for ${name}`}
+                  >
+                    Manage
+                  </Link>
+                ) : (
+                  <Pill tone="blue" label="Cannot deactivate" />
+                )}
+              </div>
             </div>
             <p className="mb-0 mt-3 rounded-[11px] bg-[var(--blue-bg)] px-3 py-[11px] text-[10px] leading-[1.45] text-[var(--blue)]">
-              The admin role cannot be transferred, demoted, or assigned to another team member in
-              this configuration.
+              Neither role can be transferred or assigned to another team member. The Super Admin
+              account is protected from everyone; the single Admin account can be deactivated or
+              reactivated only by the Super Admin.
             </p>
           </article>
 
@@ -261,16 +309,25 @@ export default function AdminScreen({
                         : m.status === 'invited'
                           ? 'Invited'
                           : 'Deactivated'}{' '}
-                      · {ROLE_LABEL[m.role]}
+                      ·{' '}
+                      {m.accessRole === 'superAdmin' || m.accessRole === 'admin'
+                        ? ACCESS_ROLE_LABEL[m.accessRole]
+                        : ROLE_LABEL[m.role]}
                     </span>
                   </div>
-                  <Link
-                    href="/admin/team"
-                    className={BTN_SECONDARY}
-                    aria-label={`Manage access for ${m.name}`}
-                  >
-                    Manage
-                  </Link>
+                  {m.accessRole === 'superAdmin' ? (
+                    <Pill tone="blue" label="Protected" />
+                  ) : canManageTeamMember(actorRole, m.accessRole) ? (
+                    <Link
+                      href="/admin/team"
+                      className={BTN_SECONDARY}
+                      aria-label={`Manage access for ${m.name}`}
+                    >
+                      Manage
+                    </Link>
+                  ) : (
+                    <Pill tone="blue" label="Super Admin only" />
+                  )}
                 </div>
               ))}
               {team.length === 0 ? (

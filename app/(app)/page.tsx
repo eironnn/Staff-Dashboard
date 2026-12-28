@@ -27,7 +27,7 @@ import {
   type Appointment,
 } from '@/lib/data';
 import { getCurrentDemoUser } from '@/lib/session';
-import { ACCESS_ROLE_LABEL, can } from '@/lib/access';
+import { ACCESS_ROLE_LABEL, can, type AccessRole } from '@/lib/access';
 import { pageGate } from '@/lib/page-gate';
 import { pickDoNext } from '@/lib/doNext';
 import { tasksFor } from './my-work/tasks';
@@ -66,7 +66,9 @@ function longDate(isoDay: string): string {
 }
 
 /** HTML .role-scope copy per role (profiles.scope in the source file). */
-const ROLE_SCOPE: Record<string, string> = {
+const ROLE_SCOPE: Record<AccessRole, string> = {
+  superAdmin:
+    'Full clinic oversight above the single Admin: every operational workspace, team access (including the Admin account), settings, announcements, and analytics. Your Super Admin account is protected.',
   admin:
     'Full clinic oversight, team access, settings, announcements, analytics, and every operational workspace.',
   vet: 'Clinical decisions plus the full staff toolkit: inbox, order handoffs, inventory, reminders, grooming service tools, announcements, clinic analytics, and your own availability.',

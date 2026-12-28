@@ -33,7 +33,7 @@ export interface PublicUserDto {
   id: string;
   email: string;
   name: string;
-  role: 'ADMIN' | 'DOCTOR' | 'STAFF_GROOMER';
+  role: 'SUPER_ADMIN' | 'ADMIN' | 'DOCTOR' | 'STAFF_GROOMER';
   clinicalRole: string | null;
   status: string;
   initials: string | null;

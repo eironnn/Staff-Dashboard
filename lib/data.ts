@@ -208,12 +208,14 @@ export interface StaffMember {
 }
 
 // ---------------------------------------------------------------------------
-// Phase F: role model. AccessRole (admin/vet/staffGroomer) is separate from the
-// clinical StaffRole above — see plan §1.1. Demo-only: a backend replaces
-// getCurrentUser() with a session lookup and keeps these signatures.
+// Phase F: role model. AccessRole (superAdmin/admin/vet/staffGroomer) is
+// separate from the clinical StaffRole above — see plan §1.1. Demo-only: a
+// backend replaces getCurrentUser() with a session lookup and keeps these
+// signatures.
 // ---------------------------------------------------------------------------
 
-/** The signed-in demo account. Admin (Joanne) has no staffId and no team row. */
+/** The signed-in demo account. Super Admin and Admin (Joanne) have no
+ *  clinical staffId; their protected rows live only in teamMembers. */
 export interface DemoUser {
   role: AccessRole;
   staffId: string | null;
@@ -226,6 +228,12 @@ export type TeamMemberStatus = 'active' | 'invited' | 'deactivated';
 
 /** StaffMember plus admin-workspace lifecycle. */
 export interface TeamMember extends StaffMember {
+  /** Access tier of this row. Distinct from the clinical `role` above:
+   *  'superAdmin'/'admin' rows are protected (see canManageTeamMember in
+   *  lib/access.ts) and their clinical `role` is a placeholder that must
+   *  never be displayed as their access role. Absent on legacy clinical
+   *  rows constructed before this field existed. */
+  accessRole?: AccessRole;
   status: TeamMemberStatus;
   invitedAt?: string;
   deactivatedAt?: string;
@@ -977,7 +985,7 @@ export function nowManilaISO(): string {
 // Phase F seeds: demo accounts, team roster, audit log, announcements.
 // ---------------------------------------------------------------------------
 
-/** The three demo accounts on the /login chooser. Admin has no staff record. */
+/** The demo accounts (Super Admin/Admin have no clinical staff record). */
 
 /** Team roster: the three staff members, all active in the seed. */
 
@@ -1060,12 +1068,18 @@ export function getTeamMembers(): TeamMember[] {
 }
 
 /**
- * Active team members only — the pool for inbox assignees and the
- * availability picker. Deactivated (and not-yet-joined invited) members
- * are hidden; the single admin (Joanne) has no team row at all.
+ * Active CLINICAL team members only — the pool for inbox assignees and
+ * the availability picker. Deactivated (and not-yet-joined invited)
+ * members are hidden, as are the protected Super Admin/Admin rows:
+ * they are oversight accounts, never assignable clinical staff.
  */
 export function getActiveTeamMembers(): TeamMember[] {
-  return __store.teamMembers.filter((m) => m.status === 'active');
+  return __store.teamMembers.filter(
+    (m) =>
+      m.status === 'active' &&
+      m.accessRole !== 'superAdmin' &&
+      m.accessRole !== 'admin',
+  );
 }
 
 /** Threads currently assigned to a staff member (deactivation guard). */
@@ -1520,7 +1534,7 @@ export function availabilitySummary(staffId: string): string {
 // ---------------------------------------------------------------- Phase I: per-role settings
 
 /** Editable demo profile for one access role (Phase I). Seeded from the
- * login-chooser accounts; the admin (Joanne) profile is not a team row.
+ * login-chooser accounts; Super Admin/Admin profiles are not clinical rows.
  * Demo only — a backend replaces this with a real account record. */
 export interface UserProfile {
   name: string;
@@ -2737,21 +2751,57 @@ export function createInitialStore() {
   ];
 
   const demoUsers: Record<AccessRole, DemoUser> = {
+    // Seed-only Super Admin: no photo (initials tile), no clinical staffId.
+    superAdmin: { role: 'superAdmin', staffId: null, name: 'Super Admin' },
     admin: { role: 'admin', staffId: null, name: 'Joanne', photoUrl: '/img/users/joanne.jpg' },
     vet: { role: 'vet', staffId: 's1', name: 'Dr. Rafael Alvarez', photoUrl: '/img/users/rafael-alvarez.jpg' },
     staffGroomer: { role: 'staffGroomer', staffId: 's2', name: 'Miguel Cruz', photoUrl: '/img/users/miguel-cruz.jpg' },
   };
 
-  const teamMembers: TeamMember[] = staff.map((m) => ({
-    ...m,
-    status: 'active' as const,
-    loginEmail:
-      m.id === 's1'
-        ? 'rafael.alvarez@carepaws.test'
-        : m.id === 's2'
-          ? 'miguel.cruz@carepaws.test'
-          : 'ana.reyes@carepaws.test',
-  }));
+  const teamMembers: TeamMember[] = [
+    ...staff.map((m) => ({
+      ...m,
+      accessRole: (m.id === 's1' ? 'vet' : 'staffGroomer') as AccessRole,
+      status: 'active' as const,
+      loginEmail:
+        m.id === 's1'
+          ? 'rafael.alvarez@carepaws.test'
+          : m.id === 's2'
+            ? 'miguel.cruz@carepaws.test'
+            : 'ana.reyes@carepaws.test',
+    })),
+    // Protected oversight rows (seed parity with the live roster, which
+    // includes both). Clinical `role` is a placeholder only — accessRole
+    // is authoritative and the UI never labels these rows by it. They are
+    // excluded from getActiveTeamMembers() (assignees/availability).
+    {
+      id: 'seed-admin',
+      name: 'Joanne',
+      role: 'vetAssistant',
+      accessRole: 'admin',
+      initials: 'J',
+      photoUrl: '/img/users/joanne.jpg',
+      focus: 'Clinic admin',
+      years: 0,
+      bio: '',
+      contact: 'joanne@carepaws.test',
+      status: 'active',
+      loginEmail: 'joanne@carepaws.test',
+    },
+    {
+      id: 'seed-super-admin',
+      name: 'Super Admin',
+      role: 'vetAssistant',
+      accessRole: 'superAdmin',
+      initials: 'SA',
+      focus: 'Super Admin',
+      years: 0,
+      bio: '',
+      contact: 'superadmin@carepaws.test',
+      status: 'active',
+      loginEmail: 'superadmin@carepaws.test',
+    },
+  ];
 
   const auditLog: AuditEntry[] = [
     { id: 'au01', at: '2026-10-16T09:04:00', actor: 'Joanne', action: 'Signed in', target: 'Admin workspace', detail: 'Signed in as Admin.' },
@@ -3447,6 +3497,12 @@ export function createInitialStore() {
   ];
 
   const userProfiles: Record<AccessRole, UserProfile> = {
+    superAdmin: {
+      name: 'Super Admin',
+      email: 'superadmin@carepaws.test',
+      phone: '',
+      appearance: 'system',
+    },
     admin: {
       name: 'Joanne',
       email: 'joanne@carepaws.test',
@@ -3468,6 +3524,7 @@ export function createInitialStore() {
   };
 
   const notificationPrefs: NotificationPrefs = {
+    superAdmin: defaultNotificationPrefs(),
     admin: defaultNotificationPrefs(),
     vet: defaultNotificationPrefs(),
     staffGroomer: defaultNotificationPrefs(),
@@ -3727,7 +3784,7 @@ export function createInitialStore() {
     branches,
     /** Demo session. Replaced wholesale by setCurrentUserSeed; a backend replaces getCurrentUser(). */
     currentUser: demoUsers.admin,
-    /** The three demo accounts on the /login chooser. */
+    /** The demo accounts, keyed by access role. */
     demoUsers,
     /** Shell "Undo last change" descriptor (see LastChangeDescriptor). */
     lastChange: null as LastChangeSlot | null,

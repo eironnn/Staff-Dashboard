@@ -16,14 +16,28 @@ export default async function AdminHomePage() {
   await connection();
   const user = await getCurrentDemoUser();
   const audit = getAuditLog();
+  const team = getTeamMembers();
+  const adminRow = team.find((m) => m.accessRole === 'admin');
+  const superAdminRow = team.find((m) => m.accessRole === 'superAdmin');
   return (
     <AdminScreen
-      initialTeam={getTeamMembers()}
+      initialTeam={team}
       initialAnnouncements={getAnnouncements()}
       initialWeekCount={recentAuditEntries(audit, new Date()).length}
       initialAudit={audit}
-      adminName={user.name}
-      adminPhotoUrl={user.photoUrl}
+      adminName={adminRow?.name ?? (user.role === 'admin' ? user.name : undefined)}
+      adminPhotoUrl={
+        adminRow?.photoUrl ?? (user.role === 'admin' ? user.photoUrl : undefined)
+      }
+      superAdminName={
+        superAdminRow?.name ??
+        (user.role === 'superAdmin' ? user.name : undefined)
+      }
+      superAdminPhotoUrl={
+        superAdminRow?.photoUrl ??
+        (user.role === 'superAdmin' ? user.photoUrl : undefined)
+      }
+      actorRole={user.role}
       initialLeave={getLeaveRequests()}
       initialBranches={getBranches()}
     />

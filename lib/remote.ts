@@ -134,7 +134,7 @@ async function fetchLegacy(): Promise<BootstrapPayload> {
     getOr<Row | null>('/admin/settings/profile', null),
     list('/services'), list('/billing/promo-codes'),
   ]);
-  const clinical = staff.filter((r) => r.role !== 'ADMIN');
+  const clinical = staff.filter((r) => r.role !== 'ADMIN' && r.role !== 'SUPER_ADMIN');
   const [petRecords, threadDetails, availability] = await Promise.all([
     Promise.all(pets.map((pet) => getOr<Row | null>(`/pets/${pet.id}/record`, null))),
     Promise.all(threads.map((t) => getOr<Row | null>(`/inbox/${t.id}`, null))),
@@ -189,10 +189,15 @@ export const hydrateFromApi = cache(async (user: DemoUser): Promise<void> => {
     availability,
   } = payload;
 
-  // Staff/team: backend includes the admin row; frontend excludes it.
-  const clinical = staffRows.filter((r) => r.role !== 'ADMIN');
+  // Staff/team: backend includes the Super Admin/Admin rows. Clinical
+  // staff excludes both (never assignable/bookable); the team roster
+  // keeps them as protected rows so team/admin screens can show them
+  // distinctly (getActiveTeamMembers excludes them from clinical pools).
+  const clinical = staffRows.filter(
+    (r) => r.role !== 'ADMIN' && r.role !== 'SUPER_ADMIN',
+  );
   __store.staff = clinical.map(mapStaffMember);
-  __store.teamMembers = clinical.map(mapTeamMember);
+  __store.teamMembers = staffRows.map(mapTeamMember);
 
   // Pets: record aggregates arrive with the bootstrap payload.
   __store.pets = petRows.map((p, i) => mapPet(records[i] ?? p));

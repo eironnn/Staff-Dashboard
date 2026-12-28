@@ -312,7 +312,8 @@ export default function SettingsScreen({
     }
   }
 
-  const isAdmin = role === 'admin';
+  // Admin-tier (Super Admin + Admin) sees clinic-wide controls.
+  const isAdmin = role === 'admin' || role === 'superAdmin';
   const roleLabel = ACCESS_ROLE_LABEL[role];
 
   const sectionHead = (title: string, sub: string, extra?: React.ReactNode) => (
@@ -622,11 +623,23 @@ export default function SettingsScreen({
             <article className="card cp-settings-section">
               {sectionHead(
                 'Access & roles',
-                'Admin-only controls for team access and clinical permissions.',
+                'Admin-tier controls for team access and clinical permissions.',
               )}
               <div className="cp-setting-note">
-                <strong>One protected admin</strong>
-                {userName} is the only admin and cannot be demoted or deactivated.
+                {role === 'superAdmin' ? (
+                  <>
+                    <strong>Protected Super Admin</strong>
+                    Your Super Admin account cannot be demoted or deactivated.
+                    The single Admin account can be deactivated or reactivated
+                    only by you.
+                  </>
+                ) : (
+                  <>
+                    <strong>One protected admin</strong>
+                    {userName} is the only admin; only the Super Admin can
+                    deactivate or reactivate this account.
+                  </>
+                )}
               </div>
               <div className={ACTION_ROW}>
                 <Link href="/admin" className="primary pressable">

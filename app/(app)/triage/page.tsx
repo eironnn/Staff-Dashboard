@@ -10,7 +10,7 @@ import TriageScreen from './TriageScreen';
 export const instant = false;
 
 export default async function TriagePage() {
-  const denied = await pageGate('triageConfirm', 'Triage is for the doctor and the clinic admin.');
+  const denied = await pageGate('triageConfirm', 'Triage is for the doctor, clinic Admin, and Super Admin.');
   if (denied) return denied;
   return <TriageScreen initialQueue={getTriageQueue()} pets={getPets()} owners={getOwners()} staff={getStaff()} />;
 }
