@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { acceptInvite } from '@/lib/actions';
+import { displayAuthError } from '@/lib/auth-errors';
 
 // Accept-invite form. Posts token + chosen password to the acceptInvite
 // server action, which exchanges them with the API and sets httpOnly
@@ -26,7 +27,13 @@ export function AcceptInviteForm({ token }: { token: string }) {
     setBusy(true);
     setError(null);
     try {
-      await acceptInvite(token, password);
+      // Expected failures come back as { error } values — thrown Server
+      // Action errors are redacted in production (React error #441).
+      const result = await acceptInvite(token, password);
+      if (result?.error) {
+        setError(result.error);
+        setBusy(false);
+      }
     } catch (err) {
       // redirect() throws NEXT_REDIRECT to navigate — that is success.
       if (
@@ -38,9 +45,7 @@ export function AcceptInviteForm({ token }: { token: string }) {
         )
       ) {
         setError(
-          err instanceof Error
-            ? err.message
-            : 'Could not accept the invite. Try again.',
+          displayAuthError(err, 'Could not accept the invite. Try again.'),
         );
         setBusy(false);
       }

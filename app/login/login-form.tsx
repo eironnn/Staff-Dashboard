@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { signIn } from '@/lib/actions';
+import { displayAuthError } from '@/lib/auth-errors';
 import { TurnstileWidget } from './turnstile-widget';
 
 // Cloudflare Turnstile site key (public). Unset = no widget rendered
@@ -24,7 +25,20 @@ export function LoginForm() {
     setBusy(true);
     setError(null);
     try {
-      await signIn(email.trim(), password, turnstileToken ?? undefined);
+      // Expected failures come back as { error } values — thrown Server
+      // Action errors are redacted in production (React error #441).
+      const result = await signIn(
+        email.trim(),
+        password,
+        turnstileToken ?? undefined,
+      );
+      if (result?.error) {
+        setError(result.error);
+        setBusy(false);
+        // Turnstile tokens are single-use — mint a fresh one for retry.
+        setTurnstileToken(null);
+        setTurnstileReset((n) => n + 1);
+      }
     } catch (err) {
       // redirect() throws NEXT_REDIRECT to navigate — that is success.
       if (
@@ -35,11 +49,7 @@ export function LoginForm() {
           err.digest.startsWith('NEXT_REDIRECT')
         )
       ) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : 'Sign-in failed. Try again.',
-        );
+        setError(displayAuthError(err, 'Sign-in failed. Try again.'));
         setBusy(false);
         // Turnstile tokens are single-use — mint a fresh one for retry.
         setTurnstileToken(null);

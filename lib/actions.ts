@@ -108,6 +108,11 @@ import {
 import { DEMO_ROLE_COOKIE } from './session';
 import { consumeLastChange, recordInverse, refresh } from './undo';
 import { apiAcceptInvite, apiLogin, apiLogout, apiPost, seedMode } from './api';
+import {
+  friendlyInviteError,
+  friendlyLoginError,
+  type AuthActionResult,
+} from './auth-errors';
 import * as apiActions from './api-actions';
 
 /**
@@ -2022,15 +2027,16 @@ async function seed_updateOwnProfile(patch: {
 // + refresh (30d, rotating) cookies. redirect() throws to navigate; it
 // must stay outside any try/catch.
 
-/** Sign in with email + password, land on /. Throws the API's generic
- *  credential error for the login form to show. `turnstileToken` is the
+/** Sign in with email + password, land on /. Expected failures are RETURNED as { error } — a thrown
+ *  Server Action error is redacted by Next.js in production into raw
+ *  React error #441, which must never reach the login form. `turnstileToken` is the
  *  Cloudflare Turnstile token from the login widget (undefined when the
  *  widget is not configured); the API verifies it server-side. */
 export async function signIn(
   email: string,
   password: string,
   turnstileToken?: string,
-): Promise<void> {
+): Promise<AuthActionResult> {
   consumeLastChange();
   // Forward the end user's IP for Turnstile's remoteip check — the API
   // call itself originates from this frontend host, not the browser.
@@ -2041,23 +2047,32 @@ export async function signIn(
   } catch {
     /* headers unavailable (tests) — remoteip is optional */
   }
-  await apiLogin(email, password, turnstileToken, remoteIp);
+  try {
+    await apiLogin(email, password, turnstileToken, remoteIp);
+  } catch (err) {
+    return { error: friendlyLoginError(err) };
+  }
   redirect('/');
 }
 
 /** Accept a team invite link: set the password, activate the account and
- *  land signed-in on /. Throws the API's generic invite error for the
- *  accept form to show (invalid/expired/reused link). Live API only —
+ *  land signed-in on /. Expected failures are RETURNED as { error }
+ *  (thrown Server Action errors are redacted in production — React
+ *  error #441 — and must never reach the form). Live API only —
  *  seed mode has no invite tokens. */
 export async function acceptInvite(
   token: string,
   password: string,
-): Promise<void> {
+): Promise<AuthActionResult> {
   consumeLastChange();
   if (seedMode()) {
-    throw new Error('Invite links need the live API (seed mode).');
+    return { error: 'Invite links need the live API (seed mode).' };
   }
-  await apiAcceptInvite(token, password);
+  try {
+    await apiAcceptInvite(token, password);
+  } catch (err) {
+    return { error: friendlyInviteError(err) };
+  }
   redirect('/');
 }
 
