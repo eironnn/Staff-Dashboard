@@ -1924,7 +1924,9 @@ export function recurringOccurrences(
   from: Date,
   weeks = 4,
 ): Appointment[] {
-  const svc = getService(rule.serviceId);
+  // Live rules carry DB ids the client seed store doesn't know — never
+  // must-throw here; denormalized names on the rule are the display source.
+  const svc = __store.services.find((x) => x.id === rule.serviceId);
   const out: Appointment[] = [];
   const days = weeks * 7;
   for (let k = 0; k < days; k++) {
@@ -1939,11 +1941,16 @@ export function recurringOccurrences(
       serviceId: rule.serviceId,
       staffId: rule.staffId,
       start: `${dateIso}T${rule.time}:00`,
-      durationMinutes: svc.durationMinutes,
+      durationMinutes: svc?.durationMinutes ?? 30,
       status: 'booked',
-      price: svc.price,
+      price: svc?.price ?? 0,
       sickPet: false,
       recurringRuleId: rule.id,
+      petName: rule.petName,
+      petCode: rule.petCode,
+      serviceName: rule.serviceName ?? svc?.name,
+      serviceRole: rule.serviceRole ?? svc?.role,
+      staffName: rule.staffName,
     });
   }
   return out;

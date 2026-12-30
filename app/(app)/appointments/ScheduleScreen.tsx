@@ -9,8 +9,8 @@ import {
   formatDateTime,
   formatTime,
   getPet,
-  getService,
-  getStaffMember,
+  getServices,
+  getStaff,
   peso,
   recurringOccurrences,
   SEED_TODAY,
@@ -20,6 +20,7 @@ import {
   type RecurringFrequency,
   type RecurringRule,
   type Service,
+  type StaffRole,
   type TeamMember,
 } from '@/lib/data';
 import {
@@ -69,6 +70,18 @@ type Filter = 'all' | 'upcoming' | 'past' | 'requests';
 
 const ACTIVE = new Set(['confirmed', 'requestPending', 'booked', 'beingGroomed', 'readyForPickup']);
 
+/** Live rows carry DB ids the client seed store doesn't know; lookups must
+ *  never throw (one bad row used to crash the whole page). Denormalized
+ *  names from the API are preferred, seed store is only a fallback. */
+function serviceFor(a: { serviceId: string; serviceName?: string; serviceRole?: StaffRole; durationMinutes?: number }) {
+  if (a.serviceName) return { name: a.serviceName, durationMinutes: a.durationMinutes ?? 30, role: a.serviceRole ?? ('vet' as const) };
+  const svc = getServices().find((x) => x.id === a.serviceId);
+  return svc ?? { name: 'Service', durationMinutes: a.durationMinutes ?? 30, role: a.serviceRole ?? ('vet' as const) };
+}
+function staffNameFor(a: { staffId: string; staffName?: string }): string {
+  return a.staffName ?? getStaff().find((x) => x.id === a.staffId)?.name ?? 'Clinic staff';
+}
+
 /** HTML .field (10px/720) + .control (15px inherit, 44px target floor). */
 const FIELD10 = 'grid flex-1 gap-[5px] text-[10px] font-[720] text-[var(--muted)]';
 const CONTROL15 =
@@ -102,10 +115,8 @@ function allergyChips(petId: string) {
 /** .schedule-row: time column, pet tile, who/service/detail, badge. */
 function apptRow(a: Appointment) {
   const pet = getPet(a.petId) ?? (a.petName ? { name: a.petName, photoUrl: a.petPhotoUrl, petCode: a.petCode ?? '' } : undefined);
-  const svc = a.serviceName
-    ? { name: a.serviceName, durationMinutes: a.durationMinutes, role: a.serviceRole ?? 'vet' as const }
-    : getService(a.serviceId);
-  const stf = { name: a.staffName ?? getStaffMember(a.staffId).name };
+  const svc = serviceFor(a);
+  const stf = { name: staffNameFor(a) };
   return (
     <div
       key={a.id}
@@ -158,10 +169,8 @@ function RequestRow({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pet = getPet(a.petId) ?? (a.petName ? { name: a.petName, photoUrl: a.petPhotoUrl, petCode: a.petCode ?? '' } : undefined);
-  const svc = a.serviceName
-    ? { name: a.serviceName, durationMinutes: a.durationMinutes, role: a.serviceRole ?? 'vet' as const }
-    : getService(a.serviceId);
-  const stf = { name: a.staffName ?? getStaffMember(a.staffId).name };
+  const svc = serviceFor(a);
+  const stf = { name: staffNameFor(a) };
   // HTML request cards: Reschedule appears on grooming requests.
   const canReschedule = svc.role === 'groomer';
 
@@ -893,8 +902,8 @@ function RecurringRuleRow({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pet = getPet(rule.petId) ?? (rule.petName ? { name: rule.petName } : undefined);
-  const svc = rule.serviceName ? { name: rule.serviceName } : getService(rule.serviceId);
-  const stf = { name: rule.staffName ?? getStaffMember(rule.staffId).name };
+  const svc = serviceFor(rule);
+  const stf = { name: staffNameFor(rule) };
   const active = rule.status === 'active';
 
   async function toggle() {
@@ -1170,7 +1179,7 @@ export default function ScheduleScreen({
                     a={a}
                     canDecide={
                       canBookings &&
-                      (canDecideClinical || (a.serviceRole ?? getService(a.serviceId).role) === 'groomer')
+                      (canDecideClinical || serviceFor(a).role === 'groomer')
                     }
                     onDone={handleDone}
                     onRescheduled={(id, start, prevStart) => {
@@ -1257,7 +1266,7 @@ export default function ScheduleScreen({
                     rule={r}
                     canDecide={
                       canBookings &&
-                      (canDecideClinical || (r.serviceRole ?? getService(r.serviceId).role) === 'groomer')
+                      (canDecideClinical || serviceFor(r).role === 'groomer')
                     }
                     onChanged={handleRuleChanged}
                     notify={(message, undo) => setToast({ message, undo })}
