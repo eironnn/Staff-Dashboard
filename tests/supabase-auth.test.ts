@@ -591,6 +591,12 @@ describe('supabaseAcceptInvite', () => {
     expect(map.size).toBe(0);
   });
 
+  it('42501 after verify maps to server-setup copy, not invalid link', () => {
+    const err = new SupabaseAuthError(403, '42501');
+    expect(friendlyInviteError(err)).toContain('could not finish');
+    expect(friendlyInviteError(err)).not.toContain('invalid, expired');
+  });
+
   it('weak password is rejected before the token is consumed', async () => {
     const { jar } = makeJar();
     const fetchImpl = vi.fn(async () => res(sessionBody()));

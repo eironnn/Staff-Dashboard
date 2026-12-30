@@ -82,3 +82,28 @@ Backup branch `backup/nestjs-live-2026-12-29` is the frozen way back.
   reuse interval mitigates. Middleware refresh is a future hardening.
 - GoTrue behaviors (recovery link supersession, ban durations) verified
   only at step 3 throwaway test — do not skip it.
+
+## Step 2 preview deploy — done 2026-12-30
+
+- Branch `feat/supabase-pure` pushed to GitHub as remote `5cf86d3`
+  (single squashed commit on `feat/backend-phase-1` head `b14d05f`,
+  tree verified identical to local HEAD `48fd3b6`).
+- Vercel PREVIEW env, branch-scoped to `feat/supabase-pure` only:
+  `CAREPAWS_BACKEND=supabase`, `NEXT_PUBLIC_SUPABASE_URL`,
+  `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`.
+  Production has no `CAREPAWS_BACKEND` — still NestJS.
+- Preview READY: https://carepaws-git-feat-supabase-pure-gm-60a5.vercel.app
+  (deployment `dpl_HSZfE3QKXu1qF4sH6MVqhgZy4u9d`, redeployed after env
+  set). Login 200 with Turnstile; client bundle has no `service_role`.
+- Provisioning links originally pointed at the production domain as raw
+  Supabase `action_link`s; swapping the host dropped the token
+  ("Invite link incomplete", 2026-12-30). Fixed same day: preview
+  `/accept-invite` added to the Auth redirect allowlist (production
+  entries, sign-ups-off, and Turnstile CAPTCHA preserved), and fresh
+  one-time `token_hash` + `type=recovery` links for all 5 accounts
+  regenerated directly on the preview domain
+  (`.local-tools/provision-links-preview.txt`, chmod 600, gitignored).
+  Open as-is — no domain swap. Accept sets the password and flips the
+  profile INVITED -> ACTIVE via `activate_my_profile()`.
+- Next: Lester sets passwords via links, per-role verification on
+  preview, then production flag flip (step 7).

@@ -43,8 +43,8 @@ export function AcceptInviteForm({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (password.length < 8) {
-      setError('Use at least 8 characters.');
+    if (password.length < 12) {
+      setError('Use at least 12 characters with uppercase, lowercase, a digit and a symbol.');
       return;
     }
     if (password !== confirm) {
@@ -99,12 +99,12 @@ export function AcceptInviteForm({
           type="password"
           autoComplete="new-password"
           required
-          minLength={8}
+          minLength={12}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           className="control"
         />
-        <span style={{ fontSize: 10 }}>At least 8 characters.</span>
+        <span style={{ fontSize: 10 }}>At least 12 characters, with uppercase, lowercase, a digit and a symbol.</span>
       </label>
       <label className="field" htmlFor="accept-confirm">
         Confirm password
@@ -113,7 +113,7 @@ export function AcceptInviteForm({
           type="password"
           autoComplete="new-password"
           required
-          minLength={8}
+          minLength={12}
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
           className="control"

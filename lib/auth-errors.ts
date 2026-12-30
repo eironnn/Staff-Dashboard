@@ -96,6 +96,12 @@ export function friendlyInviteError(err: unknown): string {
   if (code === 'over_request_rate_limit') {
     return 'Too many attempts. Wait a minute and try again.';
   }
+  if (code === '42501') {
+    // PostgREST permission-denied AFTER the token verified (e.g. a
+    // missing schema/table grant): the link was fine, the server is
+    // misconfigured — never tell the user their link is invalid.
+    return 'The clinic server could not finish setting up your account. Please tell your admin — your link may need to be resent after they check the server.';
+  }
   const status = statusOf(err);
   if (status === 400 || status === 401 || status === 403 || status === 404) {
     return 'This invite link is invalid, expired, or already used. Ask your admin to resend it.';

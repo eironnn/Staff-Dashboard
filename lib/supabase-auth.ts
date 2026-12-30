@@ -560,7 +560,7 @@ export async function supabaseAcceptInvite(
   type: SupabaseInviteType = 'invite',
   deps?: SupabaseAuthDeps,
 ): Promise<SupabaseProfile> {
-  if (!password || password.length < 8) {
+  if (!password || password.length < 12) {
     throw new SupabaseAuthError(400, 'weak_password');
   }
   if (!tokenHash) throw new SupabaseAuthError(401, 'otp_expired');
@@ -610,7 +610,7 @@ export async function supabaseAcceptInviteSession(
   password: string,
   deps?: SupabaseAuthDeps,
 ): Promise<SupabaseProfile> {
-  if (!password || password.length < 8) {
+  if (!password || password.length < 12) {
     throw new SupabaseAuthError(400, 'weak_password');
   }
   if (!accessToken || !refreshToken) {
