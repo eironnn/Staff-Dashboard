@@ -8,8 +8,9 @@ export default defineConfig({
     },
   },
   test: {
-    // backend/ is a separate NestJS app with its own Jest suite.
-    exclude: ['**/node_modules/**', 'backend/**'],
+    // backend/ is a separate NestJS app with its own Jest suite;
+    // supabase/tests are standalone PGlite proof harnesses (node, not vitest).
+    exclude: ['**/node_modules/**', 'backend/**', 'supabase/**', 'scripts/**'],
     // Module 7: unit tests exercise the seed-store implementations of the
     // actions; production defaults to the live API (lib/api.ts seedMode).
     env: { CAREPAWS_DATA_MODE: 'seed' },

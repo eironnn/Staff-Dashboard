@@ -110,6 +110,15 @@ import {
   mapWaitlistEntry,
 } from './mappers';
 import { recordInverse, refresh } from './undo';
+import { backendFlag } from './supabase-read';
+import {
+  adminRpc,
+  appointmentRpc,
+  clinicalRpc,
+  commerceRpc,
+  runAppointmentRpc,
+  runSupabaseRpc,
+} from './supabase-write';
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Ok<T> = { ok: true } & T;
@@ -130,9 +139,15 @@ async function result<T>(fn: () => Promise<unknown>): Promise<Result<T>> {
 const petName = (petId: string) => getPet(petId)?.name ?? 'pet';
 
 // ------------------------------------------------------------ appointments
+// Phase 4 Slice A seam: each call routes to its Supabase RPC when
+// CAREPAWS_BACKEND=supabase, otherwise the NestJS call runs untouched.
+// Undo descriptors + refresh below are shared by both paths.
 
 export async function confirmBooking(id: string): Promise<void> {
-  const a = await apiPost<Row>(`/appointments/${id}/confirm`);
+  const a = await runAppointmentRpc<Row>(
+    appointmentRpc.confirmBooking(id),
+    () => apiPost<Row>(`/appointments/${id}/confirm`),
+  );
   recordInverse(
     `Booking for ${a.pet?.name ?? petName(a.petId)} confirmed.`,
     'undoBookingDecision',
@@ -148,7 +163,10 @@ export async function declineBooking(
   id: string,
   reason?: string,
 ): Promise<void> {
-  const a = await apiPost<Row>(`/appointments/${id}/decline`, { reason });
+  const a = await runAppointmentRpc<Row>(
+    appointmentRpc.declineBooking(id, reason),
+    () => apiPost<Row>(`/appointments/${id}/decline`, { reason }),
+  );
   recordInverse(
     `Booking for ${a.pet?.name ?? petName(a.petId)} declined.`,
     'undoBookingDecision',
@@ -161,7 +179,9 @@ export async function declineBooking(
 }
 
 export async function undoBookingDecision(id: string): Promise<void> {
-  await apiPost(`/appointments/${id}/undo-decision`);
+  await runAppointmentRpc(appointmentRpc.undoBookingDecision(id), () =>
+    apiPost(`/appointments/${id}/undo-decision`),
+  );
   refresh('/appointments');
   refresh('/bookings');
 }
@@ -180,7 +200,9 @@ export async function createAppointment(
     if (input.sickPet) body.sickPet = true;
     if (input.promoCode?.trim()) body.promoCode = input.promoCode.trim();
     const appointment = mapAppointment(
-      await apiPost<Row>('/appointments', body),
+      await runAppointmentRpc<Row>(appointmentRpc.createAppointment(body), () =>
+        apiPost<Row>('/appointments', body),
+      ),
     );
     recordInverse(
       `Booking request created for ${appointment.petName ?? petName(input.petId)}.`,
@@ -199,7 +221,9 @@ export async function deleteAppointment(
   id: string,
 ): Promise<Result<Record<never, never>>> {
   return result(async () => {
-    await apiDelete(`/appointments/${id}`);
+    await runAppointmentRpc(appointmentRpc.deleteAppointment(id), () =>
+      apiDelete(`/appointments/${id}`),
+    );
     refresh('/appointments');
     refresh('/bookings');
     return { ok: true };
@@ -211,7 +235,9 @@ export async function markNoShow(
 ): Promise<Result<{ appointment: Appointment }>> {
   return result(async () => {
     const appointment = mapAppointment(
-      await apiPost<Row>(`/appointments/${id}/no-show`),
+      await runAppointmentRpc<Row>(appointmentRpc.markNoShow(id), () =>
+        apiPost<Row>(`/appointments/${id}/no-show`),
+      ),
     );
     recordInverse('Marked no-show.', 'undoNoShow', [id], 'markNoShow', [id]);
     refresh('/appointments');
@@ -225,7 +251,9 @@ export async function undoNoShow(
 ): Promise<Result<{ appointment: Appointment }>> {
   return result(async () => {
     const appointment = mapAppointment(
-      await apiPost<Row>(`/appointments/${id}/undo-no-show`),
+      await runAppointmentRpc<Row>(appointmentRpc.undoNoShow(id), () =>
+        apiPost<Row>(`/appointments/${id}/undo-no-show`),
+      ),
     );
     refresh('/appointments');
     refresh('/clients');
@@ -238,9 +266,13 @@ export async function rescheduleBooking(
   newStart: string,
 ): Promise<void> {
   const prevStart = __store.appointments.find((a) => a.id === id)?.start;
-  const a = await apiPost<Row>(`/appointments/${id}/reschedule`, {
-    newStart: fromManilaWall(newStart),
-  });
+  const a = await runAppointmentRpc<Row>(
+    appointmentRpc.rescheduleBooking(id, fromManilaWall(newStart)),
+    () =>
+      apiPost<Row>(`/appointments/${id}/reschedule`, {
+        newStart: fromManilaWall(newStart),
+      }),
+  );
   recordInverse(
     `Booking for ${a.pet?.name ?? petName(a.petId)} moved.`,
     'undoRescheduleBooking',
@@ -256,9 +288,13 @@ export async function undoRescheduleBooking(
   id: string,
   originalStart: string,
 ): Promise<void> {
-  await apiPost(`/appointments/${id}/undo-reschedule`, {
-    originalStart: fromManilaWall(originalStart),
-  });
+  await runAppointmentRpc(
+    appointmentRpc.undoRescheduleBooking(id, fromManilaWall(originalStart)),
+    () =>
+      apiPost(`/appointments/${id}/undo-reschedule`, {
+        originalStart: fromManilaWall(originalStart),
+      }),
+  );
   refresh('/bookings');
   refresh('/appointments');
 }
@@ -267,7 +303,10 @@ export async function checkInAppointment(
   id: string,
 ): Promise<Result<{ entry: WaitingEntry; appointment: Appointment }>> {
   return result(async () => {
-    const r = await apiPost<Row>(`/appointments/${id}/check-in`);
+    const r = await runAppointmentRpc<Row>(
+      appointmentRpc.checkInAppointment(id),
+      () => apiPost<Row>(`/appointments/${id}/check-in`),
+    );
     const appointment = mapAppointment(r.appointment);
     recordInverse(
       `${appointment.petName ?? petName(appointment.petId)} checked in.`,
@@ -282,7 +321,10 @@ export async function checkInAppointment(
 }
 
 export async function undoCheckIn(id: string): Promise<Appointment> {
-  const a = await apiPost<Row>(`/appointments/${id}/undo-check-in`);
+  const a = await runAppointmentRpc<Row>(
+    appointmentRpc.undoCheckIn(id),
+    () => apiPost<Row>(`/appointments/${id}/undo-check-in`),
+  );
   refresh('/checkin');
   return mapAppointment(a);
 }
@@ -292,9 +334,14 @@ export async function advanceQueue(
   stage: QueueStage,
 ): Promise<Result<{ entry: WaitingEntry; invoice?: Invoice }>> {
   return result(async () => {
-    const r = await apiPost<Row>(`/appointments/queue/${entryId}/advance`, {
-      stage: stage === 'inRoom' ? 'IN_ROOM' : stage.toUpperCase(),
-    });
+    const stageEnum = stage === 'inRoom' ? 'IN_ROOM' : stage.toUpperCase();
+    const r = await runAppointmentRpc<Row>(
+      appointmentRpc.advanceQueue(entryId, stageEnum),
+      () =>
+        apiPost<Row>(`/appointments/queue/${entryId}/advance`, {
+          stage: stageEnum,
+        }),
+    );
     recordInverse(
       stage === 'done' ? 'Visit completed.' : 'Visit called in.',
       'undoQueueAdvance',
@@ -316,8 +363,9 @@ export async function undoQueueAdvance(
   entryId: string,
 ): Promise<Result<{ entry: WaitingEntry }>> {
   return result(async () => {
-    const r = await apiPost<Row>(
-      `/appointments/queue/${entryId}/undo-advance`,
+    const r = await runAppointmentRpc<Row>(
+      appointmentRpc.undoQueueAdvance(entryId),
+      () => apiPost<Row>(`/appointments/queue/${entryId}/undo-advance`),
     );
     refresh('/checkin');
     refresh('/billing');
@@ -332,7 +380,9 @@ export async function joinWaitlist(input: {
 }): Promise<Result<{ entry: WaitlistEntry }>> {
   return result(async () => {
     const entry = mapWaitlistEntry(
-      await apiPost<Row>('/appointments/waitlist', input),
+      await runAppointmentRpc<Row>(appointmentRpc.joinWaitlist(input), () =>
+        apiPost<Row>('/appointments/waitlist', input),
+      ),
     );
     recordInverse(
       `${entry.petName} added to the waitlist.`,
@@ -348,7 +398,9 @@ export async function joinWaitlist(input: {
 
 export async function notifyWaitlist(id: string): Promise<WaitlistEntry> {
   const w = mapWaitlistEntry(
-    await apiPost<Row>(`/appointments/waitlist/${id}/notify`),
+    await runAppointmentRpc<Row>(appointmentRpc.notifyWaitlist(id), () =>
+      apiPost<Row>(`/appointments/waitlist/${id}/notify`),
+    ),
   );
   recordInverse(
     'Waitlist entry notified.',
@@ -363,7 +415,9 @@ export async function notifyWaitlist(id: string): Promise<WaitlistEntry> {
 
 export async function unnotifyWaitlist(id: string): Promise<WaitlistEntry> {
   const w = mapWaitlistEntry(
-    await apiPost<Row>(`/appointments/waitlist/${id}/unnotify`),
+    await runAppointmentRpc<Row>(appointmentRpc.unnotifyWaitlist(id), () =>
+      apiPost<Row>(`/appointments/waitlist/${id}/unnotify`),
+    ),
   );
   refresh('/checkin');
   return w;
@@ -373,7 +427,9 @@ export async function removeWaitlistEntry(
   id: string,
 ): Promise<Result<Record<never, never>>> {
   return result(async () => {
-    await apiDelete(`/appointments/waitlist/${id}`);
+    await runAppointmentRpc(appointmentRpc.removeWaitlistEntry(id), () =>
+      apiDelete(`/appointments/waitlist/${id}`),
+    );
     refresh('/checkin');
     return { ok: true };
   });
@@ -383,15 +439,19 @@ export async function restoreWaitlistEntry(
   entry: WaitlistEntry,
 ): Promise<Result<{ entry: WaitlistEntry }>> {
   return result(async () => {
+    const body = {
+      id: entry.id,
+      petName: entry.petName,
+      contact: entry.contact,
+      note: entry.note,
+      notified: entry.notified,
+      addedAt: fromManilaWall(entry.addedAt),
+    };
     const restored = mapWaitlistEntry(
-      await apiPost<Row>('/appointments/waitlist/restore', {
-        id: entry.id,
-        petName: entry.petName,
-        contact: entry.contact,
-        note: entry.note,
-        notified: entry.notified,
-        addedAt: fromManilaWall(entry.addedAt),
-      }),
+      await runAppointmentRpc<Row>(
+        appointmentRpc.restoreWaitlistEntry(body),
+        () => apiPost<Row>('/appointments/waitlist/restore', body),
+      ),
     );
     refresh('/checkin');
     return { ok: true, entry: restored };
@@ -403,7 +463,9 @@ export async function pauseRecurring(
 ): Promise<Result<{ rule: RecurringRule }>> {
   return result(async () => {
     const rule = mapRecurringRule(
-      await apiPost<Row>(`/appointments/recurring-rules/${id}/pause`),
+      await runAppointmentRpc<Row>(appointmentRpc.pauseRecurring(id), () =>
+        apiPost<Row>(`/appointments/recurring-rules/${id}/pause`),
+      ),
     );
     recordInverse(`${rule.label} paused.`, 'resumeRecurring', [id], 'pauseRecurring', [id]);
     refresh('/appointments');
@@ -416,7 +478,9 @@ export async function resumeRecurring(
 ): Promise<Result<{ rule: RecurringRule }>> {
   return result(async () => {
     const rule = mapRecurringRule(
-      await apiPost<Row>(`/appointments/recurring-rules/${id}/resume`),
+      await runAppointmentRpc<Row>(appointmentRpc.resumeRecurring(id), () =>
+        apiPost<Row>(`/appointments/recurring-rules/${id}/resume`),
+      ),
     );
     recordInverse(`${rule.label} resumed.`, 'pauseRecurring', [id], 'resumeRecurring', [id]);
     refresh('/appointments');
@@ -438,7 +502,9 @@ export async function createRecurring(
     };
     if (input.label?.trim()) body.label = input.label.trim();
     const rule = mapRecurringRule(
-      await apiPost<Row>('/appointments/recurring-rules', body),
+      await runAppointmentRpc<Row>(appointmentRpc.createRecurring(body), () =>
+        apiPost<Row>('/appointments/recurring-rules', body),
+      ),
     );
     recordInverse(
       `${rule.label} created.`,
@@ -456,7 +522,9 @@ export async function deleteRecurring(
   id: string,
 ): Promise<Result<Record<never, never>>> {
   return result(async () => {
-    await apiDelete(`/appointments/recurring-rules/${id}`);
+    await runAppointmentRpc(appointmentRpc.deleteRecurring(id), () =>
+      apiDelete(`/appointments/recurring-rules/${id}`),
+    );
     refresh('/appointments');
     return { ok: true };
   });
@@ -475,7 +543,10 @@ export async function updateWeeklyHours(
   const prevDays = structuredClone(
     __store.availability.find((a) => a.staffId === staffId)?.days ?? [],
   );
-  await apiPut(`/staff/${staffId}/availability`, { days });
+  await runAppointmentRpc(
+    appointmentRpc.updateWeeklyHours(staffId, days),
+    () => apiPut(`/staff/${staffId}/availability`, { days }),
+  );
   recordInverse(
     'Availability updated.',
     'restoreWeeklyHours',
@@ -491,7 +562,10 @@ export async function restoreWeeklyHours(
   staffId: string,
   days: DayHoursInput,
 ): Promise<void> {
-  await apiPost(`/staff/${staffId}/availability/restore`, { days });
+  await runAppointmentRpc(
+    appointmentRpc.restoreWeeklyHours(staffId, days),
+    () => apiPost(`/staff/${staffId}/availability/restore`, { days }),
+  );
   refresh('/availability');
   refresh('/team');
 }
@@ -504,10 +578,11 @@ export async function recordVerdict(
   note: string,
   _staffId: string,
 ): Promise<void> {
-  const t = await apiPost<Row>(`/triage/${id}/verdict`, {
-    verdict: verdict.toUpperCase(),
-    note,
-  });
+  const body = { verdict: verdict.toUpperCase(), note };
+  const t = await runSupabaseRpc<Row>(
+    clinicalRpc.recordVerdict(id, body),
+    () => apiPost<Row>(`/triage/${id}/verdict`, body),
+  );
   recordInverse(
     `Verdict recorded for ${t.pet?.name ?? petName(t.petId)}.`,
     'undoTriageVerdict',
@@ -524,10 +599,11 @@ export async function overrideUrgency(
   note: string,
   _staffId: string,
 ): Promise<void> {
-  const t = await apiPost<Row>(`/triage/${id}/override-urgency`, {
-    urgency: urgency.toUpperCase(),
-    note,
-  });
+  const body = { urgency: urgency.toUpperCase(), note };
+  const t = await runSupabaseRpc<Row>(
+    clinicalRpc.overrideUrgency(id, body),
+    () => apiPost<Row>(`/triage/${id}/override-urgency`, body),
+  );
   recordInverse(
     `Urgency adjusted for ${t.pet?.name ?? petName(t.petId)}.`,
     'undoTriageVerdict',
@@ -544,7 +620,9 @@ export async function escalateTriage(
   note: string,
   _staffId: string,
 ): Promise<void> {
-  await apiPost(`/triage/${id}/escalate`, { kind, note });
+  await runSupabaseRpc(clinicalRpc.escalateTriage(id, { kind, note }), () =>
+    apiPost(`/triage/${id}/escalate`, { kind, note }),
+  );
   recordInverse(
     kind === 'booking' ? 'Escalated to booking.' : 'Callback requested.',
     'undoTriageVerdict',
@@ -569,7 +647,11 @@ export async function createTriageCase(
     if (input.route) {
       body.route = input.route === 'homeCare' ? 'HOME_CARE' : input.route.toUpperCase();
     }
-    const triageCase = mapTriageCase(await apiPost<Row>('/triage', body));
+    const triageCase = mapTriageCase(
+      await runSupabaseRpc<Row>(clinicalRpc.createTriageCase(body), () =>
+        apiPost<Row>('/triage', body),
+      ),
+    );
     recordInverse(
       `Triage case created for ${petName(input.petId)}.`,
       'deleteTriageCase',
@@ -586,14 +668,20 @@ export async function deleteTriageCase(
   id: string,
 ): Promise<Result<Record<never, never>>> {
   return result(async () => {
-    await apiDelete(`/triage/${id}`);
+    await runSupabaseRpc(clinicalRpc.deleteTriageCase(id), () =>
+      apiDelete(`/triage/${id}`),
+    );
     refresh('/triage');
     return { ok: true };
   });
 }
 
 export async function undoTriageVerdict(id: string): Promise<TriageCase> {
-  const t = mapTriageCase(await apiPost<Row>(`/triage/${id}/undo-verdict`));
+  const t = mapTriageCase(
+    await runSupabaseRpc<Row>(clinicalRpc.undoTriageVerdict(id), () =>
+      apiPost<Row>(`/triage/${id}/undo-verdict`),
+    ),
+  );
   refresh('/triage');
   refresh('/appointments');
   return t;
@@ -611,7 +699,11 @@ export async function createThread(
       message: input.message,
     };
     if (input.petId) body.petId = input.petId;
-    const thread = mapThread(await apiPost<Row>('/inbox', body));
+    const thread = mapThread(
+      await runSupabaseRpc<Row>(clinicalRpc.createThread(body), () =>
+        apiPost<Row>('/inbox', body),
+      ),
+    );
     recordInverse(
       'Thread started.',
       'deleteThread',
@@ -628,7 +720,9 @@ export async function deleteThread(
   id: string,
 ): Promise<Result<Record<never, never>>> {
   return result(async () => {
-    await apiDelete(`/inbox/${id}`);
+    await runSupabaseRpc(clinicalRpc.deleteThread(id), () =>
+      apiDelete(`/inbox/${id}`),
+    );
     refresh('/inbox');
     return { ok: true };
   });
@@ -640,7 +734,10 @@ export async function sendStaffReply(
   _author: ChatAuthor,
 ): Promise<ThreadMessage> {
   const msg = mapThreadMessage(
-    await apiPost<Row>(`/inbox/${threadId}/replies`, { text }),
+    await runSupabaseRpc<Row>(
+      clinicalRpc.sendStaffReply(threadId, { text }),
+      () => apiPost<Row>(`/inbox/${threadId}/replies`, { text }),
+    ),
   );
   recordInverse('Reply sent.', 'deleteStaffReply', [threadId, msg.id], 'sendStaffReply', [threadId]);
   refresh(`/inbox/${threadId}`);
@@ -653,7 +750,10 @@ export async function deleteStaffReply(
   messageId: string,
 ): Promise<Result<Record<never, never>>> {
   return result(async () => {
-    const r = await apiDelete<Row>(`/inbox/${threadId}/replies/${messageId}`);
+    const r = await runSupabaseRpc<Row>(
+      clinicalRpc.deleteStaffReply(threadId, messageId),
+      () => apiDelete<Row>(`/inbox/${threadId}/replies/${messageId}`),
+    );
     const gone = r.message ? mapThreadMessage(r.message) : undefined;
     if (gone) {
       recordInverse('Reply deleted.', 'restoreStaffReply', [gone], 'deleteStaffReply', [threadId, messageId]);
@@ -676,7 +776,7 @@ export async function restoreStaffReply(
       message.kind === 'triageHandoff'
         ? 'TRIAGE_HANDOFF'
         : message.kind.toUpperCase();
-    const r = await apiPost<Row>(`/inbox/${message.threadId}/replies/restore`, {
+    const body = {
       id: message.id,
       author,
       text: message.text,
@@ -684,7 +784,11 @@ export async function restoreStaffReply(
       kind,
       petId: message.petId,
       sentByMe: message.sentByMe,
-    });
+    };
+    const r = await runSupabaseRpc<Row>(
+      clinicalRpc.restoreStaffReply(message.threadId, body),
+      () => apiPost<Row>(`/inbox/${message.threadId}/replies/restore`, body),
+    );
     refresh(`/inbox/${message.threadId}`);
     refresh('/inbox');
     return { ok: true, message: mapThreadMessage(r.message ?? r) };
@@ -697,7 +801,10 @@ export async function assignThread(
 ): Promise<void> {
   const prevAssignee =
     __store.threads.find((t) => t.id === threadId)?.assigneeId ?? null;
-  await apiPost(`/inbox/${threadId}/assign`, { staffId });
+  await runSupabaseRpc(
+    clinicalRpc.assignThread(threadId, { staffId }),
+    () => apiPost(`/inbox/${threadId}/assign`, { staffId }),
+  );
   recordInverse(
     'Thread assigned.',
     'restoreThreadAssignment',
@@ -710,7 +817,9 @@ export async function assignThread(
 }
 
 export async function unassignThread(threadId: string): Promise<void> {
-  await apiPost(`/inbox/${threadId}/unassign`);
+  await runSupabaseRpc(clinicalRpc.unassignThread(threadId), () =>
+    apiPost(`/inbox/${threadId}/unassign`),
+  );
   refresh(`/inbox/${threadId}`);
   refresh('/inbox');
 }
@@ -719,13 +828,19 @@ export async function restoreThreadAssignment(
   threadId: string,
   assigneeId: string | null,
 ): Promise<void> {
-  await apiPost(`/inbox/${threadId}/restore-assignment`, { assigneeId });
+  await runSupabaseRpc(
+    clinicalRpc.restoreThreadAssignment(threadId, { assigneeId }),
+    () => apiPost(`/inbox/${threadId}/restore-assignment`, { assigneeId }),
+  );
   refresh(`/inbox/${threadId}`);
   refresh('/inbox');
 }
 
 export async function getAssignedThreads(staffId: string): Promise<Thread[]> {
-  const rows = await apiGet<Row[]>(`/inbox/assigned/${staffId}`);
+  const rows = await runSupabaseRpc<Row[]>(
+    clinicalRpc.getAssignedThreads(staffId),
+    () => apiGet<Row[]>(`/inbox/assigned/${staffId}`),
+  );
   return rows.map(mapThread);
 }
 
@@ -742,7 +857,11 @@ export async function registerClient(input: {
   return result(async () => {
     const body: Row = { ...input };
     if (!body.email) delete body.email;
-    const owner = mapOwner(await apiPost<Row>('/clients', body));
+    const owner = mapOwner(
+      await runSupabaseRpc<Row>(clinicalRpc.registerClient(body), () =>
+        apiPost<Row>('/clients', body),
+      ),
+    );
     recordInverse(
       `Client ${owner.name} registered.`,
       'undoRegisterClient',
@@ -757,7 +876,9 @@ export async function registerClient(input: {
 }
 
 export async function undoRegisterClient(id: string): Promise<void> {
-  await apiPost(`/clients/${id}/undo-register`);
+  await runSupabaseRpc(clinicalRpc.undoRegisterClient(id), () =>
+    apiPost(`/clients/${id}/undo-register`),
+  );
   refresh('/clients');
   refresh('/patients');
 }
@@ -768,7 +889,10 @@ export async function addVisitNote(
 ): Promise<Result<{ note: VisitNote }>> {
   return result(async () => {
     const note = mapVisitNote(
-      await apiPost<Row>(`/pets/${petId}/visit-notes`, input),
+      await runSupabaseRpc<Row>(
+        clinicalRpc.addVisitNote(petId, input as unknown as Row),
+        () => apiPost<Row>(`/pets/${petId}/visit-notes`, input),
+      ),
     );
     recordInverse(
       'Visit note saved.',
@@ -792,7 +916,10 @@ export async function updateVisitNote(
       .find((p) => p.id === petId)
       ?.visits.find((v) => v.id === noteId);
     const note = mapVisitNote(
-      await apiPatch<Row>(`/pets/${petId}/visit-notes/${noteId}`, input),
+      await runSupabaseRpc<Row>(
+        clinicalRpc.updateVisitNote(petId, noteId, input as unknown as Row),
+        () => apiPatch<Row>(`/pets/${petId}/visit-notes/${noteId}`, input),
+      ),
     );
     if (prev) {
       const { id: _noteId, ...prevInput } = prev; void _noteId;
@@ -814,7 +941,9 @@ export async function deleteVisitNote(
   noteId: string,
 ): Promise<Result<Record<never, never>>> {
   return result(async () => {
-    await apiDelete(`/pets/${petId}/visit-notes/${noteId}`);
+    await runSupabaseRpc(clinicalRpc.deleteVisitNote(petId, noteId), () =>
+      apiDelete(`/pets/${petId}/visit-notes/${noteId}`),
+    );
     refresh(`/patients/${petId}`);
     return { ok: true };
   });
@@ -847,9 +976,9 @@ export async function addMedicalRecord<K extends MedicalRecordKind>(
   input: MedicalRecordInputs[K],
 ): Promise<Result<{ record: MedicalRecords[K] }>> {
   return result(async () => {
-    const row = await apiPost<Row>(
-      `/pets/${petId}/${MEDICAL_PATH[kind]}`,
-      input as Row,
+    const row = await runSupabaseRpc<Row>(
+      clinicalRpc.addMedicalRecord(petId, MEDICAL_PATH[kind], input as Row),
+      () => apiPost<Row>(`/pets/${petId}/${MEDICAL_PATH[kind]}`, input as Row),
     );
     const record = MEDICAL_MAPPER[kind](row) as MedicalRecords[K];
     recordInverse(
@@ -870,7 +999,10 @@ export async function deleteMedicalRecord(
   recordId: string,
 ): Promise<Result<Record<never, never>>> {
   return result(async () => {
-    await apiDelete(`/pets/${petId}/${MEDICAL_PATH[kind]}/${recordId}`);
+    await runSupabaseRpc(
+      clinicalRpc.deleteMedicalRecord(petId, MEDICAL_PATH[kind], recordId),
+      () => apiDelete(`/pets/${petId}/${MEDICAL_PATH[kind]}/${recordId}`),
+    );
     refresh(`/patients/${petId}`);
     return { ok: true };
   });
@@ -882,7 +1014,9 @@ export async function generateReminders(): Promise<
   Result<{ created: Reminder[]; createdCount: number; skippedCount: number }>
 > {
   return result(async () => {
-    const r = await apiPost<Row>('/reminders/generate');
+    const r = await runSupabaseRpc<Row>(clinicalRpc.generateReminders(), () =>
+      apiPost<Row>('/reminders/generate'),
+    );
     refresh('/reminders');
     return {
       ok: true,
@@ -902,11 +1036,11 @@ export async function createReminder(input: {
   sendNow?: boolean;
 }): Promise<Result<{ reminder: Reminder }>> {
   return result(async () => {
+    const body = { ...input, type: input.type.toUpperCase() };
     const reminder = mapReminder(
-      await apiPost<Row>('/reminders', {
-        ...input,
-        type: input.type.toUpperCase(),
-      }),
+      await runSupabaseRpc<Row>(clinicalRpc.createReminder(body), () =>
+        apiPost<Row>('/reminders', body),
+      ),
     );
     recordInverse(
       input.sendNow
@@ -926,7 +1060,11 @@ export async function sendReminder(
   id: string,
 ): Promise<Result<{ reminder: Reminder }>> {
   return result(async () => {
-    const reminder = mapReminder(await apiPost<Row>(`/reminders/${id}/send`));
+    const reminder = mapReminder(
+      await runSupabaseRpc<Row>(clinicalRpc.sendReminder(id), () =>
+        apiPost<Row>(`/reminders/${id}/send`),
+      ),
+    );
     recordInverse('Reminder sent.', 'reopenReminder', [id], 'sendReminder', [id]);
     refresh('/reminders');
     return { ok: true, reminder };
@@ -938,7 +1076,9 @@ export async function reopenReminder(
 ): Promise<Result<{ reminder: Reminder }>> {
   return result(async () => {
     const reminder = mapReminder(
-      await apiPost<Row>(`/reminders/${id}/reopen`),
+      await runSupabaseRpc<Row>(clinicalRpc.reopenReminder(id), () =>
+        apiPost<Row>(`/reminders/${id}/reopen`),
+      ),
     );
     recordInverse('Reminder reopened.', 'sendReminder', [id], 'reopenReminder', [id]);
     refresh('/reminders');
@@ -951,7 +1091,9 @@ export async function deleteReminder(
 ): Promise<Result<Record<never, never>>> {
   return result(async () => {
     const snapshot = __store.reminders.find((r) => r.id === id);
-    await apiDelete(`/reminders/${id}`);
+    await runSupabaseRpc(clinicalRpc.deleteReminder(id), () =>
+      apiDelete(`/reminders/${id}`),
+    );
     if (snapshot) {
       recordInverse(
         'Reminder deleted.',
@@ -970,17 +1112,20 @@ export async function restoreReminder(
   reminder: Reminder,
 ): Promise<Result<{ reminder: Reminder }>> {
   return result(async () => {
+    const body = {
+      id: reminder.id,
+      petId: reminder.petId,
+      type: reminder.type.toUpperCase(),
+      label: reminder.label,
+      dueAt: reminder.dueAt,
+      status: reminder.status.toUpperCase(),
+      source: reminder.source,
+      dedupeKey: reminder.dedupeKey,
+    };
     const restored = mapReminder(
-      await apiPost<Row>('/reminders/restore', {
-        id: reminder.id,
-        petId: reminder.petId,
-        type: reminder.type.toUpperCase(),
-        label: reminder.label,
-        dueAt: reminder.dueAt,
-        status: reminder.status.toUpperCase(),
-        source: reminder.source,
-        dedupeKey: reminder.dedupeKey,
-      }),
+      await runSupabaseRpc<Row>(clinicalRpc.restoreReminder(body), () =>
+        apiPost<Row>('/reminders/restore', body),
+      ),
     );
     refresh('/reminders');
     return { ok: true, reminder: restored };
@@ -1002,7 +1147,9 @@ export async function createOrder(
     const body: Row = { lines: input.lines };
     if (input.clientId) body.clientId = input.clientId;
     if (input.promoCode?.trim()) body.promoCode = input.promoCode.trim();
-    const r = await apiPost<Row>('/orders', body);
+    const r = await runSupabaseRpc<Row>(commerceRpc.createOrder(body), () =>
+      apiPost<Row>('/orders', body),
+    );
     const order = mapOrder(r.order);
     recordInverse(
       `Order ${order.pickupCode} created.`,
@@ -1021,7 +1168,10 @@ export async function recordOrderPayment(
   method: PaymentMethod,
 ): Promise<Result<{ order: Order }>> {
   return result(async () => {
-    const r = await apiPost<Row>(`/orders/${id}/record-payment`, { method });
+    const r = await runSupabaseRpc<Row>(
+      commerceRpc.recordOrderPayment(id, method),
+      () => apiPost<Row>(`/orders/${id}/record-payment`, { method }),
+    );
     const order = mapOrder(r.order);
     recordInverse(
       `Order ${order.pickupCode} paid.`,
@@ -1040,7 +1190,9 @@ export async function unrecordOrderPayment(
   id: string,
 ): Promise<Result<{ order: Order }>> {
   return result(async () => {
-    const r = await apiPost<Row>(`/orders/${id}/unrecord-payment`);
+    const r = await runSupabaseRpc<Row>(commerceRpc.unrecordOrderPayment(id), () =>
+      apiPost<Row>(`/orders/${id}/unrecord-payment`),
+    );
     refresh('/orders');
     refresh('/billing');
     return { ok: true, order: mapOrder(r.order) };
@@ -1051,7 +1203,9 @@ export async function deleteOrder(
   id: string,
 ): Promise<Result<Record<never, never>>> {
   return result(async () => {
-    await apiDelete(`/orders/${id}`);
+    await runSupabaseRpc(commerceRpc.deleteOrder(id), () =>
+      apiDelete(`/orders/${id}`),
+    );
     refresh('/orders');
     return { ok: true };
   });
@@ -1062,7 +1216,9 @@ export async function advanceOrder(id: string): Promise<{
   deducted: StockAdjustment[];
   skipped: string[];
 }> {
-  const r = await apiPost<Row>(`/orders/${id}/advance`);
+  const r = await runSupabaseRpc<Row>(commerceRpc.advanceOrder(id), () =>
+    apiPost<Row>(`/orders/${id}/advance`),
+  );
   const order = mapOrder(r.order);
   recordInverse(
     order.status === 'pickedUp' ? 'Order picked up.' : 'Order advanced.',
@@ -1077,7 +1233,9 @@ export async function advanceOrder(id: string): Promise<{
 }
 
 export async function stepBackOrder(id: string): Promise<{ order: Order }> {
-  const r = await apiPost<Row>(`/orders/${id}/step-back`);
+  const r = await runSupabaseRpc<Row>(commerceRpc.stepBackOrder(id), () =>
+    apiPost<Row>(`/orders/${id}/step-back`),
+  );
   recordInverse('Order stepped back.', 'advanceOrder', [id], 'stepBackOrder', [id]);
   refresh('/orders');
   return { order: mapOrder(r.order) };
@@ -1087,7 +1245,10 @@ export async function verifyPickupCode(
   id: string,
   code: string,
 ): Promise<{ order: Order; deducted: StockAdjustment[]; skipped: string[] }> {
-  const r = await apiPost<Row>(`/orders/${id}/verify-pickup`, { code });
+  const r = await runSupabaseRpc<Row>(
+    commerceRpc.verifyPickupCode(id, code),
+    () => apiPost<Row>(`/orders/${id}/verify-pickup`, { code }),
+  );
   recordInverse('Order picked up.', 'undoPickupOrder', [id], 'verifyPickupCode', [id]);
   refresh('/orders');
   refresh('/inventory');
@@ -1102,7 +1263,9 @@ export async function undoPickupOrder(id: string): Promise<{
   order: Order;
   deducted: StockAdjustment[];
 }> {
-  const r = await apiPost<Row>(`/orders/${id}/undo-pickup`);
+  const r = await runSupabaseRpc<Row>(commerceRpc.undoPickupOrder(id), () =>
+    apiPost<Row>(`/orders/${id}/undo-pickup`),
+  );
   refresh('/orders');
   refresh('/inventory');
   return { order: mapOrder(r.order), deducted: r.deducted ?? [] };
@@ -1111,7 +1274,9 @@ export async function undoPickupOrder(id: string): Promise<{
 export async function cancelOrder(
   id: string,
 ): Promise<{ refund: Refund | null; order: Order }> {
-  const r = await apiPost<Row>(`/orders/${id}/cancel`);
+  const r = await runSupabaseRpc<Row>(commerceRpc.cancelOrder(id), () =>
+    apiPost<Row>(`/orders/${id}/cancel`),
+  );
   recordInverse(
     'Order cancelled and refunded.',
     'undoCancelOrder',
@@ -1132,7 +1297,9 @@ export async function undoCancelOrder(
   | { ok: false; error: string }
 > {
   try {
-    const r = await apiPost<Row>(`/orders/${id}/undo-cancel`);
+    const r = await runSupabaseRpc<Row>(commerceRpc.undoCancelOrder(id), () =>
+      apiPost<Row>(`/orders/${id}/undo-cancel`),
+    );
     if (r.ok === false) return { ok: false, error: r.error };
     refresh('/orders');
     refresh('/inventory');
@@ -1155,7 +1322,11 @@ export async function signOffProduct(
   id: string,
   staffId: string,
 ): Promise<Product> {
-  const p = mapProduct(await apiPost<Row>(`/products/${id}/sign-off`, { staffId }));
+  const p = mapProduct(
+    await runSupabaseRpc<Row>(commerceRpc.signOffProduct(id, staffId), () =>
+      apiPost<Row>(`/products/${id}/sign-off`, { staffId }),
+    ),
+  );
   recordInverse(`${p.name} released.`, 'undoSignOffProduct', [id], 'signOffProduct', [id, staffId]);
   refresh('/inventory');
   return p;
@@ -1165,7 +1336,9 @@ export async function undoSignOffProduct(
   id: string,
 ): Promise<Result<{ product: Product }>> {
   return result(async () => {
-    const r = await apiPost<Row>(`/products/${id}/undo-sign-off`);
+    const r = await runSupabaseRpc<Row>(commerceRpc.undoSignOffProduct(id), () =>
+      apiPost<Row>(`/products/${id}/undo-sign-off`),
+    );
     if (r.ok === false) return { ok: false, error: r.error };
     refresh('/inventory');
     return { ok: true, product: mapProduct(r.product) };
@@ -1181,7 +1354,10 @@ export async function addProduct(input: {
   expiry?: string;
 }): Promise<Result<{ product: Product; batch?: ProductBatch }>> {
   return result(async () => {
-    const r = await apiPost<Row>('/products', input);
+    const r = await runSupabaseRpc<Row>(
+      commerceRpc.addProduct(input as unknown as Row),
+      () => apiPost<Row>('/products', input),
+    );
     if (r.ok === false) return { ok: false, error: r.error };
     const product = mapProduct(r.product);
     recordInverse(
@@ -1216,7 +1392,10 @@ export async function updateProduct(
     if (cur) {
       for (const k of Object.keys(patch)) prev[k] = (cur as Row)[k];
     }
-    const r = await apiPatch<Row>(`/products/${id}`, patch);
+    const r = await runSupabaseRpc<Row>(
+      commerceRpc.updateProduct(id, patch as Row),
+      () => apiPatch<Row>(`/products/${id}`, patch),
+    );
     if (r.ok === false) return { ok: false, error: r.error };
     const product = mapProduct(r.product);
     recordInverse(
@@ -1236,9 +1415,13 @@ export async function adjustStock(
   delta: number,
 ): Promise<Result<{ product: Product; appliedDelta: number }>> {
   return result(async () => {
-    const r = await apiPost<Row>(`/products/${productId}/adjust-stock`, {
-      delta,
-    });
+    const r = await runSupabaseRpc<Row>(
+      commerceRpc.adjustStock(productId, delta),
+      () =>
+        apiPost<Row>(`/products/${productId}/adjust-stock`, {
+          delta,
+        }),
+    );
     if (r.ok === false) return { ok: false, error: r.error };
     const product = mapProduct(r.product);
     const applied = r.appliedDelta ?? delta;
@@ -1260,7 +1443,9 @@ export async function deleteProduct(
   id: string,
 ): Promise<Result<Record<never, never>>> {
   return result(async () => {
-    const r = await apiDelete<Row>(`/products/${id}`);
+    const r = await runSupabaseRpc<Row>(commerceRpc.deleteProduct(id), () =>
+      apiDelete<Row>(`/products/${id}`),
+    );
     if (r?.ok === false) return { ok: false, error: r.error };
     refresh('/inventory');
     return { ok: true };
@@ -1272,7 +1457,10 @@ export async function createPurchaseOrder(input: {
   lines: { productId: string; qty: number; unitPrice: number }[];
 }): Promise<Result<{ po: PurchaseOrder }>> {
   return result(async () => {
-    const r = await apiPost<Row>('/purchase-orders', input);
+    const r = await runSupabaseRpc<Row>(
+      commerceRpc.createPurchaseOrder(input as unknown as Row),
+      () => apiPost<Row>('/purchase-orders', input),
+    );
     if (r.ok === false) return { ok: false, error: r.error };
     const po = mapPurchaseOrder(r.po);
     recordInverse(
@@ -1287,15 +1475,24 @@ export async function createPurchaseOrder(input: {
   });
 }
 
+const PO_RPC = {
+  send: commerceRpc.sendPurchaseOrder,
+  unsend: commerceRpc.unsendPurchaseOrder,
+  'mark-received': commerceRpc.markPurchaseOrderReceived,
+  'unmark-received': commerceRpc.unmarkPurchaseOrderReceived,
+} as const;
+
 async function poAction(
   id: string,
-  path: string,
+  path: keyof typeof PO_RPC,
   label: string,
   reverse: string,
   self: string,
 ): Promise<Result<{ po: PurchaseOrder; products?: Product[] }>> {
   return result(async () => {
-    const r = await apiPost<Row>(`/purchase-orders/${id}/${path}`);
+    const r = await runSupabaseRpc<Row>(PO_RPC[path](id), () =>
+      apiPost<Row>(`/purchase-orders/${id}/${path}`),
+    );
     if (r.ok === false) return { ok: false, error: r.error };
     recordInverse(label, reverse, [id], self, [id]);
     refresh('/inventory');
@@ -1323,7 +1520,10 @@ export async function deletePurchaseOrder(
 ): Promise<Result<Record<never, never>>> {
   return result(async () => {
     const snapshot = __store.purchaseOrders.find((p) => p.id === id);
-    const r = await apiDelete<Row>(`/purchase-orders/${id}`);
+    const r = await runSupabaseRpc<Row>(
+      commerceRpc.deletePurchaseOrder(id),
+      () => apiDelete<Row>(`/purchase-orders/${id}`),
+    );
     if (r?.ok === false) return { ok: false, error: r.error };
     const gone = r?.po ? mapPurchaseOrder(r.po) : snapshot;
     if (gone) {
@@ -1344,12 +1544,16 @@ export async function restorePurchaseOrder(
   po: PurchaseOrder,
 ): Promise<Result<{ po: PurchaseOrder }>> {
   return result(async () => {
-    const r = await apiPost<Row>('/purchase-orders/restore', {
+    const body = {
       id: po.id,
       supplierId: po.supplierId,
       lines: po.lines,
       status: po.status.toUpperCase(),
-    });
+    };
+    const r = await runSupabaseRpc<Row>(
+      commerceRpc.restorePurchaseOrder(body as unknown as Row),
+      () => apiPost<Row>('/purchase-orders/restore', body),
+    );
     if (r.ok === false) return { ok: false, error: r.error };
     refresh('/inventory');
     return { ok: true, po: mapPurchaseOrder(r.po) };
@@ -1363,9 +1567,13 @@ export async function markInvoicePaid(
   method: PaymentMethod = 'cash',
 ): Promise<Result<{ invoice: Invoice }>> {
   return result(async () => {
-    const r = await apiPost<Row>(`/billing/invoices/${id}/mark-paid`, {
-      method,
-    });
+    const r = await runSupabaseRpc<Row>(
+      commerceRpc.markInvoicePaid(id, method),
+      () =>
+        apiPost<Row>(`/billing/invoices/${id}/mark-paid`, {
+          method,
+        }),
+    );
     if (r.ok === false) return { ok: false, error: r.error };
     recordInverse(
       'Invoice marked paid.',
@@ -1380,7 +1588,9 @@ export async function markInvoicePaid(
 }
 
 export async function unmarkInvoicePaid(id: string): Promise<Invoice> {
-  const r = await apiPost<Row>(`/billing/invoices/${id}/unmark-paid`);
+  const r = await runSupabaseRpc<Row>(commerceRpc.unmarkInvoicePaid(id), () =>
+    apiPost<Row>(`/billing/invoices/${id}/unmark-paid`),
+  );
   refresh('/billing');
   return mapInvoice(r.invoice ?? r);
 }
@@ -1389,7 +1599,9 @@ export async function closeDay(): Promise<
   Result<{ dayClose: DayClose }>
 > {
   return result(async () => {
-    const r = await apiPost<Row>('/billing/day-close/close');
+    const r = await runSupabaseRpc<Row>(commerceRpc.closeDay(), () =>
+      apiPost<Row>('/billing/day-close/close'),
+    );
     if (r.ok === false) return { ok: false, error: r.error };
     recordInverse('Day closed.', 'reopenDay', [], 'closeDay', []);
     refresh('/billing');
@@ -1401,7 +1613,9 @@ export async function reopenDay(): Promise<
   { ok: true } | { ok: false; error: string }
 > {
   try {
-    const r = await apiPost<Row>('/billing/day-close/reopen');
+    const r = await runSupabaseRpc<Row>(commerceRpc.reopenDay(), () =>
+      apiPost<Row>('/billing/day-close/reopen'),
+    );
     if (r.ok === false) return { ok: false, error: r.error };
     refresh('/billing');
     return { ok: true };
@@ -1421,7 +1635,12 @@ export async function saveAnnouncementDraft(input: {
   audience: Announcement['audience'];
   channel?: AnnouncementChannel;
 }): Promise<Announcement> {
-  const a = mapAnnouncement(await apiPost<Row>('/announcements', input));
+  const a = mapAnnouncement(
+    await runSupabaseRpc<Row>(
+      clinicalRpc.saveAnnouncementDraft(input as unknown as Row),
+      () => apiPost<Row>('/announcements', input),
+    ),
+  );
   recordInverse(
     'Announcement draft saved.',
     'deleteAnnouncement',
@@ -1438,7 +1657,10 @@ export async function scheduleAnnouncement(
   at: string,
 ): Promise<Announcement> {
   const a = mapAnnouncement(
-    await apiPost<Row>(`/announcements/${id}/schedule`, { at }),
+    await runSupabaseRpc<Row>(
+      clinicalRpc.scheduleAnnouncement(id, { at }),
+      () => apiPost<Row>(`/announcements/${id}/schedule`, { at }),
+    ),
   );
   recordInverse(
     'Announcement scheduled.',
@@ -1455,14 +1677,20 @@ export async function unscheduleAnnouncement(
   id: string,
 ): Promise<Announcement> {
   const a = mapAnnouncement(
-    await apiPost<Row>(`/announcements/${id}/unschedule`),
+    await runSupabaseRpc<Row>(clinicalRpc.unscheduleAnnouncement(id), () =>
+      apiPost<Row>(`/announcements/${id}/unschedule`),
+    ),
   );
   refresh('/announcements');
   return a;
 }
 
 export async function sendAnnouncement(id: string): Promise<Announcement> {
-  const a = mapAnnouncement(await apiPost<Row>(`/announcements/${id}/send`));
+  const a = mapAnnouncement(
+    await runSupabaseRpc<Row>(clinicalRpc.sendAnnouncement(id), () =>
+      apiPost<Row>(`/announcements/${id}/send`),
+    ),
+  );
   recordInverse(
     'Announcement sent.',
     'undoSendAnnouncement',
@@ -1478,21 +1706,33 @@ export async function undoSendAnnouncement(
   id: string,
 ): Promise<Announcement> {
   const a = mapAnnouncement(
-    await apiPost<Row>(`/announcements/${id}/undo-send`),
+    await runSupabaseRpc<Row>(clinicalRpc.undoSendAnnouncement(id), () =>
+      apiPost<Row>(`/announcements/${id}/undo-send`),
+    ),
   );
   refresh('/announcements');
   return a;
 }
 
 export async function deleteAnnouncement(id: string): Promise<Announcement> {
+  // Cold store (announcement not hydrated): under the supabase flag there
+  // is no NestJS GET to snapshot from — the delete RPC returns the
+  // deleted row, which is the undo snapshot. Nest path keeps its GET.
+  const cached = __store.announcements.find((a) => a.id === id);
   const snapshot =
-    __store.announcements.find((a) => a.id === id) ??
-    mapAnnouncement(await apiGet<Row>(`/announcements/${id}`));
-  const a = mapAnnouncement(await apiDelete<Row>(`/announcements/${id}`));
+    cached ??
+    (backendFlag() === 'supabase'
+      ? null
+      : mapAnnouncement(await apiGet<Row>(`/announcements/${id}`)));
+  const a = mapAnnouncement(
+    await runSupabaseRpc<Row>(clinicalRpc.deleteAnnouncement(id), () =>
+      apiDelete<Row>(`/announcements/${id}`),
+    ),
+  );
   recordInverse(
     'Announcement deleted.',
     'restoreAnnouncement',
-    [{ ...snapshot }],
+    [{ ...(snapshot ?? a) }],
     'deleteAnnouncement',
     [id],
   );
@@ -1503,17 +1743,20 @@ export async function deleteAnnouncement(id: string): Promise<Announcement> {
 export async function restoreAnnouncement(
   snapshot: Announcement,
 ): Promise<Announcement> {
+  const body = {
+    id: snapshot.id,
+    title: snapshot.title,
+    body: snapshot.body,
+    audience: snapshot.audience,
+    channel: snapshot.channel,
+    status: snapshot.status === 'sent' ? 'draft' : snapshot.status,
+    scheduledFor: snapshot.scheduledFor,
+    audienceCount: snapshot.audienceCount,
+  };
   const a = mapAnnouncement(
-    await apiPost<Row>('/announcements/restore', {
-      id: snapshot.id,
-      title: snapshot.title,
-      body: snapshot.body,
-      audience: snapshot.audience,
-      channel: snapshot.channel,
-      status: snapshot.status === 'sent' ? 'draft' : snapshot.status,
-      scheduledFor: snapshot.scheduledFor,
-      audienceCount: snapshot.audienceCount,
-    }),
+    await runSupabaseRpc<Row>(clinicalRpc.restoreAnnouncement(body), () =>
+      apiPost<Row>('/announcements/restore', body),
+    ),
   );
   refresh('/announcements');
   return a;
@@ -1523,7 +1766,11 @@ export async function markNotificationRead(
   id: string,
 ): Promise<ClinicNotification> {
   const wasUnread = __store.notifications.find((n) => n.id === id)?.read === false;
-  const n = mapNotification(await apiPost<Row>(`/notifications/${id}/read`));
+  const n = mapNotification(
+    await runSupabaseRpc<Row>(clinicalRpc.markNotificationRead(id), () =>
+      apiPost<Row>(`/notifications/${id}/read`),
+    ),
+  );
   if (wasUnread) {
     recordInverse(
       'Notification marked read.',
@@ -1541,7 +1788,9 @@ export async function unmarkNotificationRead(
   id: string,
 ): Promise<ClinicNotification> {
   const n = mapNotification(
-    await apiPost<Row>(`/notifications/${id}/unread`),
+    await runSupabaseRpc<Row>(clinicalRpc.unmarkNotificationRead(id), () =>
+      apiPost<Row>(`/notifications/${id}/unread`),
+    ),
   );
   refresh('/notifications');
   return n;
@@ -1553,7 +1802,10 @@ export async function markAllNotificationsRead(): Promise<
   const unreadIds = __store.notifications
     .filter((n) => !n.read)
     .map((n) => n.id);
-  const rows = await apiPost<Row[]>('/notifications/mark-all-read');
+  const rows = await runSupabaseRpc<Row[]>(
+    clinicalRpc.markAllNotificationsRead(),
+    () => apiPost<Row[]>('/notifications/mark-all-read'),
+  );
   if (unreadIds.length > 0) {
     recordInverse(
       'All notifications marked read.',
@@ -1570,7 +1822,10 @@ export async function markAllNotificationsRead(): Promise<
 export async function restoreNotificationsUnread(
   ids: string[],
 ): Promise<ClinicNotification[]> {
-  const rows = await apiPost<Row[]>('/notifications/restore-unread', { ids });
+  const rows = await runSupabaseRpc<Row[]>(
+    clinicalRpc.restoreNotificationsUnread({ ids }),
+    () => apiPost<Row[]>('/notifications/restore-unread', { ids }),
+  );
   refresh('/notifications');
   return rows.map(mapNotification);
 }
@@ -1582,7 +1837,10 @@ export async function createTemplate(input: {
   body: string;
 }): Promise<Result<{ template: MessageTemplate }>> {
   return result(async () => {
-    const r = await apiPost<Row>('/message-templates', input);
+    const r = await runSupabaseRpc<Row>(
+      clinicalRpc.createTemplate(input as unknown as Row),
+      () => apiPost<Row>('/message-templates', input),
+    );
     if (r.ok === false) return { ok: false, error: r.error };
     const template = mapTemplate(r.template ?? r);
     recordInverse(
@@ -1610,7 +1868,10 @@ export async function updateTemplate(
     const cur = __store.messageTemplates.find((t) => t.id === id);
     const prev: Row = {};
     if (cur) for (const k of Object.keys(patch)) prev[k] = (cur as Row)[k];
-    const r = await apiPatch<Row>(`/message-templates/${id}`, patch);
+    const r = await runSupabaseRpc<Row>(
+      clinicalRpc.updateTemplate(id, patch as Row),
+      () => apiPatch<Row>(`/message-templates/${id}`, patch),
+    );
     if (r.ok === false) return { ok: false, error: r.error };
     recordInverse(
       'Template updated.',
@@ -1629,7 +1890,9 @@ export async function deleteTemplate(
 ): Promise<Result<Record<never, never>>> {
   return result(async () => {
     const snapshot = __store.messageTemplates.find((t) => t.id === id);
-    const r = await apiDelete<Row>(`/message-templates/${id}`);
+    const r = await runSupabaseRpc<Row>(clinicalRpc.deleteTemplate(id), () =>
+      apiDelete<Row>(`/message-templates/${id}`),
+    );
     if (r?.ok === false) return { ok: false, error: r.error };
     if (snapshot) {
       recordInverse(
@@ -1649,7 +1912,10 @@ export async function restoreTemplate(
   template: MessageTemplate,
 ): Promise<Result<{ template: MessageTemplate }>> {
   return result(async () => {
-    const r = await apiPost<Row>('/message-templates/restore', template);
+    const r = await runSupabaseRpc<Row>(
+      clinicalRpc.restoreTemplate(template as unknown as Row),
+      () => apiPost<Row>('/message-templates/restore', template),
+    );
     if (r.ok === false) return { ok: false, error: r.error };
     refresh('/reminders');
     return { ok: true, template: mapTemplate(r.template ?? r) };
@@ -1663,7 +1929,9 @@ export async function updateNotification(
   value: boolean,
 ): Promise<void> {
   const prev = __store.settings.notifications[key];
-  await apiPatch('/admin/settings/notifications', { key, value });
+  await runSupabaseRpc(adminRpc.updateNotification(key, value), () =>
+    apiPatch('/admin/settings/notifications', { key, value }),
+  );
   recordInverse(
     'Notification setting changed.',
     'updateNotification',
@@ -1686,7 +1954,9 @@ export async function updateClinicProfile(
   for (const k of Object.keys(patch)) {
     prev[k] = (__store.settings.clinic as Row)[k];
   }
-  await apiPatch('/admin/settings/clinic', patch);
+  await runSupabaseRpc(adminRpc.updateClinicProfile(patch as Row), () =>
+    apiPatch('/admin/settings/clinic', patch),
+  );
   recordInverse(
     'Clinic profile updated.',
     'updateClinicProfile',
@@ -1704,7 +1974,9 @@ export async function updateBookingPrefs(
   for (const k of Object.keys(patch)) {
     prev[k] = (__store.settings.booking as Row)[k];
   }
-  await apiPatch('/admin/settings/booking', patch);
+  await runSupabaseRpc(adminRpc.updateBookingPrefs(patch as Row), () =>
+    apiPatch('/admin/settings/booking', patch),
+  );
   recordInverse(
     'Booking preferences updated.',
     'updateBookingPrefs',
@@ -1723,7 +1995,10 @@ export async function updateNotificationPref(
 ): Promise<Prefs> {
   const prev =
     __store.notificationPrefs[__store.currentUser.role]?.[kind] ?? true;
-  const prefs = await apiPatch<Prefs>('/notifications/prefs', { kind, value });
+  const prefs = await runSupabaseRpc<Prefs>(
+    adminRpc.updateNotificationPref(kind, value),
+    () => apiPatch<Prefs>('/notifications/prefs', { kind, value }),
+  );
   recordInverse(
     'Notification preference changed.',
     'updateNotificationPref',
@@ -1740,7 +2015,10 @@ export async function resetNotificationPrefs(): Promise<Prefs> {
   const prev = {
     ...__store.notificationPrefs[__store.currentUser.role],
   } as Prefs;
-  const prefs = await apiPost<Prefs>('/notifications/prefs/reset');
+  const prefs = await runSupabaseRpc<Prefs>(
+    adminRpc.resetNotificationPrefs(),
+    () => apiPost<Prefs>('/notifications/prefs/reset'),
+  );
   recordInverse(
     'Notification preferences reset.',
     'restoreNotificationPrefs',
@@ -1756,7 +2034,10 @@ export async function resetNotificationPrefs(): Promise<Prefs> {
 export async function restoreNotificationPrefs(
   prefs: Prefs,
 ): Promise<Prefs> {
-  const restored = await apiPost<Prefs>('/notifications/prefs/restore', prefs);
+  const restored = await runSupabaseRpc<Prefs>(
+    adminRpc.restoreNotificationPrefs(prefs as unknown as Row),
+    () => apiPost<Prefs>('/notifications/prefs/restore', prefs),
+  );
   refresh('/settings');
   refresh('/notifications');
   return restored;
@@ -1769,7 +2050,9 @@ export async function updateOwnProfile(patch: {
 }): Promise<UserProfile> {
   const prev = { ...__store.userProfiles[__store.currentUser.role] };
   const profile = mapProfile(
-    await apiPatch<Row>('/admin/settings/profile', patch),
+    await runSupabaseRpc<Row>(adminRpc.updateOwnProfile(patch as Row), () =>
+      apiPatch<Row>('/admin/settings/profile', patch),
+    ),
   );
   recordInverse(
     'Profile updated.',
@@ -1793,6 +2076,9 @@ export async function updateOwnProfile(patch: {
  * resolves /auth/me rather than trusting the warm store's currentUser.
  */
 async function guardTeamTargetViaApi(id: string): Promise<void> {
+  // Supabase path: the RPC enforces the same target rules server-side
+  // (and /auth/me does not exist there).
+  if (backendFlag() === 'supabase') return;
   const target = __store.teamMembers.find((m) => m.id === id);
   if (!target) return;
   if (target.accessRole === 'superAdmin') {
@@ -1824,7 +2110,10 @@ export async function inviteStaffMember(input: {
       'Role must be Doctor or Staff & Groomer — the admin and super admin roles cannot be granted.',
     );
   }
-  const row = await apiPost<Row>('/admin/staff/invite', input);
+  const row = await runSupabaseRpc<Row>(
+    adminRpc.inviteStaffMember(input as unknown as Row),
+    () => apiPost<Row>('/admin/staff/invite', input),
+  );
   const member = mapTeamMember(row);
   recordInverse(
     `${member.name} invited.`,
@@ -1847,7 +2136,9 @@ export async function inviteStaffMember(input: {
 /** Rotate a pending invite's accept link; returns the new token once. */
 export async function resendInvite(id: string): Promise<InviteResult> {
   await guardTeamTargetViaApi(id);
-  const row = await apiPost<Row>(`/admin/staff/${id}/resend-invite`);
+  const row = await runSupabaseRpc<Row>(adminRpc.resendInvite(id), () =>
+    apiPost<Row>(`/admin/staff/${id}/resend-invite`),
+  );
   refresh('/admin/team');
   refresh('/team');
   return {
@@ -1859,14 +2150,20 @@ export async function resendInvite(id: string): Promise<InviteResult> {
 
 export async function revokeInvite(id: string): Promise<void> {
   await guardTeamTargetViaApi(id);
-  await apiPost(`/admin/staff/${id}/revoke-invite`);
+  await runSupabaseRpc(adminRpc.revokeInvite(id), () =>
+    apiPost(`/admin/staff/${id}/revoke-invite`),
+  );
   refresh('/admin/team');
   refresh('/team');
 }
 
 export async function deactivateStaffMember(id: string): Promise<void> {
   await guardTeamTargetViaApi(id);
-  const m = mapTeamMember(await apiPost<Row>(`/staff/${id}/deactivate`));
+  const m = mapTeamMember(
+    await runSupabaseRpc<Row>(adminRpc.deactivateStaffMember(id), () =>
+      apiPost<Row>(`/staff/${id}/deactivate`),
+    ),
+  );
   recordInverse(
     `${m.name} deactivated.`,
     'reactivateStaffMember',
@@ -1882,7 +2179,11 @@ export async function deactivateStaffMember(id: string): Promise<void> {
 
 export async function reactivateStaffMember(id: string): Promise<void> {
   await guardTeamTargetViaApi(id);
-  const m = mapTeamMember(await apiPost<Row>(`/staff/${id}/reactivate`));
+  const m = mapTeamMember(
+    await runSupabaseRpc<Row>(adminRpc.reactivateStaffMember(id), () =>
+      apiPost<Row>(`/staff/${id}/reactivate`),
+    ),
+  );
   recordInverse(
     `${m.name} reactivated.`,
     'deactivateStaffMember',
@@ -1902,7 +2203,10 @@ export async function updateStaffClinicalRole(
 ): Promise<void> {
   await guardTeamTargetViaApi(id);
   const prev = __store.teamMembers.find((m) => m.id === id)?.role;
-  const r = await apiPatch<Row>(`/admin/staff/${id}/clinical-role`, { role });
+  const r = await runSupabaseRpc<Row>(
+    adminRpc.updateStaffClinicalRole(id, role),
+    () => apiPatch<Row>(`/admin/staff/${id}/clinical-role`, { role }),
+  );
   const name = r.name ?? __store.teamMembers.find((m) => m.id === id)?.name ?? 'Member';
   if (prev) {
     recordInverse(
@@ -1922,7 +2226,9 @@ export async function restoreStaffClinicalRole(
   prevRole: StaffRole,
 ): Promise<void> {
   await guardTeamTargetViaApi(id);
-  await apiPatch(`/admin/staff/${id}/clinical-role`, { role: prevRole });
+  await runSupabaseRpc(adminRpc.restoreStaffClinicalRole(id, prevRole), () =>
+    apiPatch(`/admin/staff/${id}/clinical-role`, { role: prevRole }),
+  );
   refresh('/admin/team');
   refresh('/team');
 }
@@ -1932,10 +2238,11 @@ export async function savePermissions(
   opts?: { undo?: boolean },
 ): Promise<void> {
   const prevOverrides = structuredClone(__store.permissionOverrides);
-  const r = await apiPut<Row>('/admin/permissions', {
-    overrides: input,
-    undo: opts?.undo,
-  });
+  const body = { overrides: input, undo: opts?.undo };
+  const r = await runSupabaseRpc<Row>(
+    adminRpc.savePermissions(body as unknown as Row),
+    () => apiPut<Row>('/admin/permissions', body),
+  );
   __store.permissionOverrides = mapPermissionOverrides(r);
   recordInverse(
     'Permissions updated.',
@@ -1952,7 +2259,10 @@ export async function createLeaveRequest(
   input: LeaveRequestInput,
 ): Promise<Result<{ request: LeaveRequest }>> {
   return result(async () => {
-    const r = await apiPost<Row>('/admin/leave-requests', input);
+    const r = await runSupabaseRpc<Row>(
+      adminRpc.createLeaveRequest(input as unknown as Row),
+      () => apiPost<Row>('/admin/leave-requests', input),
+    );
     if (r.ok === false) return { ok: false, error: r.error };
     const request = mapLeaveRequest(r.request);
     recordInverse(
@@ -1972,7 +2282,9 @@ export async function deleteLeaveRequest(
   id: string,
 ): Promise<Result<Record<never, never>>> {
   return result(async () => {
-    const r = await apiDelete<Row>(`/admin/leave-requests/${id}`);
+    const r = await runSupabaseRpc<Row>(adminRpc.deleteLeaveRequest(id), () =>
+      apiDelete<Row>(`/admin/leave-requests/${id}`),
+    );
     if (r && r.ok === false) return { ok: false, error: r.error };
     refresh('/my-work');
     refresh('/admin/leave');
@@ -1985,9 +2297,13 @@ export async function decideLeaveRequest(
   decision: 'approved' | 'declined',
 ): Promise<Result<{ request: LeaveRequest }>> {
   return result(async () => {
-    const r = await apiPost<Row>(`/admin/leave-requests/${id}/decide`, {
-      decision,
-    });
+    const r = await runSupabaseRpc<Row>(
+      adminRpc.decideLeaveRequest(id, decision),
+      () =>
+        apiPost<Row>(`/admin/leave-requests/${id}/decide`, {
+          decision,
+        }),
+    );
     if (r.ok === false) return { ok: false, error: r.error };
     recordInverse(
       `Leave request ${decision}.`,
@@ -2005,7 +2321,9 @@ export async function restoreLeaveRequest(
   id: string,
 ): Promise<Result<{ request: LeaveRequest }>> {
   return result(async () => {
-    const r = await apiPost<Row>(`/admin/leave-requests/${id}/restore`);
+    const r = await runSupabaseRpc<Row>(adminRpc.restoreLeaveRequest(id), () =>
+      apiPost<Row>(`/admin/leave-requests/${id}/restore`),
+    );
     if (r.ok === false) return { ok: false, error: r.error };
     refresh('/admin/leave');
     return { ok: true, request: mapLeaveRequest(r.request) };
@@ -2018,7 +2336,10 @@ export async function updateBranch(
 ): Promise<Result<{ branch: Branch }>> {
   return result(async () => {
     const cur = __store.branches.find((b) => b.id === id);
-    const r = await apiPatch<Row>(`/admin/branches/${id}`, input);
+    const r = await runSupabaseRpc<Row>(
+      adminRpc.updateBranch(id, input as unknown as Row),
+      () => apiPatch<Row>(`/admin/branches/${id}`, input),
+    );
     if (r.ok === false) return { ok: false, error: r.error };
     const branch = mapBranch(r.branch);
     if (cur) {
@@ -2041,10 +2362,14 @@ export async function restoreBranch(
   hours: string,
 ): Promise<Result<{ branch: Branch }>> {
   return result(async () => {
-    const r = await apiPost<Row>(`/admin/branches/${id}/restore`, {
-      phone,
-      hours,
-    });
+    const r = await runSupabaseRpc<Row>(
+      adminRpc.restoreBranch(id, { phone, hours }),
+      () =>
+        apiPost<Row>(`/admin/branches/${id}/restore`, {
+          phone,
+          hours,
+        }),
+    );
     if (r.ok === false) return { ok: false, error: r.error };
     refresh('/admin/branches');
     return { ok: true, branch: mapBranch(r.branch) };
@@ -2057,7 +2382,11 @@ export async function restoreBranch(
 // in seed mode; here the audit-log read proves admin capability first.
 
 async function assertAdminViaApi(): Promise<void> {
-  await apiGet('/admin/audit-log?limit=1');
+  // CSV rows come from the hydrated store either way; this probe only
+  // proves auditLog capability (NestJS audit-log read / Supabase RPC).
+  await runSupabaseRpc(adminRpc.auditLogAccess(), () =>
+    apiGet('/admin/audit-log?limit=1'),
+  );
 }
 
 export interface CsvExport {
@@ -2172,7 +2501,11 @@ export async function createService(
   input: ServiceInput,
 ): Promise<Result<{ service: Service }>> {
   return result(async () => {
-    const service = mapService(await apiPost<Row>('/services', serviceBody(input)));
+    const service = mapService(
+      await runSupabaseRpc<Row>(commerceRpc.createService(serviceBody(input)), () =>
+        apiPost<Row>('/services', serviceBody(input)),
+      ),
+    );
     recordInverse(
       `Service ${service.name} added.`,
       'deleteService',
@@ -2204,7 +2537,10 @@ export async function updateService(
         }
       : {};
     const service = mapService(
-      await apiPatch<Row>(`/services/${id}`, serviceBody(input)),
+      await runSupabaseRpc<Row>(
+        commerceRpc.updateService(id, serviceBody(input)),
+        () => apiPatch<Row>(`/services/${id}`, serviceBody(input)),
+      ),
     );
     recordInverse(
       `Service ${service.name} updated.`,
@@ -2224,7 +2560,11 @@ export async function deleteService(
   id: string,
 ): Promise<Result<{ service: Service }>> {
   return result(async () => {
-    const service = mapService(await apiDelete<Row>(`/services/${id}`));
+    const service = mapService(
+      await runSupabaseRpc<Row>(commerceRpc.deleteService(id), () =>
+        apiDelete<Row>(`/services/${id}`),
+      ),
+    );
     recordInverse(
       `Service ${service.name} deactivated.`,
       'updateService',
@@ -2243,7 +2583,12 @@ export async function createSupplier(
   input: SupplierInput,
 ): Promise<Result<{ supplier: Supplier }>> {
   return result(async () => {
-    const supplier = mapSupplier(await apiPost<Row>('/suppliers', input));
+    const supplier = mapSupplier(
+      await runSupabaseRpc<Row>(
+        commerceRpc.createSupplier(input as unknown as Row),
+        () => apiPost<Row>('/suppliers', input),
+      ),
+    );
     recordInverse(
       `Supplier ${supplier.name} added.`,
       'deleteSupplier',
@@ -2273,7 +2618,10 @@ export async function updateSupplier(
         }
       : {};
     const supplier = mapSupplier(
-      await apiPatch<Row>(`/suppliers/${id}`, input),
+      await runSupabaseRpc<Row>(
+        commerceRpc.updateSupplier(id, input as unknown as Row),
+        () => apiPatch<Row>(`/suppliers/${id}`, input),
+      ),
     );
     recordInverse(
       `Supplier ${supplier.name} updated.`,
@@ -2291,7 +2639,11 @@ export async function deleteSupplier(
   id: string,
 ): Promise<Result<{ supplier: Supplier }>> {
   return result(async () => {
-    const supplier = mapSupplier(await apiDelete<Row>(`/suppliers/${id}`));
+    const supplier = mapSupplier(
+      await runSupabaseRpc<Row>(commerceRpc.deleteSupplier(id), () =>
+        apiDelete<Row>(`/suppliers/${id}`),
+      ),
+    );
     recordInverse(
       `Supplier ${supplier.name} deactivated.`,
       'updateSupplier',
@@ -2318,7 +2670,11 @@ export async function updateClient(
           address: cur.address ?? '',
         }
       : {};
-    const owner = mapOwner(await apiPatch<Row>(`/clients/${id}`, input));
+    const owner = mapOwner(
+      await runSupabaseRpc<Row>(clinicalRpc.updateClient(id, input), () =>
+        apiPatch<Row>(`/clients/${id}`, input),
+      ),
+    );
     recordInverse(
       `Client ${owner.name} updated.`,
       'updateClient',
@@ -2337,7 +2693,9 @@ export async function updateAppearance(
   appearance: Appearance,
 ): Promise<{ ok: true; appearance: Appearance }> {
   const profile = mapProfile(
-    await apiPatch<Row>('/admin/settings/profile', { appearance }),
+    await runSupabaseRpc<Row>(adminRpc.updateAppearance(appearance), () =>
+      apiPatch<Row>('/admin/settings/profile', { appearance }),
+    ),
   );
   refresh('/settings');
   return { ok: true, appearance: profile.appearance };

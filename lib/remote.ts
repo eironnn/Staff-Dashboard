@@ -12,6 +12,11 @@
 
 import { cache } from 'react';
 import { apiGet } from './api';
+import { backendFlag, fetchSupabaseBootstrap } from './supabase-read';
+import {
+  ensureSupabaseAccessToken,
+  refreshSupabaseSession,
+} from './supabase-auth';
 import {
   __store,
   NOTIFICATION_KINDS,
@@ -168,10 +173,33 @@ async function fetchLegacy(): Promise<BootstrapPayload> {
  */
 export const hydrateFromApi = cache(async (user: DemoUser): Promise<void> => {
   let payload: BootstrapPayload;
-  try {
-    payload = await apiGet<BootstrapPayload>('/bootstrap');
-  } catch {
-    payload = await fetchLegacy();
+  if (backendFlag() === 'supabase') {
+    // Phase 3/5 read path: bootstrap() RPC with a fresh access token
+    // (refresh rotation when the cookie JWT is expired/near expiry).
+    // No NestJS fallback anymore: after the Phase 5 login swap there
+    // is no NestJS session to fall back to, and silently hydrating an
+    // empty store would mask a real failure. A 401 (revoked token)
+    // retries once through refresh; anything else propagates.
+    const accessToken = await ensureSupabaseAccessToken();
+    try {
+      payload = await fetchSupabaseBootstrap<BootstrapPayload>({
+        accessToken,
+      });
+    } catch (err) {
+      const status = (err as { status?: unknown })?.status;
+      if (status !== 401) throw err;
+      const session = await refreshSupabaseSession();
+      if (!session) throw err;
+      payload = await fetchSupabaseBootstrap<BootstrapPayload>({
+        accessToken: session.accessToken,
+      });
+    }
+  } else {
+    try {
+      payload = await apiGet<BootstrapPayload>('/bootstrap');
+    } catch {
+      payload = await fetchLegacy();
+    }
   }
   const {
     staff: staffRows, pets: petRows, petRecords: records,

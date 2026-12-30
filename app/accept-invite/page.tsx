@@ -1,4 +1,5 @@
 import { AcceptInviteForm } from './accept-invite-form';
+import { backendFlag } from '@/lib/supabase-read';
 
 // /accept-invite?token=… — public landing for the one-time invite link
 // an admin shares manually (no email is sent). The token is read from
@@ -15,8 +16,15 @@ export default async function AcceptInvitePage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const raw = (await searchParams).token;
+  const params = await searchParams;
+  const raw = params.token_hash ?? params.token;
   const token = typeof raw === 'string' ? raw : '';
+  const inviteType = params.type === 'recovery' ? 'recovery' : 'invite';
+  // Supabase action_links redirect with the session in the URL
+  // fragment (#access_token=...), invisible to the server — render
+  // the form and let it capture/scrub the fragment client-side.
+  const mayHaveFragmentSession = backendFlag() === 'supabase';
+  const showForm = Boolean(token) || mayHaveFragmentSession;
   return (
     <main className="login-screen" aria-labelledby="inviteTitle">
       <section className="login-intro">
@@ -40,14 +48,14 @@ export default async function AcceptInvitePage({
       </section>
       <section className="login-panel">
         <div className="login-card">
-          <h2 id="inviteTitle">{token ? 'Join the team' : 'Invite link incomplete'}</h2>
+          <h2 id="inviteTitle">{showForm ? 'Join the team' : 'Invite link incomplete'}</h2>
           <p className="section-sub">
-            {token
+            {showForm
               ? 'Set your password to finish joining the team'
               : 'This invite link is incomplete'}
           </p>
-          {token ? (
-            <AcceptInviteForm token={token} />
+          {showForm ? (
+            <AcceptInviteForm token={token} inviteType={inviteType} />
           ) : (
             <div className="login-form" role="alert">
               <p className="t-body">

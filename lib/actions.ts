@@ -107,8 +107,26 @@ import {
 } from './access';
 import { DEMO_ROLE_COOKIE } from './session';
 import { consumeLastChange, recordInverse, refresh } from './undo';
-import { apiAcceptInvite, apiLogin, apiLogout, apiPost, seedMode } from './api';
 import {
+  apiAcceptInvite,
+  apiLogin,
+  apiLogout,
+  apiPost,
+  clearTokenCookies,
+  seedMode,
+} from './api';
+import { backendFlag } from './supabase-read';
+import {
+  clearSupabaseSessionCookies,
+  supabaseAcceptInvite,
+  supabaseAcceptInviteSession,
+  supabaseChangePassword,
+  supabaseSignIn,
+  supabaseSignOut,
+  type SupabaseInviteType,
+} from './supabase-auth';
+import {
+  friendlyChangePasswordError,
   friendlyInviteError,
   friendlyLoginError,
   type AuthActionResult,
@@ -2023,9 +2041,10 @@ async function seed_updateOwnProfile(patch: {
 
 // ---------------------------------------------------------------- real session (Module 7)
 
-// Email+password against POST /api/v1/auth/login; httpOnly access (15m)
-// + refresh (30d, rotating) cookies. redirect() throws to navigate; it
-// must stay outside any try/catch.
+// Email+password against POST /api/v1/auth/login (NestJS default) or
+// Supabase Auth (CAREPAWS_BACKEND=supabase, Phase 5); httpOnly access +
+// refresh (30d, rotating) cookies either way. redirect() throws to
+// navigate; it must stay outside any try/catch.
 
 /** Sign in with email + password, land on /. Expected failures are RETURNED as { error } — a thrown
  *  Server Action error is redacted by Next.js in production into raw
@@ -2048,7 +2067,15 @@ export async function signIn(
     /* headers unavailable (tests) — remoteip is optional */
   }
   try {
-    await apiLogin(email, password, turnstileToken, remoteIp);
+    if (backendFlag() === 'supabase') {
+      // Phase 5: Supabase Auth password grant; the Turnstile token is
+      // verified by Auth server-side (captchaToken). remoteIp is not
+      // forwarded — Auth sees this host, same as the NestJS call did
+      // before the explicit forward was added.
+      await supabaseSignIn(email, password, turnstileToken);
+    } else {
+      await apiLogin(email, password, turnstileToken, remoteIp);
+    }
   } catch (err) {
     return { error: friendlyLoginError(err) };
   }
@@ -2063,13 +2090,41 @@ export async function signIn(
 export async function acceptInvite(
   token: string,
   password: string,
+  inviteType?: SupabaseInviteType,
 ): Promise<AuthActionResult> {
   consumeLastChange();
   if (seedMode()) {
     return { error: 'Invite links need the live API (seed mode).' };
   }
   try {
-    await apiAcceptInvite(token, password);
+    if (backendFlag() === 'supabase') {
+      // Phase 5: token is the generateLink token_hash (see
+      // lib/supabase-auth.ts link design); type invite|recovery.
+      await supabaseAcceptInvite(token, password, inviteType ?? 'invite');
+    } else {
+      await apiAcceptInvite(token, password);
+    }
+  } catch (err) {
+    return { error: friendlyInviteError(err) };
+  }
+  redirect('/');
+}
+
+/** Accept an invite/recovery link that redirected with the session in
+ *  the URL fragment (raw generateLink action_link). Supabase backend
+ *  only; the form scrubs the fragment from history after capture.
+ *  Expected failures RETURN { error } like acceptInvite. */
+export async function acceptInviteWithSession(
+  accessToken: string,
+  refreshToken: string,
+  password: string,
+): Promise<AuthActionResult> {
+  consumeLastChange();
+  if (seedMode() || backendFlag() !== 'supabase') {
+    return { error: 'Invite links need the live API (seed mode).' };
+  }
+  try {
+    await supabaseAcceptInviteSession(accessToken, refreshToken, password);
   } catch (err) {
     return { error: friendlyInviteError(err) };
   }
@@ -2079,7 +2134,15 @@ export async function acceptInvite(
 /** Sign out: revoke the refresh family server-side, clear cookies. */
 export async function signOut(): Promise<void> {
   consumeLastChange();
-  await apiLogout();
+  if (backendFlag() === 'supabase') {
+    await supabaseSignOut();
+  } else {
+    await apiLogout();
+  }
+  // Clear the other backend's cookies too: after a flag flip/rollback
+  // a stale session pair must not resurrect on the next flip.
+  await clearTokenCookies();
+  await clearSupabaseSessionCookies();
   try {
     (await cookies()).delete(DEMO_ROLE_COOKIE);
   } catch {
@@ -2101,12 +2164,23 @@ export async function changePassword(
     };
   }
   try {
-    await apiPost('/auth/change-password', { currentPassword, newPassword });
+    if (backendFlag() === 'supabase') {
+      await supabaseChangePassword(currentPassword, newPassword);
+    } else {
+      await apiPost('/auth/change-password', { currentPassword, newPassword });
+    }
     return { ok: true };
   } catch (e) {
     return {
       ok: false,
-      error: e instanceof Error ? e.message : 'Could not change password.',
+      // Supabase errors are codes/status only — map to friendly copy,
+      // never raw Auth text. NestJS wording is already safe/generic.
+      error:
+        backendFlag() === 'supabase'
+          ? friendlyChangePasswordError(e)
+          : e instanceof Error
+            ? e.message
+            : 'Could not change password.',
     };
   }
 }

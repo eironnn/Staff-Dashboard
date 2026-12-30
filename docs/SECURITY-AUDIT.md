@@ -86,3 +86,113 @@ httpOnly + SameSite=Lax + Secure in production.
    theme script; nonce-based CSP is a future hardening step.
 6. Turnstile enforcement depends on both keys being set in Vercel/Render
    (done by Lester 2026-12-27; parent verifies live 403 flip after deploy).
+
+---
+
+# Pure-Supabase re-audit (Phase 5, 2026-12-30)
+
+Scope: the pure-Supabase design/code at `feat/supabase-pure` — foundation
++ Phase 2 RLS + Phase 3 `bootstrap()` + Phase 4 write RPCs (122) +
+Phase 5 Slice C migration
+(`supabase/migrations/20261230050000_phase5_security_parity.sql`, local
+only, not applied live). Method: same 14-point checklist re-run against
+the Supabase surface (PostgREST + RLS + SECURITY DEFINER RPCs + Auth),
+grep scans, and the PGlite/real-Postgres proof harnesses. The NestJS
+verdicts above remain the production truth until cutover; this section
+is the cutover gate.
+
+**The one structural change:** the browser/server now holds the anon
+key and talks to PostgREST directly, so **RLS + RPC capability checks
+are the security boundary** (previously the NestJS guard layer was, and
+the DB was unreachable). Everything below follows from that. The
+`service_role` key bypasses RLS entirely — it must exist only in Edge
+Function secrets (`supabase/functions/invite-staff`), never in the
+frontend, repo, or chat; leaking it is equivalent to leaking the
+database.
+
+## Table 3 — 14-point checklist vs pure Supabase
+
+| # | Attack | Verdict | Evidence |
+|---|--------|---------|----------|
+| 1 | Type /admin | Safe by design | No anon policies/grants anywhere (0 `grant … to anon` in migrations); `can()` returns false with no ACTIVE profile (foundation migration); `bootstrap()` raises 42501 for missing/DEACTIVATED profile. Every write RPC checks `_require_cap(...)` first; direct table INSERT/UPDATE/DELETE has no policies (RPC-only writes). Proof: phase2 harness (137), phase4 anon-denied lists per slice. |
+| 2 | Change the ID in the URL (IDOR) | Safe, same shape | PostgREST filters are constrained by select policies mirroring the capability matrix (phase2 migration, 44 policies); row-level rules (own leave, notification visibility, groomer-own-grooming, assigned-thread oversight) live in policies/RPCs, not the client. IDs remain cuid. Residual: any ACTIVE staff with a capability sees that whole collection — same as NestJS bootstrap parity, by design for a single clinic. |
+| 3 | API key in the browser | Safe, changed meaning | `NEXT_PUBLIC_SUPABASE_ANON_KEY` is public by design and safe **only because** RLS denies anon everything; treat it as an identifier, not a secret. The real secrets are `service_role` (Edge Function secrets only, grep-verified absent from `lib/`/`app/`) and the Turnstile secret (dashboard). Regression risk: a future migration granting anon anything silently arms this key — review every `grant` in migration diffs. |
+| 4 | Edit the price | Safe | No direct table writes exist to edit prices through; booking/order prices are derived server-side inside RPCs from catalog rows, payload whitelists (`_reject_unknown_keys`) reject client price/total fields, promo discount computed from stored terms. Catalog writes gated by locked `settingsClinic`. Proof: phase4a/4c price-rejection assertions. |
+| 5 | Order -1 items | Safe | `_payload_int` bounds + CHECK constraints mirror DTO ceilings; stock floors at 0 in RPCs; PO line/qty validation in `_po_lines_validated`. Proof: phase4b/4c bounds assertions. |
+| 6 | Fake a payment | Safe | `record_order_payment`/invoice pay are capability-gated (`billing`) RPCs, accept no client amount, already-paid rejected, audit row in the same transaction. No direct UPDATE policy on Invoice/Order to flip status with. |
+| 7 | Redeem it 100 times | Safe + now parallel-proven | Promo claim is one conditional decrement (`remainingUses IS NULL OR > 0`) + unique redemption row in the creation transaction (phase4a/4c). **Re-proven under true parallel sessions** 2026-12-30 (`supabase/tests/phase5-promo-race.test.mjs`, real PostgreSQL 19 via embedded-postgres, 14/14): 12 parallel bookings racing `remainingUses=1` → exactly 1 winner, 11 "used up", counter ends 0, 1 redemption, loser bookings rolled back; 8 parallel once-per-pet → 1 winner; 8 parallel orders → 1 winner. Invite tokens remain SHA-256-hashed, single-use, 7-day (phase4c); Auth invite links are single-use by platform. |
+| 8 | Admin at signup | Safe in code, **live config pending** | No insert policy on `profiles`; invite RPCs refuse ADMIN/SUPER_ADMIN grants; partial unique indexes make a second Admin/Super Admin impossible at the DB level (stronger than NestJS); Super Admin row protected in team RPCs; overrides cannot touch ADMIN/SUPER_ADMIN or locked cells. **Pending before cutover:** disable public sign-ups + set password policy in Supabase Auth dashboard (`supabase/config-notes.md`) — until then an Auth user could self-register, though with no profile row `can()` denies them everything (defense in depth, not a hole). |
+| 9 | Guess the login code | Platform-owned, **live config pending** | Supabase Auth owns password hashing, refresh rotation, and sign-in rate limits; Turnstile captcha must be enabled in Auth settings with the secret pasted by Lester (`supabase/config-notes.md`), then verified with a token-less sign-in rejection. Semantics differ from NestJS lockout (10/15min per email+IP) — Auth per-IP limits apply; documented in plan §10. Creation/auth-adjacent RPC throttling, lost with NestJS, is restored by the Phase 5 Postgres rate limiter (below). |
+| 10 | Prompt-inject your AI | N/A, seam guarded | Still no LLM call anywhere (grep-verified 2026-12-30); triage suggestion fields are data, vet verdict is authority, no action executes from model output. Unchanged from NestJS audit. |
+| 11 | Script in your username (XSS) | Safe | React escaping unchanged; only `dangerouslySetInnerHTML` is the static theme script; CSV formula-injection guard stays in `lib/data.ts` `rowsToCsv`; CSP/HSTS/nosniff headers in `next.config.ts` unchanged by the backend swap. Announcement/thread text is stored and rendered as text, never HTML. |
+| 12 | Upload a non-photo | N/A, verified | Still no upload endpoint, file input, or Storage bucket in use. If Supabase Storage is adopted later: private bucket + RLS policies + content sniffing + size caps + no SVG, decided before launch. |
+| 13 | .env in Git | Safe | `.gitignore` covers `.env*`; anon key in `NEXT_PUBLIC_*` is not a secret (see #3); `service_role`/Turnstile secrets live in dashboards only. New risk is process, not repo: never paste `service_role` into chat, issues, or migration files. |
+| 14 | Query your database | **Now the main surface — safe by RLS, verify at apply** | PostgREST exposes every table/RPC to anyone holding the anon key + a user JWT; safety rests entirely on: RLS enabled on all tables, anon revoked, select-only grants, capability policies, RPC-only writes, every SECURITY DEFINER function pinning `search_path` (grep-verified: none missing), helpers/`_impl` functions revoked from `authenticated`. During transition Prisma/NestJS connects as table owner and bypasses RLS (no FORCE RLS) — that is the rollback guarantee, and it means the direct DB connection string is a full-access secret until NestJS retires. Before cutover, re-verify on the live project: RLS on every public table, no anon grants, `bootstrap`/RPC execute = authenticated only. |
+
+## Phase 5 Slice C additions
+
+- **RPC rate limiting** (`20261230050000_phase5_security_parity.sql`):
+  `rpc_rate_limits` table (RLS on, no policies/grants) + atomic
+  fixed-window `_rate_limit(actor, bucket, limit)` upsert, wired by
+  wrapper into 19 creation RPCs at 30/min and 3 auth-adjacent RPCs
+  (`create_invite_record`, `resend_invite`, `verify_pickup_code`) at
+  10/min — NestJS `@Throttle` parity, keyed per staff account (SQL
+  cannot reliably see client IP). Original RPCs renamed `*_impl` with
+  execute revoked; public name/signature unchanged. Proof:
+  `phase5-security-parity.test.mjs` (31/31) — 30 allowed/31st limited,
+  per-actor, per-bucket, window expiry, impl/table/anon denied.
+  **Honest limit:** the hit is counted in the caller's transaction, so
+  a call whose impl raises rolls its hit back — only successful calls
+  consume budget. That fully bounds resource creation, but failed
+  pickup-code guesses are not counted (the code is visible to
+  `ordersAdvance` staff in bootstrap anyway; it is a handoff check,
+  not a staff secret). Counting failed attempts needs an autonomous
+  transaction (Edge Function front door or an error-envelope contract
+  change) — residual risk, accepted for cutover, revisit if pickup
+  codes ever become customer-facing secrets. Fixed-window boundary
+  bursts can reach 2× across a boundary; same class as the NestJS
+  in-memory throttler.
+- **Prefs/profile migration:** `profiles` is now the primary store for
+  notification prefs, appearance, and contact phone
+  (`profiles.contact` added; `notification_prefs` from Phase 4c);
+  idempotent backfill from legacy `"User"` fills only empty fields and
+  never overwrites profiles; `bootstrap()`/`_own_prefs()` read profiles
+  first with legacy fallback; writes still dual-write legacy so the
+  NestJS rollback path sees the same state. `profiles` SELECT grant
+  narrowed to directory columns so prefs/contact are not readable by
+  direct PostgREST select. Proof: phase5 harness backfill/idempotence/
+  profiles-win/profile-only assertions; phase3 bootstrap harness still
+  69/69.
+- **`deleteAnnouncement` cold store:** under `CAREPAWS_BACKEND=supabase`
+  a cold store no longer falls back to a NestJS GET (which would not
+  exist after cutover); the delete RPC returns the deleted row, used as
+  the undo snapshot. Nest path unchanged. It was the only unguarded
+  cold-store `apiGet` in `lib/api-actions.ts` (others sit inside Nest
+  fallback closures or behind the flag check).
+
+## Residual risks / cutover gates (Supabase)
+
+1. **Dashboard config is part of the security boundary now:** public
+   sign-ups OFF, Turnstile captcha ON + verified, password policy,
+   Auth rate limits reviewed (`supabase/config-notes.md`). None of this
+   is in code; all of it must be checked on the live project before
+   the flag flips, and after any project restore/branch merge.
+2. **`service_role` key** = full database access bypassing RLS. Edge
+   Function secrets only; rotate immediately if it ever appears in
+   chat, a commit, or a screenshot.
+3. **Migration review discipline:** any future `grant … to anon`, new
+   table without RLS, or SECURITY DEFINER function without pinned
+   `search_path`/capability check reopens #3/#14. The proof harnesses
+   (phase2–5) should run on every migration change; they apply all
+   migrations from scratch, so a bad grant fails loudly.
+4. **Failed-attempt rate limiting** (pickup code, invalid promo codes)
+   is not counted — see Phase 5 note above. Login guessing is covered
+   by Auth limits + Turnstile once configured.
+5. **Transition bypass:** while NestJS lives, its DB role bypasses RLS
+   and legacy `"User"`/`RefreshToken` remain credential stores. Retire
+   Render + rotate DB password + consider FORCE RLS only after soak,
+   as a deliberate post-cutover step.
+6. **Free-tier pause / Auth availability** is now on the login path;
+   keep-warm should target Supabase after cutover (plan §10).
+7. SMS/email/push delivery and photo uploads remain unbuilt (unchanged
+   from the NestJS audit); wiring either reopens its checklist row.
