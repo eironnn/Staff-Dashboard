@@ -96,6 +96,53 @@ export async function callSupabaseRpc<T>(
   return body as T;
 }
 
+/**
+ * Call a Supabase Edge Function with the caller's session token.
+ * Used for team invite lifecycle (invite-staff): Auth admin actions
+ * (generateLink/ban/delete) need service_role, which lives only in
+ * the function's secrets — never here. The function re-checks the
+ * caller JWT + can('teamManage') server-side.
+ */
+export async function callSupabaseFunction<T>(
+  name: string,
+  body: Record<string, unknown>,
+  deps?: SupabaseWriteDeps,
+): Promise<T> {
+  const config = deps?.config ?? supabaseReadConfig();
+  if (!config) {
+    throw new SupabaseWriteError(
+      0,
+      'Supabase write path not configured (NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY).',
+    );
+  }
+  let accessToken = deps?.accessToken;
+  if (accessToken === undefined) {
+    accessToken = await ensureSupabaseAccessToken({ config });
+  }
+  if (!accessToken) {
+    throw new SupabaseWriteError(401, 'No Supabase session token.');
+  }
+  const doFetch = deps?.fetchImpl ?? (fetch as unknown as FetchLike);
+  const res = await doFetch(`${config.url}/functions/v1/${name}`, {
+    method: 'POST',
+    headers: {
+      apikey: config.anonKey,
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  const parsed: unknown = await res.json().catch(() => null);
+  if (!res.ok) {
+    const message =
+      parsed && typeof parsed === 'object' && 'error' in parsed
+        ? String((parsed as { error: unknown }).error)
+        : `Supabase function ${name} failed (${res.status}).`;
+    throw new SupabaseWriteError(res.status, message);
+  }
+  return parsed as T;
+}
+
 export interface RpcDescriptor {
   name: string;
   args: Record<string, unknown>;

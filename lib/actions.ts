@@ -5229,3 +5229,8 @@ export async function updateClient(...args: Parameters<typeof seed_updateClient>
 export async function updateAppearance(...args: Parameters<typeof seed_updateAppearance>): ReturnType<typeof seed_updateAppearance> {
   return seedMode() ? seed_updateAppearance(...args) : (apiActions.updateAppearance as typeof seed_updateAppearance)(...args);
 }
+
+export async function staffHeartbeat(): Promise<void> {
+  if (seedMode()) return;
+  return apiActions.staffHeartbeat();
+}

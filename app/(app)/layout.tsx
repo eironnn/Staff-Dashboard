@@ -1,6 +1,7 @@
 import { BottomNav, DesktopTopBar, SideNav, TopBar } from '@/components/nav';
 import { UndoProvider } from '@/components/UndoProvider';
 import { AppearanceSync } from '@/components/theme';
+import { PresenceHeartbeat } from '@/components/PresenceHeartbeat';
 import { getCurrentDemoUser } from '@/lib/session';
 import { unreadNotificationCount, visibleNav } from '@/lib/access';
 import { buildSearchEntries } from '@/lib/search';
@@ -60,6 +61,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <UndoProvider initialLast={lastChange ? { label: lastChange.label } : null}>
       <AppearanceSync appearance={getUserProfile(user.role).appearance} />
+      <PresenceHeartbeat />
       <div className="min-h-dvh md:grid md:grid-cols-[76px_minmax(0,1fr)] lg:grid-cols-[248px_minmax(0,1fr)]">
         <SideNav user={user} counts={counts} navItems={navItems} />
         <div className="min-w-0">

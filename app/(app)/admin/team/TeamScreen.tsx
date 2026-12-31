@@ -331,15 +331,17 @@ export default function TeamScreen({ initialMembers, actorRole }: TeamScreenProp
     member: TeamMember,
     inviteToken?: string,
     inviteExpiresAt?: string,
+    inviteLink?: string,
   ) {
     setInviteLink({
       memberId: member.id,
       memberName: member.name,
-      // Built from the current origin: the link must land on this
-      // dashboard's /accept-invite, wherever it is deployed.
-      link: inviteToken
+      // Prefer the one-time Supabase Auth link from invite-staff;
+      // the token-built link is the legacy NestJS fallback.
+      link: inviteLink ??
+        (inviteToken
         ? `${window.location.origin}/accept-invite?token=${inviteToken}`
-        : null,
+        : null),
       expiresAt: inviteExpiresAt,
     });
   }
@@ -354,11 +356,11 @@ export default function TeamScreen({ initialMembers, actorRole }: TeamScreenProp
         accessRole: inviteRole === 'groomer' ? 'staffGroomer' : inviteRole,
         clinicalRole: inviteRole === 'groomer' ? 'groomer' : undefined,
       });
-      const { inviteToken, inviteExpiresAt, ...member } = created;
+      const { inviteToken, inviteLink, inviteExpiresAt, ...member } = created;
       setMembers((ms) => [...ms, member]);
       setName('');
       setEmail('');
-      showInviteLink(member, inviteToken, inviteExpiresAt);
+      showInviteLink(member, inviteToken, inviteExpiresAt, inviteLink);
       setToast({
         message: `${created.name} invited — share the accept link; no email was sent.`,
         undo: async () => {
@@ -379,7 +381,7 @@ export default function TeamScreen({ initialMembers, actorRole }: TeamScreenProp
     setError(null);
     try {
       const resent = await resendInvite(member.id);
-      showInviteLink(member, resent.inviteToken, resent.inviteExpiresAt);
+      showInviteLink(member, resent.inviteToken, resent.inviteExpiresAt, resent.inviteLink);
       setToast({
         message: `New accept link for ${member.name} — the old link no longer works.`,
       });

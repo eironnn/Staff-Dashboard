@@ -249,6 +249,11 @@ export interface TeamMember extends StaffMember {
  */
 export interface InviteResult extends TeamMember {
   inviteToken?: string;
+  /** Full one-time Supabase Auth accept link (invite-staff Edge
+   *  Function), shown once to copy/share. Preferred over building a
+   *  link from inviteToken, which only the legacy NestJS flow could
+   *  redeem. */
+  inviteLink?: string;
   /** ISO instant the accept link stops working (invite/resend + 7 days). */
   inviteExpiresAt?: string;
 }

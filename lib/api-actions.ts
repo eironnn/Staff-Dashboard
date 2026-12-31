@@ -113,6 +113,7 @@ import { recordInverse, refresh } from './undo';
 import { backendFlag } from './supabase-read';
 import {
   adminRpc,
+  callSupabaseFunction,
   appointmentRpc,
   clinicalRpc,
   commerceRpc,
@@ -2110,10 +2111,17 @@ export async function inviteStaffMember(input: {
       'Role must be Doctor or Staff & Groomer — the admin and super admin roles cannot be granted.',
     );
   }
-  const row = await runSupabaseRpc<Row>(
-    adminRpc.inviteStaffMember(input as unknown as Row),
-    () => apiPost<Row>('/admin/staff/invite', input),
-  );
+  // Supabase mode: invite-staff Edge Function (creates the Auth user
+  // + profile and returns the one-time accept link). The legacy
+  // create_invite_record RPC alone minted tokens /accept-invite could
+  // never redeem.
+  const row =
+    backendFlag() === 'supabase'
+      ? await callSupabaseFunction<Row>('invite-staff', {
+          action: 'invite',
+          ...input,
+        })
+      : await apiPost<Row>('/admin/staff/invite', input);
   const member = mapTeamMember(row);
   recordInverse(
     `${member.name} invited.`,
@@ -2129,6 +2137,7 @@ export async function inviteStaffMember(input: {
   return {
     ...member,
     inviteToken: row.inviteToken,
+    inviteLink: row.inviteLink,
     inviteExpiresAt: row.inviteExpiresAt,
   };
 }
@@ -2136,34 +2145,45 @@ export async function inviteStaffMember(input: {
 /** Rotate a pending invite's accept link; returns the new token once. */
 export async function resendInvite(id: string): Promise<InviteResult> {
   await guardTeamTargetViaApi(id);
-  const row = await runSupabaseRpc<Row>(adminRpc.resendInvite(id), () =>
-    apiPost<Row>(`/admin/staff/${id}/resend-invite`),
-  );
+  const row =
+    backendFlag() === 'supabase'
+      ? await callSupabaseFunction<Row>('invite-staff', {
+          action: 'resend',
+          id,
+        })
+      : await apiPost<Row>(`/admin/staff/${id}/resend-invite`);
   refresh('/admin/team');
   refresh('/team');
+  const existing = __store.teamMembers.find((m) => m.id === id);
   return {
-    ...mapTeamMember(row),
+    ...(existing ?? mapTeamMember(row)),
     inviteToken: row.inviteToken,
+    inviteLink: row.inviteLink,
     inviteExpiresAt: row.inviteExpiresAt,
   };
 }
 
 export async function revokeInvite(id: string): Promise<void> {
   await guardTeamTargetViaApi(id);
-  await runSupabaseRpc(adminRpc.revokeInvite(id), () =>
-    apiPost(`/admin/staff/${id}/revoke-invite`),
-  );
+  if (backendFlag() === 'supabase') {
+    await callSupabaseFunction('invite-staff', { action: 'revoke', id });
+  } else {
+    await apiPost(`/admin/staff/${id}/revoke-invite`);
+  }
   refresh('/admin/team');
   refresh('/team');
 }
 
 export async function deactivateStaffMember(id: string): Promise<void> {
   await guardTeamTargetViaApi(id);
-  const m = mapTeamMember(
-    await runSupabaseRpc<Row>(adminRpc.deactivateStaffMember(id), () =>
-      apiPost<Row>(`/staff/${id}/deactivate`),
-    ),
-  );
+  const deactRow =
+    backendFlag() === 'supabase'
+      ? await callSupabaseFunction<Row>('invite-staff', {
+          action: 'deactivate',
+          id,
+        })
+      : await apiPost<Row>(`/staff/${id}/deactivate`);
+  const m = mapTeamMember(deactRow.member ?? deactRow);
   recordInverse(
     `${m.name} deactivated.`,
     'reactivateStaffMember',
@@ -2179,11 +2199,14 @@ export async function deactivateStaffMember(id: string): Promise<void> {
 
 export async function reactivateStaffMember(id: string): Promise<void> {
   await guardTeamTargetViaApi(id);
-  const m = mapTeamMember(
-    await runSupabaseRpc<Row>(adminRpc.reactivateStaffMember(id), () =>
-      apiPost<Row>(`/staff/${id}/reactivate`),
-    ),
-  );
+  const reactRow =
+    backendFlag() === 'supabase'
+      ? await callSupabaseFunction<Row>('invite-staff', {
+          action: 'reactivate',
+          id,
+        })
+      : await apiPost<Row>(`/staff/${id}/reactivate`);
+  const m = mapTeamMember(reactRow.member ?? reactRow);
   recordInverse(
     `${m.name} reactivated.`,
     'deactivateStaffMember',
@@ -2699,4 +2722,15 @@ export async function updateAppearance(
   );
   refresh('/settings');
   return { ok: true, appearance: profile.appearance };
+}
+
+/** Presence heartbeat (Supabase mode): staff_heartbeat_me() keys
+ *  presence off the caller's profile; clinic_online() in the mobile
+ *  app reflects it. No-op on NestJS. */
+export async function staffHeartbeat(): Promise<void> {
+  if (backendFlag() !== 'supabase') return;
+  await runSupabaseRpc(
+    { name: 'staff_heartbeat_me', args: {} },
+    async () => null,
+  );
 }
