@@ -282,7 +282,7 @@ describe('clinicalRpc mapping (Phase 4 Slice B)', () => {
       'unassign_thread', 'restore_thread_assignment', 'assigned_threads',
       'register_client', 'undo_register_client', 'update_client',
       'add_visit_note', 'update_visit_note', 'delete_visit_note',
-      'add_medical_record', 'delete_medical_record', 'generate_reminders',
+      'add_medical_record', 'delete_medical_record', 'staff_generate_reminders',
       'create_reminder', 'send_reminder', 'reopen_reminder',
       'delete_reminder', 'restore_reminder', 'save_announcement_draft',
       'schedule_announcement', 'unschedule_announcement',
@@ -303,7 +303,7 @@ describe('clinicalRpc mapping (Phase 4 Slice B)', () => {
       args: { p_pet_id: 'p1', p_kind: 'weight-entries', payload: { kg: 5 } },
     });
     expect(clinicalRpc.generateReminders()).toEqual({
-      name: 'generate_reminders',
+      name: 'staff_generate_reminders',
       args: {},
     });
     expect(clinicalRpc.restoreThreadAssignment('th1', { assigneeId: null })).toEqual({

@@ -349,7 +349,7 @@ export const clinicalRpc = {
   }),
   // reminders
   generateReminders: (): RpcDescriptor => ({
-    name: 'generate_reminders',
+    name: 'staff_generate_reminders',
     args: {},
   }),
   createReminder: (body: Record<string, unknown>): RpcDescriptor => ({
