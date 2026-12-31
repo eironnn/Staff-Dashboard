@@ -534,6 +534,35 @@ export async function supabaseChangePassword(
 export type SupabaseInviteType = 'invite' | 'recovery';
 
 /**
+ * Set the password during accept-invite. A 422 same_password means the
+ * account already has exactly this password — e.g. a first accept set
+ * it but activation then failed (2026-12-30 schema-usage outage left
+ * Joanne INVITED with a working password), and the resent link is
+ * redeemed with the same password. The recovery session already
+ * proves link possession and the desired password is already in
+ * place, so treat it as set and let activation proceed instead of
+ * dead-ending the invite.
+ */
+async function setInvitePassword(
+  accessToken: string,
+  password: string,
+  deps?: SupabaseAuthDeps,
+): Promise<void> {
+  try {
+    await supabaseFetch(
+      '/auth/v1/user',
+      { method: 'PUT', accessToken, body: { password } },
+      deps,
+    );
+  } catch (err) {
+    if (err instanceof SupabaseAuthError && err.code === 'same_password') {
+      return;
+    }
+    throw err;
+  }
+}
+
+/**
  * Accept an invite / provisioning link and set the password.
  *
  * Link design (supabase/config-notes.md): the invite Edge Function /
@@ -571,11 +600,7 @@ export async function supabaseAcceptInvite(
   );
   const session = parseSession(body);
   try {
-    await supabaseFetch(
-      '/auth/v1/user',
-      { method: 'PUT', accessToken: session.accessToken, body: { password } },
-      deps,
-    );
+    await setInvitePassword(session.accessToken, password, deps);
     await supabaseFetch(
       '/rest/v1/rpc/activate_my_profile',
       { method: 'POST', accessToken: session.accessToken, body: {} },
@@ -617,11 +642,7 @@ export async function supabaseAcceptInviteSession(
     throw new SupabaseAuthError(401, 'otp_expired');
   }
   try {
-    await supabaseFetch(
-      '/auth/v1/user',
-      { method: 'PUT', accessToken, body: { password } },
-      deps,
-    );
+    await setInvitePassword(accessToken, password, deps);
     await supabaseFetch(
       '/rest/v1/rpc/activate_my_profile',
       { method: 'POST', accessToken, body: {} },

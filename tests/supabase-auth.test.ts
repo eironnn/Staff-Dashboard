@@ -574,6 +574,34 @@ describe('supabaseAcceptInvite', () => {
     });
   });
 
+  it('same_password (already set, activation pending) still activates', async () => {
+    // Joanne 2026-12-31: password set on an earlier accept whose
+    // activation failed; resent link redeemed with the same password
+    // got 422 same_password and dead-ended before activate.
+    const { jar, map } = makeJar();
+    const { fetchImpl, calls } = makeFetch([
+      ['/auth/v1/verify', async () => res(sessionBody())],
+      [
+        '/auth/v1/user',
+        async () => res({ error_code: 'same_password' }, 422),
+      ],
+      ['/rest/v1/rpc/activate_my_profile', async () => res(null, 204)],
+      profileRoute([profile]),
+    ]);
+    const out = await supabaseAcceptInvite(
+      'hash',
+      'chosen-password-1',
+      'recovery',
+      { config, fetchImpl, cookieJar: jar },
+    );
+    expect(out).toEqual(profile);
+    expect(
+      calls.some((c) => c.url.includes('/rest/v1/rpc/activate_my_profile')),
+    ).toBe(true);
+    expect(calls.some((c) => c.url.includes('/auth/v1/logout'))).toBe(false);
+    expect(map.get('cp-supabase-access')?.value).toBe(accessJwt);
+  });
+
   it('expired/spent token -> generic invite copy, no cookies', async () => {
     const { jar, map } = makeJar();
     const { fetchImpl } = makeFetch([

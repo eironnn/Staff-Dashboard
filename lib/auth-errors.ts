@@ -93,6 +93,11 @@ export function friendlyInviteError(err: unknown): string {
   if (code === 'otp_expired' || code === 'invalid_credentials') {
     return 'This invite link is invalid, expired, or already used. Ask your admin to resend it.';
   }
+  if (code === 'same_password') {
+    // Normally swallowed by setInvitePassword (password already set,
+    // activation proceeds); backstop copy if it ever surfaces.
+    return 'That is already your password. Try signing in, or ask your admin for a new invite link.';
+  }
   if (code === 'over_request_rate_limit') {
     return 'Too many attempts. Wait a minute and try again.';
   }
